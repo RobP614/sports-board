@@ -18,10 +18,12 @@
 #include "model/demo.h"
 #include "model/eastern.h"
 #include "model/event_player.h"
+#include "model/hockey_state.h"
 #include "model/ota_policy.h"
 #include "model/relay_url.h"
 #include "model/semver.h"
 #include "model/soak_stats.h"
+#include "model/team_style.h"
 #include "render/anim.h"
 #include "render/frame.h"
 #include "render/screens.h"
@@ -2256,6 +2258,272 @@ void test_mock_query_shape() {
 }
 
 
+// ------------------------------------------------------------------ Phase 4.1: hockey blocks
+static void parseHockeyFixture(const char *name, BoardState &b) {
+  const char *j = boardJson(name);
+  TEST_ASSERT_TRUE(parseBoardAll(j, strlen(j), b));
+  TEST_ASSERT_TRUE(b.sabres.valid);
+}
+
+static void assertSabresNext(const HockeyState &s) {
+  TEST_ASSERT_TRUE(s.hasNext);
+  TEST_ASSERT_EQUAL_INT64(1796605200, s.nextStart);
+  TEST_ASSERT_EQUAL_STRING("SUN 12/6", s.nextDay);
+  TEST_ASSERT_EQUAL_STRING("8:00 PM", s.nextTime);
+  TEST_ASSERT_FALSE(s.nextHome);
+  TEST_ASSERT_EQUAL_STRING("SEA", s.nextAbbr);
+  TEST_ASSERT_EQUAL_UINT32(0x99D9D9, s.nextBg);
+}
+
+void test_hockey_pre_fixture() {
+  BoardState b;
+  parseHockeyFixture("board-sabres-pre", b);
+  const HockeyState &s = b.sabres;
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)s.state);
+  TEST_ASSERT_TRUE(s.detail);
+  TEST_ASSERT_FALSE(s.home);
+  TEST_ASSERT_EQUAL(0, s.usScore);
+  TEST_ASSERT_EQUAL_STRING("13-11-5", s.usRec);
+  TEST_ASSERT_EQUAL_STRING("SEA", s.oppAbbr);
+  TEST_ASSERT_EQUAL_UINT32(0x99D9D9, s.oppBg);
+  TEST_ASSERT_EQUAL_STRING("", s.per);
+  TEST_ASSERT_EQUAL_STRING("", s.clock);
+  TEST_ASSERT_FALSE(s.brk);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)s.pp);
+  TEST_ASSERT_FALSE(s.so);
+  TEST_ASSERT_EQUAL_STRING("", s.eventId);
+  TEST_ASSERT_EQUAL_STRING("", s.fin);
+  assertSabresNext(s);
+  TEST_ASSERT_EQUAL(900, s.poll);
+  TEST_ASSERT_EQUAL_STRING("nhl", s.src);
+  TEST_ASSERT_FALSE(s.stale);
+  // Top level, and the other blocks of the same body.
+  TEST_ASSERT_EQUAL_INT64(1796440500, b.ts);
+  TEST_ASSERT_EQUAL(60, b.poll);
+  TEST_ASSERT_TRUE(b.billsOk);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)b.bills.state);
+  TEST_ASSERT_TRUE(b.roc.valid);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)b.roc.state);
+  TEST_ASSERT_FALSE(b.roc.hasNext);
+  TEST_ASSERT_EQUAL(21600, b.roc.poll);
+  TEST_ASSERT_EQUAL_STRING("web", b.roc.src);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.roc.oppBg);   // "bg":"" is not hex
+}
+
+void test_hockey_live_fixture() {
+  BoardState b;
+  parseHockeyFixture("board-sabres-live", b);
+  const HockeyState &s = b.sabres;
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
+  TEST_ASSERT_TRUE(s.detail);
+  TEST_ASSERT_FALSE(s.home);
+  TEST_ASSERT_EQUAL(4, s.usScore);
+  TEST_ASSERT_EQUAL_STRING("13-11-5", s.usRec);
+  TEST_ASSERT_EQUAL_STRING("VAN", s.oppAbbr);
+  TEST_ASSERT_EQUAL(3, s.oppScore);
+  TEST_ASSERT_EQUAL_UINT32(0x00843D, s.oppBg);
+  TEST_ASSERT_EQUAL_STRING("2ND", s.per);
+  TEST_ASSERT_EQUAL_STRING("8:42", s.clock);
+  TEST_ASSERT_FALSE(s.brk);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)s.pp);
+  TEST_ASSERT_FALSE(s.so);
+  TEST_ASSERT_EQUAL_STRING("2026020462-618", s.eventId);
+  TEST_ASSERT_EQUAL_STRING("GOAL", s.eventType);
+  TEST_ASSERT_EQUAL_STRING("BENSON", s.who);
+  TEST_ASSERT_EQUAL_STRING("", s.fin);
+  assertSabresNext(s);
+  TEST_ASSERT_EQUAL(10, s.poll);
+  TEST_ASSERT_EQUAL(10, b.poll);
+}
+
+void test_hockey_int_fixture() {
+  BoardState b;
+  parseHockeyFixture("board-sabres-int", b);
+  const HockeyState &s = b.sabres;
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
+  TEST_ASSERT_TRUE(s.brk);
+  TEST_ASSERT_EQUAL_STRING("2ND", s.per);
+  TEST_ASSERT_EQUAL_STRING("12:45", s.clock);
+  TEST_ASSERT_EQUAL(4, s.usScore);
+  TEST_ASSERT_EQUAL(3, s.oppScore);
+  TEST_ASSERT_EQUAL_STRING("GOAL", s.eventType);
+  TEST_ASSERT_EQUAL_STRING("BENSON", s.who);
+  assertSabresNext(s);
+}
+
+void test_hockey_final_w_fixture() {
+  BoardState b;
+  parseHockeyFixture("board-sabres-final_w", b);
+  const HockeyState &s = b.sabres;
+  TEST_ASSERT_EQUAL((int)GameState::Post, (int)s.state);
+  TEST_ASSERT_EQUAL(6, s.usScore);
+  TEST_ASSERT_EQUAL(4, s.oppScore);
+  TEST_ASSERT_EQUAL_STRING("VAN", s.oppAbbr);
+  TEST_ASSERT_EQUAL_STRING("2026020462-final", s.eventId);
+  TEST_ASSERT_EQUAL_STRING("WIN", s.eventType);
+  TEST_ASSERT_EQUAL_STRING("", s.who);
+  TEST_ASSERT_EQUAL_STRING("", s.fin);
+  TEST_ASSERT_FALSE(s.so);
+  assertSabresNext(s);
+  TEST_ASSERT_EQUAL(900, s.poll);
+}
+
+void test_hockey_final_so_fixture() {
+  BoardState b;
+  parseHockeyFixture("board-sabres-final_so", b);
+  const HockeyState &s = b.sabres;
+  TEST_ASSERT_EQUAL((int)GameState::Post, (int)s.state);
+  TEST_ASSERT_EQUAL_STRING("SO", s.fin);
+  TEST_ASSERT_EQUAL(2, s.usScore);
+  TEST_ASSERT_EQUAL(3, s.oppScore);
+  TEST_ASSERT_EQUAL_STRING("EDM", s.oppAbbr);
+  TEST_ASSERT_EQUAL_UINT32(0xFF4C00, s.oppBg);
+  TEST_ASSERT_TRUE(s.so);
+  TEST_ASSERT_EQUAL(0, s.soUs);
+  TEST_ASSERT_EQUAL(2, s.soOpp);
+  TEST_ASSERT_EQUAL_STRING("", s.eventId);
+  TEST_ASSERT_EQUAL_STRING("", s.eventType);
+  assertSabresNext(s);
+}
+
+static bool parseSabresLiteral(const char *blockJson, BoardState &b) {
+  char buf[600];
+  snprintf(buf, sizeof buf, R"({"sabres":%s})", blockJson);
+  return parseBoardAll(buf, strlen(buf), b);
+}
+
+void test_hockey_pp_and_so_shapes() {
+  BoardState b;
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":{"side":"opp","clock":""},"so":{"us":1,"opp":0}})", b));
+  TEST_ASSERT_EQUAL((int)PpSide::Opp, (int)b.sabres.pp);
+  TEST_ASSERT_EQUAL_STRING("", b.sabres.ppClock);
+  TEST_ASSERT_TRUE(b.sabres.so);
+  TEST_ASSERT_EQUAL(1, b.sabres.soUs);
+  TEST_ASSERT_EQUAL(0, b.sabres.soOpp);
+
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":{"side":"us","clock":"1:32"},"so":null})", b));
+  TEST_ASSERT_EQUAL((int)PpSide::Us, (int)b.sabres.pp);
+  TEST_ASSERT_EQUAL_STRING("1:32", b.sabres.ppClock);
+  TEST_ASSERT_FALSE(b.sabres.so);
+
+  // null, an unknown side and a wrong type are all "no power play".
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":null})", b));
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)b.sabres.pp);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":{"side":"both","clock":"1:00"}})", b));
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)b.sabres.pp);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":"us"})", b));
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)b.sabres.pp);
+}
+
+void test_hockey_bad_block_isolated() {
+  const char *good =
+      R"("bills":{"v":1,"state":"pre","buf":{"score":0,"to":3,"rec":"10-1"},"opp":{"abbr":"NE","name":"PATRIOTS","score":0,"to":3,"bg":"C60C30","fg":"FFFFFF"}})";
+  const char *roc = R"("roc":{"state":"pre","us":{"score":0,"rec":"5-2-1"}})";
+  const char *badSabres[] = {R"("sabres":null)", R"("sabres":[])", R"("sabres":{"state":"weird"})",
+                             R"("sabres":"x")", R"("sabres":{})"};
+  for (const char *bad : badSabres) {
+    char buf[900];
+    snprintf(buf, sizeof buf, "{\"ts\":5,\"poll\":20,%s,%s,%s}", good, bad, roc);
+    BoardState b;
+    TEST_ASSERT_TRUE_MESSAGE(parseBoardAll(buf, strlen(buf), b), bad);
+    TEST_ASSERT_TRUE_MESSAGE(b.billsOk, bad);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("NE", b.bills.oppAbbr, bad);
+    TEST_ASSERT_FALSE_MESSAGE(b.sabres.valid, bad);
+    TEST_ASSERT_TRUE_MESSAGE(b.roc.valid, bad);
+    TEST_ASSERT_EQUAL_MESSAGE((int)GameState::Pre, (int)b.roc.state, bad);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("5-2-1", b.roc.usRec, bad);
+    TEST_ASSERT_EQUAL_INT64(5, b.ts);
+    TEST_ASSERT_EQUAL(20, b.poll);
+  }
+  // A bad Bills block does not take the hockey teams down.
+  const char *j = R"({"bills":{"state":"weird"},"sabres":{"state":"post"},"roc":null})";
+  BoardState b;
+  TEST_ASSERT_TRUE(parseBoardAll(j, strlen(j), b));
+  TEST_ASSERT_FALSE(b.billsOk);
+  TEST_ASSERT_TRUE(b.sabres.valid);
+  TEST_ASSERT_FALSE(b.roc.valid);
+  // No valid block at all, or not an object: failure, and `out` is untouched.
+  BoardState keep;
+  keep.ts = 77;
+  const char *none = R"({"bills":null,"sabres":null,"roc":[]})";
+  TEST_ASSERT_FALSE(parseBoardAll(none, strlen(none), keep));
+  TEST_ASSERT_FALSE(parseBoardAll("[1]", 3, keep));
+  TEST_ASSERT_FALSE(parseBoardAll("not json", 8, keep));
+  TEST_ASSERT_FALSE(parseBoardAll(nullptr, 0, keep));
+  TEST_ASSERT_EQUAL_INT64(77, keep.ts);
+  // parseHockeyObject leaves `out` untouched on failure.
+  JsonDocument doc;
+  deserializeJson(doc, R"({"state":"weird"})");
+  HockeyState h;
+  h.usScore = 9;
+  TEST_ASSERT_FALSE(parseHockeyObject(doc.as<JsonObjectConst>(), h));
+  TEST_ASSERT_EQUAL(9, h.usScore);
+  TEST_ASSERT_FALSE(h.valid);
+}
+
+void test_hockey_opp_bg_parse_default() {
+  BoardState b;
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":"zz"}})", b));
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA"}})", b));
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":"12345"}})", b));
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":12}})", b));
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":"99D9D9"}})", b));
+  TEST_ASSERT_EQUAL_UINT32(0x99D9D9, b.sabres.oppBg);
+  // next.bg follows the same rule.
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"pre","next":{"abbr":"SEA","bg":"zz"}})", b));
+  TEST_ASSERT_TRUE(b.sabres.hasNext);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.nextBg);
+}
+
+void test_hockey_wrong_types_and_long_strings() {
+  BoardState b;
+  TEST_ASSERT_TRUE(parseSabresLiteral(
+      R"({"state":"in","home":"yes","us":{"score":"3","rec":7},"per":2,"clock":null,"brk":1,"poll":"x","stale":true,)"
+      R"("event":{"id":"0123456789012345678901234567890123456789ABC","type":"GOALIE","who":"ABCDEFGHIJKLMNOPQRSTUV"}})",
+      b));
+  const HockeyState &s = b.sabres;
+  TEST_ASSERT_FALSE(s.home);
+  TEST_ASSERT_EQUAL(0, s.usScore);
+  TEST_ASSERT_EQUAL_STRING("", s.usRec);
+  TEST_ASSERT_EQUAL_STRING("", s.per);
+  TEST_ASSERT_EQUAL_STRING("", s.clock);
+  TEST_ASSERT_FALSE(s.brk);
+  TEST_ASSERT_EQUAL(30, s.poll);
+  TEST_ASSERT_TRUE(s.stale);
+  TEST_ASSERT_EQUAL(39, (int)strlen(s.eventId));    // truncated, NUL-terminated
+  TEST_ASSERT_EQUAL_STRING("GOALIE", s.eventType);
+  TEST_ASSERT_EQUAL(16, (int)strlen(s.who));
+  // Block poll below the floor is clamped.
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","poll":1})", b));
+  TEST_ASSERT_EQUAL(5, b.sabres.poll);
+}
+
+void test_hockey_team_style_values() {
+  const TeamStyle &bu = teamStyle(Team::Bills);
+  TEST_ASSERT_EQUAL_STRING("BUF", bu.label);
+  TEST_ASSERT_EQUAL_STRING("BILLS", bu.word);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, bu.barBase);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_WHITE, bu.lettering);
+  const TeamStyle &sa = teamStyle(Team::Sabres);
+  TEST_ASSERT_EQUAL_STRING("BUF", sa.label);
+  TEST_ASSERT_EQUAL_STRING("SABRES", sa.word);
+  TEST_ASSERT_EQUAL_UINT32(rgb(0, 45, 200), COLOR_SNAVY);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_SNAVY, sa.barBase);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_SGOLD, sa.lettering);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, sa.accent);
+  const TeamStyle &am = teamStyle(Team::Amerks);
+  TEST_ASSERT_EQUAL_STRING("ROC", am.label);
+  TEST_ASSERT_EQUAL_STRING("AMERKS", am.word);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_RED, am.barBase);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_WHITE, am.lettering);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, am.accent);
+}
+
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -2338,6 +2606,16 @@ int main() {
   RUN_TEST(test_board_uses_top_level_poll_and_ts);
   RUN_TEST(test_board_without_bills_is_failure);
   RUN_TEST(test_every_relay_case_as_board);
+  RUN_TEST(test_hockey_pre_fixture);
+  RUN_TEST(test_hockey_live_fixture);
+  RUN_TEST(test_hockey_int_fixture);
+  RUN_TEST(test_hockey_final_w_fixture);
+  RUN_TEST(test_hockey_final_so_fixture);
+  RUN_TEST(test_hockey_pp_and_so_shapes);
+  RUN_TEST(test_hockey_bad_block_isolated);
+  RUN_TEST(test_hockey_opp_bg_parse_default);
+  RUN_TEST(test_hockey_wrong_types_and_long_strings);
+  RUN_TEST(test_hockey_team_style_values);
   RUN_TEST(test_mock_query_shape);
   return UNITY_END();
 }

@@ -5,24 +5,7 @@
 #include <string.h>
 
 #include "../render/frame.h"
-
-static void copyStr(char *dst, size_t size, const char *src) {
-  if (!src) src = "";
-  size_t n = strlen(src);
-  if (n >= size) n = size - 1;
-  memcpy(dst, src, n);
-  dst[n] = 0;
-}
-
-static uint32_t parseHex(const char *s, uint32_t def) {
-  if (!s) return def;
-  if (*s == '#') s++;
-  if (strlen(s) != 6) return def;
-  char *end = nullptr;
-  unsigned long v = strtoul(s, &end, 16);
-  if (!end || *end) return def;
-  return (uint32_t)v;
-}
+#include "parse_util.h"
 
 static int clampTo(int v) { return v < 0 ? 0 : (v > 3 ? 3 : v); }
 
@@ -92,6 +75,36 @@ bool parseBoard(const char *json, size_t len, BillsState &out) {
   if (root["ts"].is<int64_t>()) s.ts = root["ts"].as<int64_t>();
   if (root["poll"].is<int>()) s.poll = clampPollSeconds(root["poll"].as<int>());
   out = s;
+  return true;
+}
+
+bool parseBoardAll(const char *json, size_t len, BoardState &out) {
+  JsonDocument doc;
+  if (!json || deserializeJson(doc, json, len)) return false;
+  JsonObjectConst root = doc.as<JsonObjectConst>();
+  if (root.isNull()) return false;
+
+  BoardState b;
+  if (root["ts"].is<int64_t>()) b.ts = root["ts"].as<int64_t>();
+  if (root["poll"].is<int>()) b.poll = clampPollSeconds(root["poll"].as<int>());
+
+  bool any = false;
+  if (root["bills"].is<JsonObjectConst>()) {
+    BillsState bs;
+    if (parseBillsObject(root["bills"].as<JsonObjectConst>(), bs)) {
+      // Same envelope rule as parseBoard: top-level ts/poll win when present.
+      if (root["ts"].is<int64_t>()) bs.ts = b.ts;
+      if (root["poll"].is<int>()) bs.poll = b.poll;
+      b.bills = bs;
+      b.billsOk = true;
+      any = true;
+    }
+  }
+  if (root["sabres"].is<JsonObjectConst>() && parseHockeyObject(root["sabres"].as<JsonObjectConst>(), b.sabres))
+    any = true;
+  if (root["roc"].is<JsonObjectConst>() && parseHockeyObject(root["roc"].as<JsonObjectConst>(), b.roc)) any = true;
+  if (!any) return false;
+  out = b;
   return true;
 }
 

@@ -4,7 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum class GameState : uint8_t { None, Pre, In, Post };
+#include "game_state.h"
+#include "hockey_state.h"
+
 enum class Poss : uint8_t { None, Buf, Opp };
 
 struct BillsState {
@@ -52,6 +54,21 @@ bool parseBillsObject(JsonObjectConst o, BillsState &out);
 // envelope's top-level ts/poll (poll clamped) replace the block's when present. Returns false and leaves `out`
 // untouched on any failure.
 bool parseBoard(const char *json, size_t len, BillsState &out);
+
+// One /board body, each block parsed independently (SPEC 7.1).
+struct BoardState {
+  int64_t ts = 0;            // relay time, epoch seconds, 0 = unknown
+  int poll = 30;             // clamped to 5..21600
+  bool billsOk = false;      // the bills block parsed
+  BillsState bills;
+  HockeyState sabres, roc;   // valid=false when the block is missing or bad
+};
+
+// Parses a relay /board body: true when it is a JSON object with at least one valid block (bills, sabres or
+// roc). A bad or missing block leaves that block invalid and never affects the others. Top-level ts/poll
+// (poll clamped) are used when present; they also replace the bills block's own. Returns false and leaves `out`
+// untouched otherwise.
+bool parseBoardAll(const char *json, size_t len, BoardState &out);
 
 // Parses a bare bills block body. Returns false (and leaves `out` untouched) if the body is not a JSON
 // object with a recognised "state". Missing/null/wrongly-typed fields get defaults; unknown fields

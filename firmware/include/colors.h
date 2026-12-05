@@ -15,6 +15,7 @@ constexpr uint32_t COLOR_RED    = rgb(235, 20, 45);
 constexpr uint32_t COLOR_WHITE  = rgb(235, 235, 235);
 constexpr uint32_t COLOR_YELLOW = rgb(255, 205, 0);
 constexpr uint32_t COLOR_SGOLD  = rgb(255, 180, 0);   // safe-mode divider middle (render.py SGOLD)
+constexpr uint32_t COLOR_SNAVY  = rgb(0, 45, 200);    // Sabres navy (header bars only, SPEC 5.1)
 constexpr uint32_t COLOR_AMBER  = rgb(255, 130, 0);
 constexpr uint32_t COLOR_GRAY   = rgb(150, 150, 150);
 constexpr uint32_t COLOR_DGRAY  = rgb(45, 45, 45);

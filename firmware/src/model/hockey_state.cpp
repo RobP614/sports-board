@@ -1,0 +1,65 @@
+#include "hockey_state.h"
+
+#include <string.h>
+
+#include "bills_state.h"
+#include "parse_util.h"
+
+bool parseHockeyObject(JsonObjectConst root, HockeyState &out) {
+  if (root.isNull()) return false;
+
+  HockeyState s;
+  const char *st = root["state"] | "";
+  if (!strcmp(st, "in")) s.state = GameState::In;
+  else if (!strcmp(st, "pre")) s.state = GameState::Pre;
+  else if (!strcmp(st, "post")) s.state = GameState::Post;
+  else if (!strcmp(st, "none")) s.state = GameState::None;
+  else return false;
+
+  s.detail = root["detail"] | false;
+  s.home = root["home"] | false;
+
+  s.usScore = root["us"]["score"] | 0;
+  copyStr(s.usRec, sizeof s.usRec, root["us"]["rec"] | "");
+  copyStr(s.oppAbbr, sizeof s.oppAbbr, root["opp"]["abbr"] | "");
+  s.oppScore = root["opp"]["score"] | 0;
+  s.oppBg = parseHex(root["opp"]["bg"] | (const char *)nullptr, s.oppBg);
+
+  copyStr(s.per, sizeof s.per, root["per"] | "");
+  copyStr(s.clock, sizeof s.clock, root["clock"] | "");
+  s.brk = root["brk"] | false;
+
+  if (root["pp"].is<JsonObjectConst>()) {
+    const char *side = root["pp"]["side"] | "";
+    s.pp = !strcmp(side, "us") ? PpSide::Us : (!strcmp(side, "opp") ? PpSide::Opp : PpSide::None);
+    if (s.pp != PpSide::None) copyStr(s.ppClock, sizeof s.ppClock, root["pp"]["clock"] | "");
+  }
+
+  if (root["so"].is<JsonObjectConst>()) {
+    s.so = true;
+    s.soUs = root["so"]["us"] | 0;
+    s.soOpp = root["so"]["opp"] | 0;
+  }
+
+  copyStr(s.eventId, sizeof s.eventId, root["event"]["id"] | "");
+  copyStr(s.eventType, sizeof s.eventType, root["event"]["type"] | "");
+  copyStr(s.who, sizeof s.who, root["event"]["who"] | "");
+  copyStr(s.fin, sizeof s.fin, root["fin"] | "");
+
+  if (root["next"].is<JsonObjectConst>()) {
+    s.hasNext = true;
+    s.nextStart = root["next"]["start"] | (int64_t)0;
+    copyStr(s.nextDay, sizeof s.nextDay, root["next"]["day"] | "");
+    copyStr(s.nextTime, sizeof s.nextTime, root["next"]["time"] | "");
+    s.nextHome = root["next"]["home"] | false;
+    copyStr(s.nextAbbr, sizeof s.nextAbbr, root["next"]["abbr"] | "");
+    s.nextBg = parseHex(root["next"]["bg"] | (const char *)nullptr, s.nextBg);
+  }
+
+  s.poll = clampPollSeconds(root["poll"] | s.poll);
+  copyStr(s.src, sizeof s.src, root["src"] | "");
+  s.stale = root["stale"] | false;
+  s.valid = true;
+  out = s;
+  return true;
+}
