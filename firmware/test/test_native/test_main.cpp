@@ -20,6 +20,7 @@
 #include "model/director.h"
 #include "model/eastern.h"
 #include "model/event_player.h"
+#include "model/event_queue.h"
 #include "model/hockey_state.h"
 #include "model/ota_policy.h"
 #include "model/phase.h"
@@ -851,22 +852,30 @@ static void test_redzone_alternation_timing() {
   TEST_ASSERT_EQUAL(ScreenKind::LiveDown, chooseScreen(plain, in));
 }
 
-// ------------------------------------------------------------------ event player
-struct FakeStore : EventIdStore {
-  char id[28] = "";
-  int saves = 0;
+// ------------------------------------------------------------------ event queue (ported EventPlayer tests)
+struct FakeStore : TeamEventIdStore {
+  char id[3][EVENT_ID_LEN] = {"", "", ""};
+  int saves = 0;                 // all teams
+  int teamSaves[3] = {0, 0, 0};
   int loads = 0;
-  void load(char *out, size_t n) override {
+  bool loaded[3] = {false, false, false};
+  void load(Team t, char *out, size_t n) override {
     loads++;
-    strncpy(out, id, n - 1);
+    loaded[(int)t] = true;
+    strncpy(out, id[(int)t], n - 1);
     out[n - 1] = 0;
   }
-  void save(const char *v) override {
-    strncpy(id, v, sizeof id - 1);
-    id[sizeof id - 1] = 0;
+  void save(Team t, const char *v) override {
+    strncpy(id[(int)t], v, EVENT_ID_LEN - 1);
+    id[(int)t][EVENT_ID_LEN - 1] = 0;
     saves++;
+    teamSaves[(int)t]++;
   }
 };
+
+constexpr uint8_t M_BILLS = 1 << (int)Team::Bills;
+constexpr uint8_t M_SABRES = 1 << (int)Team::Sabres;
+constexpr uint8_t M_AMERKS = 1 << (int)Team::Amerks;
 
 static BillsState evState(const char *id, const char *type, const char *kind = "") {
   BillsState s = mockState();
@@ -875,6 +884,22 @@ static BillsState evState(const char *id, const char *type, const char *kind = "
   strcpy(s.eventKind, kind);
   return s;
 }
+
+// A board with only the Bills block valid (the hockey blocks stay invalid).
+static KeptBoard billsBoard(const BillsState &s) {
+  KeptBoard k;
+  k.b.bills = s;
+  k.b.billsOk = s.valid;
+  return k;
+}
+
+// The Bills-only feed the old EventPlayer tests used: Bills featured.
+static EventDecision feedBills(EventQueue &q, const BillsState &s, uint32_t now, bool mock) {
+  return q.onBoard(billsBoard(s), M_BILLS, now, mock);
+}
+
+// Boot priming eats the first valid real block: feed one without an event.
+static void primeBills(EventQueue &q) { TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, mockState(), 0, false)); }
 
 static void test_event_kind_to_animation() {
   TEST_ASSERT_EQUAL(AnimId::Touchdown, animForEvent("TD", ""));
@@ -942,138 +967,145 @@ static void test_event_kind_from_relay_cases() {
 
 static void test_event_new_id_plays_once() {
   FakeStore st;
-  EventPlayer p(&st);
+  EventQueue p(&st);
   p.begin();
-  TEST_ASSERT_EQUAL(1, st.loads);
+  TEST_ASSERT_EQUAL(3, st.loads);   // one per team
   TEST_ASSERT_FALSE(p.active());
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(mockState(), 0, false));   // no event
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, mockState(), 0, false));   // no event (primes Bills)
   TEST_ASSERT_EQUAL(0, st.saves);
   const BillsState td = evState("401873105640", "TD");
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(td, 1000, false));
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, td, 1000, false));
   TEST_ASSERT_TRUE(p.active());
   TEST_ASSERT_EQUAL(AnimId::Touchdown, p.currentAnim());
+  TEST_ASSERT_EQUAL(Team::Bills, p.currentTeam());
   TEST_ASSERT_EQUAL(1, st.saves);
-  TEST_ASSERT_EQUAL_STRING("401873105640", st.id);   // persisted when the animation STARTS
+  TEST_ASSERT_EQUAL_STRING("401873105640", st.id[0]);   // persisted when the animation STARTS
   // Same id again, during and after the animation: nothing.
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(td, 1100, false));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, td, 1100, false));
   const uint32_t total = animTotalMs(*animFor(AnimId::Touchdown));
-  p.update(1000 + total - 1);
+  p.update(M_BILLS, 1000 + total - 1);
   TEST_ASSERT_TRUE(p.active());
-  p.update(1000 + total);
+  p.update(M_BILLS, 1000 + total);
   TEST_ASSERT_FALSE(p.active());
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(td, 1000 + total + 10, false));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, td, 1000 + total + 10, false));
   TEST_ASSERT_FALSE(p.active());
   TEST_ASSERT_EQUAL(1, st.saves);
   // A different id plays.
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(evState("401873105999", "FG"), 20000, false));
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("401873105999", "FG"), 20000, false));
   TEST_ASSERT_EQUAL(AnimId::FieldGoal, p.currentAnim());
   TEST_ASSERT_EQUAL(2, st.saves);
-  TEST_ASSERT_EQUAL_STRING("401873105999", st.id);
+  TEST_ASSERT_EQUAL_STRING("401873105999", st.id[0]);
   // Invalid / unknown / empty-id events never play.
-  EventPlayer q(&st);
+  EventQueue q(&st);
   BillsState bad = evState("77", "TD");
   bad.valid = false;
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onState(bad, 0, false));
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onState(evState("78", "BOGUS"), 0, false));
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onState(evState("", "TD"), 0, false));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, bad, 0, false));   // invalid: does not even prime
+  primeBills(q);
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState("78", "BOGUS"), 0, false));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState("", "TD"), 0, false));
   TEST_ASSERT_FALSE(q.active());
   TEST_ASSERT_EQUAL(2, st.saves);
   // The takeaway kind picks the animation.
-  TEST_ASSERT_EQUAL(EventDecision::Started, q.onState(evState("80", "TAKEAWAY", "FUMBLE"), 0, false));
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("80", "TAKEAWAY", "FUMBLE"), 0, false));
   TEST_ASSERT_EQUAL(AnimId::TakeawayFumble, q.currentAnim());
-  EventPlayer r(&st);
-  TEST_ASSERT_EQUAL(EventDecision::Started, r.onState(evState("81", "TAKEAWAY"), 0, false));
+  EventQueue r(&st);
+  primeBills(r);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(r, evState("81", "TAKEAWAY"), 0, false));
   TEST_ASSERT_EQUAL(AnimId::TakeawayGeneric, r.currentAnim());
 }
 
 static void test_event_persisted_id_survives_reboot() {
   FakeStore st;
   {
-    EventPlayer p(&st);
+    EventQueue p(&st);
     p.begin();
-    TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(evState("A1", "TD"), 0, false));
+    primeBills(p);
+    TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("A1", "TD"), 0, false));
   }
-  // "Reboot": a fresh player loads the stored id.
-  EventPlayer p2(&st);
+  // "Reboot": a fresh queue loads the stored id.
+  EventQueue p2(&st);
   p2.begin();
-  TEST_ASSERT_EQUAL_STRING("A1", p2.lastPlayedId());
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p2.onState(evState("A1", "TD"), 500, false));
+  TEST_ASSERT_EQUAL_STRING("A1", p2.lastPlayedId(Team::Bills));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p2, evState("A1", "TD"), 500, false));   // primes, same id
   TEST_ASSERT_FALSE(p2.active());
   TEST_ASSERT_EQUAL(1, st.saves);
-  TEST_ASSERT_EQUAL(EventDecision::Started, p2.onState(evState("A2", "FG"), 600, false));   // new id still plays
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p2, evState("A2", "FG"), 600, false));   // new id still plays
   TEST_ASSERT_EQUAL(2, st.saves);
-  TEST_ASSERT_EQUAL_STRING("A2", st.id);
+  TEST_ASSERT_EQUAL_STRING("A2", st.id[0]);
   // No store at all (tests / failures): still plays once per id in memory.
-  EventPlayer p3(nullptr);
+  EventQueue p3(nullptr);
   p3.begin();
-  TEST_ASSERT_EQUAL(EventDecision::Started, p3.onState(evState("B", "TD"), 0, false));
-  p3.update(100000);
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p3.onState(evState("B", "TD"), 100001, false));
+  primeBills(p3);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p3, evState("B", "TD"), 0, false));
+  p3.update(M_BILLS, 100000);
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p3, evState("B", "TD"), 100001, false));
 }
 
 static void test_event_mock_plays_but_never_persists() {
   FakeStore st;
-  strcpy(st.id, "REAL1");
-  EventPlayer p(&st);
+  strcpy(st.id[0], "REAL1");
+  EventQueue p(&st);
   p.begin();
   const BillsState mock = evState("MOCK1", "TD");
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(mock, 0, true));   // m bills-td triggers the animation
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, mock, 0, true));   // m bills-td triggers the animation
   TEST_ASSERT_TRUE(p.active());
   TEST_ASSERT_EQUAL(0, st.saves);
-  TEST_ASSERT_EQUAL_STRING("REAL1", st.id);
-  TEST_ASSERT_EQUAL_STRING("REAL1", p.lastPlayedId());
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(mock, 10, true));   // does not replay every loop
-  p.update(100000);
+  TEST_ASSERT_EQUAL_STRING("REAL1", st.id[0]);
+  TEST_ASSERT_EQUAL_STRING("REAL1", p.lastPlayedId(Team::Bills));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, mock, 10, true));   // does not replay every loop
+  p.update(M_BILLS, 100000);
   TEST_ASSERT_FALSE(p.active());
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(mock, 100001, true));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, mock, 100001, true));
   // Back to live data: the real event that already played does not replay because of the mock.
   p.clearMock();
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(evState("REAL1", "TD"), 100002, false));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, evState("REAL1", "TD"), 100002, false));
   TEST_ASSERT_EQUAL(0, st.saves);
   // ...and the same mock fixture can be shown again after leaving mock mode.
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(mock, 100003, true));
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, mock, 100003, true));
   TEST_ASSERT_EQUAL(0, st.saves);
   // A queued mock event does not persist either when it starts.
-  p.update(200000);
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(evState("MOCK2", "FG"), 200000, true));
-  TEST_ASSERT_EQUAL(EventDecision::Queued, p.onState(evState("MOCK3", "SAFETY"), 200010, true));
-  p.update(300000);
+  p.update(M_BILLS, 200000);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("MOCK2", "FG"), 200000, true));
+  TEST_ASSERT_EQUAL(EventDecision::Queued, feedBills(p, evState("MOCK3", "SAFETY"), 200010, true));
+  p.update(M_BILLS, 300000);
   TEST_ASSERT_EQUAL(AnimId::Safety, p.currentAnim());
   TEST_ASSERT_EQUAL(0, st.saves);
 }
 
 static void test_event_queue_latest_wins() {
   FakeStore st;
-  EventPlayer p(&st);
+  EventQueue p(&st);
   p.begin();
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(evState("E1", "TD"), 0, false));
+  primeBills(p);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("E1", "TD"), 0, false));
   TEST_ASSERT_EQUAL(1, st.saves);
-  TEST_ASSERT_EQUAL(EventDecision::Queued, p.onState(evState("E2", "FG"), 500, false));
-  TEST_ASSERT_EQUAL_STRING("E2", p.queuedId());
+  TEST_ASSERT_EQUAL(EventDecision::Queued, feedBills(p, evState("E2", "FG"), 500, false));
+  TEST_ASSERT_EQUAL_STRING("E2", p.queuedId(Team::Bills));
   TEST_ASSERT_EQUAL(1, st.saves);   // nothing written until the animation starts
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(evState("E2", "FG"), 600, false));   // same id: no re-queue
-  TEST_ASSERT_EQUAL(EventDecision::Queued, p.onState(evState("E3", "SAFETY"), 700, false));   // latest wins
-  TEST_ASSERT_EQUAL_STRING("E3", p.queuedId());
-  TEST_ASSERT_EQUAL(EventDecision::Ignored, p.onState(evState("E1", "TD"), 800, false));      // playing id: ignored
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, evState("E2", "FG"), 600, false));   // same id: no re-queue
+  TEST_ASSERT_EQUAL(EventDecision::Queued, feedBills(p, evState("E3", "SAFETY"), 700, false));   // latest wins
+  TEST_ASSERT_EQUAL_STRING("E3", p.queuedId(Team::Bills));
+  TEST_ASSERT_EQUAL(1, p.queuedCount());
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, evState("E1", "TD"), 800, false));      // playing id: ignored
   const uint32_t t1 = animTotalMs(*animFor(AnimId::Touchdown));
-  p.update(t1 - 1);
+  p.update(M_BILLS, t1 - 1);
   TEST_ASSERT_EQUAL(AnimId::Touchdown, p.currentAnim());
-  p.update(t1);   // TD ends, the queued safety starts
+  p.update(M_BILLS, t1);   // TD ends, the queued safety starts
   TEST_ASSERT_EQUAL(AnimId::Safety, p.currentAnim());
-  TEST_ASSERT_EQUAL_STRING("", p.queuedId());
+  TEST_ASSERT_EQUAL_STRING("", p.queuedId(Team::Bills));
   TEST_ASSERT_EQUAL(2, st.saves);
-  TEST_ASSERT_EQUAL_STRING("E3", st.id);   // E2 was superseded and never played
+  TEST_ASSERT_EQUAL_STRING("E3", st.id[0]);   // E2 was superseded and never played
   const uint32_t t2 = animTotalMs(*animFor(AnimId::Safety));
-  p.update(t1 + t2);
+  p.update(M_BILLS, t1 + t2);
   TEST_ASSERT_FALSE(p.active());
   TEST_ASSERT_EQUAL(2, st.saves);
   // Position goes straight to the new animation's frame 0 at the hand-over.
-  TEST_ASSERT_EQUAL(EventDecision::Started, p.onState(evState("E4", "FG"), t1 + t2 + 5, false));
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("E4", "FG"), t1 + t2 + 5, false));
   TEST_ASSERT_EQUAL(0, p.position(t1 + t2 + 5).frame);
 }
 
 static void test_event_playback_timeline() {
-  EventPlayer p(nullptr);
+  EventQueue p(nullptr);
   p.begin();
   const Anim *td = animFor(AnimId::Touchdown);
   p.playDirect(AnimId::Touchdown, 5000);
@@ -1105,17 +1137,19 @@ static void test_event_playback_timeline() {
   p.playDirect(AnimId::FieldGoal, 0xFFFFFF00u);
   TEST_ASSERT_TRUE(p.position(0xFFFFFF00u + 1000).active);
   TEST_ASSERT_EQUAL(0, p.position(0xFFFFFF00u).frame);
-  p.update(0xFFFFFF00u + 3000);
+  p.update(M_BILLS, 0xFFFFFF00u + 3000);
   TEST_ASSERT_FALSE(p.active());
   // Direct play: replaces the current animation, drops the queue, never persists or dedupes.
   FakeStore st;
-  EventPlayer q(&st);
+  EventQueue q(&st);
   q.begin();
-  q.onState(evState("X1", "TD"), 0, false);
-  q.onState(evState("X2", "FG"), 10, false);   // queued
+  primeBills(q);
+  feedBills(q, evState("X1", "TD"), 0, false);
+  feedBills(q, evState("X2", "FG"), 10, false);   // queued
   q.playDirect(AnimId::Safety, 20);
   TEST_ASSERT_EQUAL(AnimId::Safety, q.currentAnim());
-  TEST_ASSERT_EQUAL_STRING("", q.queuedId());
+  TEST_ASSERT_EQUAL_STRING("", q.queuedId(Team::Bills));
+  TEST_ASSERT_EQUAL(0, q.queuedCount());
   TEST_ASSERT_EQUAL(1, st.saves);
   q.playDirect(AnimId::Safety, 30);   // again: plays again
   TEST_ASSERT_TRUE(q.active());
@@ -1123,6 +1157,391 @@ static void test_event_playback_timeline() {
   TEST_ASSERT_EQUAL(AnimId::Safety, q.currentAnim());
   q.stop();
   TEST_ASSERT_FALSE(q.active());
+}
+
+// ------------------------------------------------------------------ event queue: multi-team (SPEC 7.2, 8.4, 9)
+static KeptBoard board3(const BillsState &b, const HockeyState &s, const HockeyState &r) {
+  KeptBoard k;
+  k.b.bills = b;
+  k.b.billsOk = b.valid;
+  k.b.sabres = s;
+  k.b.roc = r;
+  return k;
+}
+
+static HockeyState hkState(int us, int opp, const char *abbr, uint32_t bg, const char *per, const char *clock);
+
+static HockeyState hkEv(const char *id, const char *type, const char *src = "nhl") {
+  HockeyState s = hkState(2, 1, "SEA", 0x99D9D9, "2ND", "8:42");
+  snprintf(s.eventId, sizeof s.eventId, "%s", id);
+  snprintf(s.eventType, sizeof s.eventType, "%s", type);
+  snprintf(s.src, sizeof s.src, "%s", src);
+  return s;
+}
+
+static HockeyState hkNoEv(const char *src = "nhl") { return hkEv("", "", src); }
+
+// Review Focus 2: a goal id and a WIN id already in the feed at boot are recorded, never played.
+static void test_queue_boot_priming_never_plays_first_block() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  BillsState win = evState("401-final", "WIN");
+  win.state = GameState::Post;
+  const KeptBoard k = board3(win, hkEv("2026020481-512", "GOAL"), hkNoEv("ht"));
+  TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(k, M_BILLS, 1000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL(0, q.queuedCount());
+  TEST_ASSERT_EQUAL_STRING("401-final", st.id[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("2026020481-512", st.id[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("", st.id[(int)Team::Amerks]);
+  // Every later poll with the same ids: nothing.
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(k, M_BILLS, 2000, false));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(k, M_BILLS, 60000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL(2, st.saves);
+  // A new Sabres goal after priming plays.
+  const KeptBoard k2 = board3(win, hkEv("2026020481-600", "GOAL"), hkNoEv("ht"));
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(k2, M_BILLS, 70000, false));
+  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
+  TEST_ASSERT_EQUAL(Team::Sabres, q.currentTeam());
+  // A primed id equal to the stored one is not written again (no flash wear on every boot).
+  EventQueue q2(&st);
+  q2.begin();
+  const int before = st.saves;
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q2.onBoard(k2, M_BILLS, 0, false));
+  TEST_ASSERT_EQUAL(before, st.saves);
+}
+
+static void test_queue_priming_per_team_when_block_appears_later() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  HockeyState none;   // invalid: the Amerks block has not arrived yet
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), hkNoEv(), none), M_BILLS, 0, false));
+  // The Amerks block first becomes valid with a goal already in it: recorded, not played.
+  HockeyState roc = hkEv("ahl-77-g3", "GOAL", "ht");
+  TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(mockState(), hkNoEv(), roc), M_BILLS, 1000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL_STRING("ahl-77-g3", st.id[(int)Team::Amerks]);
+  // The next Amerks goal plays; the Sabres (already primed) goal plays too, after it.
+  roc = hkEv("ahl-77-g4", "GOAL", "ht");
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(mockState(), hkNoEv(), roc), M_BILLS, 2000, false));
+  TEST_ASSERT_EQUAL(AnimId::GoalAmerks, q.currentAnim());
+  TEST_ASSERT_EQUAL(EventDecision::Queued,
+                    q.onBoard(board3(mockState(), hkEv("nhl-1", "GOAL"), roc), M_BILLS, 2100, false));
+  TEST_ASSERT_EQUAL_STRING("nhl-1", q.queuedId(Team::Sabres));
+}
+
+// 7.2: src nhl -> espn with a new (synthesized) id records without playing.
+static void test_queue_source_flip_records_without_playing() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  BillsState b = mockState();
+  HockeyState none;
+  TEST_ASSERT_EQUAL(EventDecision::Recorded,
+                    q.onBoard(board3(b, hkEv("2026020481-512", "GOAL", "nhl"), none), M_SABRES, 0, false));   // primes
+  TEST_ASSERT_EQUAL(EventDecision::Recorded,
+                    q.onBoard(board3(b, hkEv("401999-g2", "GOAL", "espn"), none), M_SABRES, 1000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL_STRING("401999-g2", st.id[(int)Team::Sabres]);
+  // Same source again: the next goal plays.
+  TEST_ASSERT_EQUAL(EventDecision::Started,
+                    q.onBoard(board3(b, hkEv("401999-g3", "GOAL", "espn"), none), M_SABRES, 2000, false));
+  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
+  q.stop();
+  // Flip back with the same id the feed already had: nothing at all.
+  TEST_ASSERT_EQUAL(EventDecision::Ignored,
+                    q.onBoard(board3(b, hkEv("401999-g3", "GOAL", "nhl"), none), M_SABRES, 3000, false));
+  // A flip also drops a goal of that team still waiting in the queue (a newer id was recorded over it).
+  q.playDirect(AnimId::Touchdown, 4000);
+  TEST_ASSERT_EQUAL(EventDecision::Queued,
+                    q.onBoard(board3(b, hkEv("nhl-9", "GOAL", "nhl"), none), M_SABRES, 4100, false));
+  TEST_ASSERT_EQUAL(EventDecision::Recorded,
+                    q.onBoard(board3(b, hkEv("401999-g5", "GOAL", "espn"), none), M_SABRES, 4200, false));
+  TEST_ASSERT_EQUAL_STRING("", q.queuedId(Team::Sabres));
+  TEST_ASSERT_EQUAL(0, q.queuedCount());
+}
+
+// Review Focus 5: a detail:false block never plays (not even a WIN); its ids are recorded.
+static void test_queue_detail_false_never_plays() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  HockeyState none;
+  HockeyState roc = hkNoEv("web");
+  roc.detail = false;
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 0, false));   // primes
+  roc = hkEv("ahl-5-g1", "GOAL", "web");
+  roc.detail = false;
+  TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 1000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL_STRING("ahl-5-g1", st.id[(int)Team::Amerks]);
+  roc = hkEv("ahl-5-final", "WIN", "web");
+  roc.detail = false;
+  roc.state = GameState::Post;
+  TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 2000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL(0, q.queuedCount());
+  TEST_ASSERT_EQUAL_STRING("ahl-5-final", st.id[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 3000, false));
+  // A mock with detail:false does not play either.
+  roc.eventId[0] = 0;
+  snprintf(roc.eventId, sizeof roc.eventId, "%s", "mock-final");
+  TEST_ASSERT_NOT_EQUAL(EventDecision::Started, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 4000, true));
+  TEST_ASSERT_FALSE(q.active());
+}
+
+// Review Focus 3: a 30-character id (longer than the old 28-byte buffer) plays once across two polls and a reboot.
+static void test_queue_long_id_40_bytes_plays_once() {
+  const char *ID30 = "401873105640-abcdefghijklmnopq";   // 30 chars
+  TEST_ASSERT_EQUAL(30, (int)strlen(ID30));
+  const char *IDH = "2026020481-123456789012345678901234567";   // 38 chars, hockey
+  FakeStore st;
+  {
+    EventQueue q(&st);
+    q.begin();
+    primeBills(q);
+    TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState(ID30, "TD"), 1000, false));
+    TEST_ASSERT_EQUAL_STRING(ID30, st.id[0]);
+    TEST_ASSERT_EQUAL_STRING(ID30, q.lastPlayedId(Team::Bills));
+    TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 2000, false));
+    q.update(M_BILLS, 100000);
+    TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 100001, false));
+    TEST_ASSERT_EQUAL(1, st.saves);
+  }
+  {
+    EventQueue q(&st);   // reboot
+    q.begin();
+    TEST_ASSERT_EQUAL_STRING(ID30, q.lastPlayedId(Team::Bills));
+    TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 0, false));
+    TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 1000, false));
+    TEST_ASSERT_FALSE(q.active());
+    TEST_ASSERT_EQUAL(1, st.saves);
+    // A long id differing only past character 27 is a different event.
+    TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("401873105640-abcdefghijklmnoX", "TD"), 2000, false));
+  }
+  // The parser keeps all 30 characters.
+  const BillsState p = parseStr("{\"state\":\"in\",\"event\":{\"id\":\"401873105640-abcdefghijklmnopq\",\"type\":\"TD\"}}");
+  TEST_ASSERT_EQUAL_STRING(ID30, p.eventId);
+  // A long hockey id survives the queue and the store too.
+  FakeStore hs;
+  EventQueue h(&hs);
+  h.begin();
+  HockeyState none;
+  h.onBoard(board3(mockState(), hkNoEv(), none), M_SABRES, 0, false);
+  TEST_ASSERT_EQUAL(EventDecision::Started, h.onBoard(board3(mockState(), hkEv(IDH, "GOAL"), none), M_SABRES, 10, false));
+  TEST_ASSERT_EQUAL_STRING(IDH, hs.id[(int)Team::Sabres]);
+}
+
+// Review Focus 4: FIFO across teams, one waiting per team, a newer event for a waiting team replaces it in place.
+static void test_queue_fifo_across_teams_newer_replaces_same_team() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  BillsState b = mockState();
+  HockeyState s = hkNoEv(), r = hkNoEv("ht");
+  q.onBoard(board3(b, s, r), M_BILLS, 0, false);   // primes all three
+  b = evState("B1", "TD");
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(b, s, r), M_BILLS, 100, false));   // playing: Bills TD
+  s = hkEv("S1", "GOAL");
+  TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(b, s, r), M_BILLS, 200, false));    // 1st waiting: Sabres
+  r = hkEv("R1", "GOAL", "ht");
+  TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(b, s, r), M_BILLS, 300, false));    // 2nd waiting: Amerks
+  b = evState("B2", "FG");
+  TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(b, s, r), M_BILLS, 400, false));    // 3rd waiting: Bills
+  TEST_ASSERT_EQUAL(3, q.queuedCount());
+  s = hkEv("S2", "GOAL");   // newer Sabres goal: replaces S1 in place (still first)
+  TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(b, s, r), M_BILLS, 500, false));
+  TEST_ASSERT_EQUAL(3, q.queuedCount());
+  TEST_ASSERT_EQUAL_STRING("S2", q.queuedId(Team::Sabres));
+  TEST_ASSERT_EQUAL(1, st.teamSaves[(int)Team::Bills]);   // only B1 written so far
+  TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Sabres]);
+  // Play out: Sabres S2, then Amerks R1, then Bills B2.
+  uint32_t t = 100 + animTotalMs(*animFor(AnimId::Touchdown));
+  q.update(M_BILLS, t);
+  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
+  TEST_ASSERT_EQUAL_STRING("S2", st.id[(int)Team::Sabres]);   // persisted at start; S1 never played
+  TEST_ASSERT_EQUAL(2, q.queuedCount());
+  t += animTotalMs(*animFor(AnimId::GoalSabres), HK_GOAL_TAIL_UNFEATURED_MS);
+  q.update(M_BILLS, t);
+  TEST_ASSERT_EQUAL(AnimId::GoalAmerks, q.currentAnim());
+  TEST_ASSERT_EQUAL_STRING("R1", st.id[(int)Team::Amerks]);
+  t += animTotalMs(*animFor(AnimId::GoalAmerks), HK_GOAL_TAIL_UNFEATURED_MS);
+  q.update(M_BILLS, t);
+  TEST_ASSERT_EQUAL(AnimId::FieldGoal, q.currentAnim());
+  TEST_ASSERT_EQUAL_STRING("B2", st.id[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL(0, q.queuedCount());
+  t += animTotalMs(*animFor(AnimId::FieldGoal));
+  q.update(M_BILLS, t);
+  TEST_ASSERT_FALSE(q.active());
+  // Nothing replays afterwards.
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(b, s, r), M_BILLS, t + 10, false));
+}
+
+// The featured mask is read when the event starts: queued while featured, started unfeatured -> 5 s goal tail.
+static void test_queue_tail_decided_at_start_from_featured_mask() {
+  EventQueue q(nullptr);
+  q.begin();
+  HockeyState none;
+  q.onBoard(board3(mockState(), hkNoEv(), none), M_SABRES, 0, false);   // primes
+  q.playDirect(AnimId::Safety, 0);
+  TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(mockState(), hkEv("S1", "GOAL"), none), M_SABRES, 10, false));
+  const uint32_t t0 = animTotalMs(*animFor(AnimId::Safety));
+  q.update(M_BILLS, t0);   // Sabres no longer featured when it starts
+  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
+  const uint32_t baked = animBakedMs(*animFor(AnimId::GoalSabres));
+  TEST_ASSERT_TRUE(q.position(t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS - 1).tail);
+  TEST_ASSERT_FALSE(q.position(t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS).active);
+  q.update(M_SABRES, t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS);   // a later mask does not change a running tail
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_TRUE(q.lastEnd().valid);
+  TEST_ASSERT_EQUAL(Team::Sabres, q.lastEnd().team);
+  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.lastEnd().anim);
+  TEST_ASSERT_FALSE(q.lastEnd().featured);
+  TEST_ASSERT_EQUAL_UINT32(t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS, q.lastEnd().endMs);
+  // Featured at start: the 3 s tail.
+  const uint32_t t1 = 100000;
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(mockState(), hkEv("S2", "GOAL"), none), M_SABRES, t1, false));
+  TEST_ASSERT_TRUE(q.position(t1 + baked + HK_GOAL_TAIL_MS - 1).tail);
+  TEST_ASSERT_FALSE(q.position(t1 + baked + HK_GOAL_TAIL_MS).active);
+  q.update(M_SABRES, t1 + baked + HK_GOAL_TAIL_MS);
+  TEST_ASSERT_TRUE(q.lastEnd().featured);
+  // Bills touchdown: its own 1.5 s tail featured, 5 s not.
+  const Anim *td = animFor(AnimId::Touchdown);
+  const uint32_t t2 = 200000;
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("T1", "TD"), t2, false));   // Bills primed above
+  TEST_ASSERT_FALSE(q.position(t2 + animTotalMs(*td)).active);
+  q.update(M_BILLS, t2 + animTotalMs(*td));
+  const uint32_t t3 = 300000;
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("T2", "TD")), M_SABRES, t3, false));
+  TEST_ASSERT_TRUE(q.position(t3 + animBakedMs(*td) + TD_TAIL_UNFEATURED_MS - 1).tail);
+  TEST_ASSERT_FALSE(q.position(t3 + animBakedMs(*td) + TD_TAIL_UNFEATURED_MS).active);
+}
+
+// R6: an unfeatured FG / SAFETY / TAKEAWAY plays as baked, then the peek hold lasts EVENT_HOLD_UNFEATURED_MS.
+static void test_queue_unfeatured_fg_sets_hold() {
+  TEST_ASSERT_EQUAL_UINT32(5000, EVENT_HOLD_UNFEATURED_MS);
+  EventQueue q(nullptr);
+  q.begin();
+  primeBills(q);
+  Team t = Team::Amerks;
+  TEST_ASSERT_FALSE(q.holdActive(0, t));
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("F1", "FG")), M_SABRES, 1000, false));
+  const uint32_t total = animTotalMs(*animFor(AnimId::FieldGoal));   // baked: no tail stretch
+  TEST_ASSERT_TRUE(q.position(1000 + total - 1).active);
+  TEST_ASSERT_FALSE(q.position(1000 + total).active);
+  TEST_ASSERT_FALSE(q.holdActive(1000 + 10, t));   // not while it plays
+  q.update(M_SABRES, 1000 + total);
+  const uint32_t end = 1000 + total;
+  TEST_ASSERT_TRUE(q.holdActive(end, t));
+  TEST_ASSERT_EQUAL(Team::Bills, t);
+  TEST_ASSERT_TRUE(q.holdActive(end + EVENT_HOLD_UNFEATURED_MS - 1, t));
+  TEST_ASSERT_FALSE(q.holdActive(end + EVENT_HOLD_UNFEATURED_MS, t));
+  // Featured: no hold.
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("F2", "SAFETY")), M_BILLS, 50000, false));
+  q.update(M_BILLS, 50000 + animTotalMs(*animFor(AnimId::Safety)));
+  TEST_ASSERT_FALSE(q.holdActive(50000 + animTotalMs(*animFor(AnimId::Safety)), t));
+  // An unfeatured takeaway holds too; an unfeatured touchdown does not (its 5 s tail is the hold).
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("F3", "TAKEAWAY", "INT")), 0, 60000, false));
+  const uint32_t e3 = 60000 + animTotalMs(*animFor(AnimId::TakeawayInt));
+  q.update(0, e3);
+  TEST_ASSERT_TRUE(q.holdActive(e3 + 1, t));
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("F4", "TD")), 0, 70000, false));
+  const uint32_t e4 = 70000 + animTotalMs(*animFor(AnimId::Touchdown), TD_TAIL_UNFEATURED_MS);
+  q.update(0, e4);
+  TEST_ASSERT_FALSE(q.holdActive(e4 + 1, t));
+  TEST_ASSERT_FALSE(q.lastEnd().featured);
+}
+
+static void test_queue_win_tail_never_overridden() {
+  EventQueue q(nullptr);
+  q.begin();
+  HockeyState none;
+  q.onBoard(board3(mockState(), hkNoEv(), none), M_BILLS, 0, false);   // primes
+  BillsState w = evState("W1", "WIN");
+  w.state = GameState::Post;
+  // Bills win, not featured: its own tail.
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(w, hkNoEv(), none), M_SABRES, 1000, false));
+  const Anim *bw = animFor(AnimId::BillsWin);
+  TEST_ASSERT_TRUE(q.position(1000 + animTotalMs(*bw) - 1).active);
+  TEST_ASSERT_FALSE(q.position(1000 + animTotalMs(*bw)).active);
+  q.update(M_SABRES, 1000 + animTotalMs(*bw));
+  Team t;
+  TEST_ASSERT_FALSE(q.holdActive(1000 + animTotalMs(*bw), t));
+  // Sabres win, featured or not: the 2 s win tail.
+  HockeyState sw = hkEv("S-final", "WIN");
+  sw.state = GameState::Post;
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(w, sw, none), M_BILLS, 20000, false));
+  const Anim *hw = animFor(AnimId::WinSabres);
+  TEST_ASSERT_EQUAL_UINT32(animBakedMs(*hw) + HK_WIN_TAIL_MS, animTotalMs(*hw));
+  TEST_ASSERT_TRUE(q.position(20000 + animTotalMs(*hw) - 1).tail);
+  TEST_ASSERT_FALSE(q.position(20000 + animTotalMs(*hw)).active);
+}
+
+// R7: mocks play, dedupe per team, never persist and never prime (the real first block after a mock still primes).
+static void test_queue_mock_plays_not_persisted_not_primed() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  HockeyState none;
+  const KeptBoard m = board3(evState("MB", "TD"), hkEv("MS", "GOAL"), none);
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(m, M_BILLS, 0, true));   // no priming for mocks
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
+  TEST_ASSERT_EQUAL(1, q.queuedCount());
+  TEST_ASSERT_EQUAL_STRING("MS", q.queuedId(Team::Sabres));
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(m, M_BILLS, 10, true));   // deduped per team
+  q.update(M_BILLS, 100000);
+  q.update(M_BILLS, 200000);
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL(0, st.saves);
+  TEST_ASSERT_EQUAL_STRING("", q.lastPlayedId(Team::Bills));
+  TEST_ASSERT_EQUAL_STRING("", q.lastPlayedId(Team::Sabres));
+  // Back to real data: the first real block still primes (records, never plays), even with the mock's ids gone.
+  q.clearMock();
+  const KeptBoard real = board3(evState("RB", "TD"), hkEv("RS", "GOAL"), none);
+  TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(real, M_BILLS, 300000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL_STRING("RB", st.id[0]);
+  // The mock can be shown again after clearMock.
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(m, M_BILLS, 400000, true));
+  TEST_ASSERT_EQUAL_STRING("RB", st.id[0]);
+}
+
+static void test_queue_nvs_keys_per_team() {
+  FakeStore st;
+  strcpy(st.id[(int)Team::Bills], "B-old");
+  strcpy(st.id[(int)Team::Sabres], "S-old");
+  strcpy(st.id[(int)Team::Amerks], "R-old");
+  EventQueue q(&st);
+  q.begin();
+  TEST_ASSERT_TRUE(st.loaded[0] && st.loaded[1] && st.loaded[2]);
+  TEST_ASSERT_EQUAL_STRING("B-old", q.lastPlayedId(Team::Bills));
+  TEST_ASSERT_EQUAL_STRING("S-old", q.lastPlayedId(Team::Sabres));
+  TEST_ASSERT_EQUAL_STRING("R-old", q.lastPlayedId(Team::Amerks));
+  q.onBoard(board3(mockState(), hkNoEv(), hkNoEv("ht")), M_BILLS, 0, false);   // primes
+  TEST_ASSERT_EQUAL(0, st.saves);
+  q.onBoard(board3(mockState(), hkNoEv(), hkEv("R-new", "GOAL", "ht")), M_BILLS, 10, false);
+  TEST_ASSERT_EQUAL(1, st.teamSaves[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("R-new", st.id[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL_STRING("S-old", st.id[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("B-old", st.id[(int)Team::Bills]);
+  // The log callback sees each team's decision.
+  static int logged[3];
+  static EventDecision lastD;
+  logged[0] = logged[1] = logged[2] = 0;
+  q.setLog([](Team t, const char *, const char *, EventDecision d) {
+    logged[(int)t]++;
+    lastD = d;
+  });
+  q.onBoard(board3(evState("B-new", "FG"), hkEv("S-new", "GOAL"), hkEv("R-new", "GOAL", "ht")), M_BILLS, 20, false);
+  TEST_ASSERT_EQUAL(1, logged[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL(1, logged[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(0, logged[(int)Team::Amerks]);   // unchanged id: Ignored, not logged
+  TEST_ASSERT_EQUAL(EventDecision::Queued, lastD);
 }
 
 // ------------------------------------------------------------------ demo mode
@@ -1182,7 +1601,7 @@ static void test_demo_covers_everything_and_renders() {
   TEST_ASSERT_EQUAL_STRING(demoStep(0).name, demoStep(demoStepCount()).name);   // wraps
   // Playing every animation through its whole timeline renders every frame.
   for (int i = 0; i < ANIM_TABLE_COUNT; i++) {
-    EventPlayer p(nullptr);
+    EventQueue p(nullptr);
     p.playDirect((AnimId)i, 0);
     const uint32_t total = animTotalMs(*animFor((AnimId)i));
     BillsState s = tdState();
@@ -1756,34 +2175,39 @@ static void test_live_stale_blanks_clock() {
 }
 
 static void test_event_skip_marks_handled_without_playing() {
-  struct Mem : EventIdStore {
-    char id[28] = "";
-    int saves = 0;
-    void load(char *out, size_t n) override { strncpy(out, id, n); }
-    void save(const char *i) override {
-      strncpy(id, i, sizeof id - 1);
-      saves++;
-    }
-  } mem;
-  EventPlayer p(&mem);
+  FakeStore mem;
+  EventQueue p(&mem);
   p.begin();
   BillsState s = mockState();
   strcpy(s.eventId, "evt-1");
   strcpy(s.eventType, "TD");
-  p.skip(s, false);
+  p.skipAll(billsBoard(s), false);
   TEST_ASSERT_FALSE(p.active());
-  TEST_ASSERT_EQUAL_STRING("evt-1", p.lastPlayedId());
+  TEST_ASSERT_EQUAL_STRING("evt-1", p.lastPlayedId(Team::Bills));
   TEST_ASSERT_EQUAL(1, mem.saves);
-  TEST_ASSERT_TRUE(p.onState(s, 1000, false) == EventDecision::Ignored);   // later: not replayed
-  p.skip(s, false);
+  TEST_ASSERT_TRUE(feedBills(p, s, 1000, false) == EventDecision::Ignored);   // later: not replayed
+  p.skipAll(billsBoard(s), false);
   TEST_ASSERT_EQUAL(1, mem.saves);   // same id: no extra flash write
   strcpy(s.eventId, "evt-2");        // a new event after safe mode still plays
-  TEST_ASSERT_TRUE(p.onState(s, 2000, false) == EventDecision::Started);
-  p.skip(s, false);                  // skip also drops a running animation
+  TEST_ASSERT_TRUE(feedBills(p, s, 2000, false) == EventDecision::Started);
+  strcpy(s.eventId, "evt-3");
+  TEST_ASSERT_TRUE(feedBills(p, evState("evt-q", "FG"), 2100, false) == EventDecision::Queued);
+  p.skipAll(billsBoard(s), false);   // skip also drops a running animation and the queue
   TEST_ASSERT_FALSE(p.active());
+  TEST_ASSERT_EQUAL(0, p.queuedCount());
+  TEST_ASSERT_EQUAL_STRING("evt-3", p.lastPlayedId(Team::Bills));
   BillsState none = mockState();     // no event: nothing happens
-  p.skip(none, false);
-  TEST_ASSERT_EQUAL_STRING("evt-2", p.lastPlayedId());
+  p.skipAll(billsBoard(none), false);
+  TEST_ASSERT_EQUAL_STRING("evt-3", p.lastPlayedId(Team::Bills));
+  // Every team is recorded; a mock is recorded in memory only.
+  HockeyState r = hkNoEv("ht");
+  p.skipAll(board3(none, hkEv("S9", "GOAL"), r), false);
+  TEST_ASSERT_EQUAL_STRING("S9", mem.id[(int)Team::Sabres]);
+  const int saves = mem.saves;
+  p.skipAll(board3(evState("MOCK", "TD"), hkEv("MS9", "GOAL"), r), true);
+  TEST_ASSERT_EQUAL(saves, mem.saves);
+  TEST_ASSERT_TRUE(p.onBoard(board3(evState("MOCK", "TD"), hkEv("MS9", "GOAL"), r), M_BILLS, 5000, true) ==
+                   EventDecision::Ignored);   // the mock ids were recorded
 }
 
 // ---- night dimming
@@ -3142,7 +3566,7 @@ static void test_hk_anim_tail_override_timeline() {
   const Anim *g = animFor(AnimId::GoalSabres);
   const uint32_t baked = animBakedMs(*g);
   TEST_ASSERT_EQUAL_UINT32(3000, baked);
-  EventPlayer p(nullptr);
+  EventQueue p(nullptr);
   p.playDirect(AnimId::GoalSabres, 1000);
   TEST_ASSERT_EQUAL(0, p.position(1000).frame);
   TEST_ASSERT_TRUE(p.position(1000 + baked - 1).active);
@@ -3150,18 +3574,18 @@ static void test_hk_anim_tail_override_timeline() {
   TEST_ASSERT_TRUE(p.position(1000 + baked).tail);
   TEST_ASSERT_TRUE(p.position(1000 + 5999).tail);
   TEST_ASSERT_FALSE(p.position(1000 + 6000).active);
-  p.update(1000 + 5999);
+  p.update(0, 1000 + 5999);
   TEST_ASSERT_TRUE(p.active());
-  p.update(1000 + 6000);
+  p.update(0, 1000 + 6000);
   TEST_ASSERT_FALSE(p.active());
 
   p.playDirect(AnimId::GoalAmerks, 0, HK_GOAL_TAIL_UNFEATURED_MS);
   TEST_ASSERT_TRUE(p.position(6000).tail);
   TEST_ASSERT_TRUE(p.position(7999).tail);
   TEST_ASSERT_FALSE(p.position(8000).active);
-  p.update(7999);
+  p.update(0, 7999);
   TEST_ASSERT_TRUE(p.active());
-  p.update(8000);
+  p.update(0, 8000);
   TEST_ASSERT_FALSE(p.active());
 
   // A later playDirect without an override is back to the animation's own tail.
@@ -3180,7 +3604,7 @@ static void test_hk_anim_tail_override_timeline() {
     const AnimId id = (AnimId)(ANIM_TABLE_COUNT + i);
     const Team t = (id == AnimId::GoalSabres || id == AnimId::WinSabres) ? Team::Sabres : Team::Amerks;
     const HockeyState s = animFor(id)->tail == AnimTail::HockeyGoal ? hkGoalTailState(t) : hkWinTailState();
-    EventPlayer q(nullptr);
+    EventQueue q(nullptr);
     q.playDirect(id, 0);
     const uint32_t total = animTotalMs(*animFor(id));
     for (uint32_t ms = 0; ms < total; ms += 20) {
@@ -4668,6 +5092,17 @@ int main() {
   RUN_TEST(test_event_mock_plays_but_never_persists);
   RUN_TEST(test_event_queue_latest_wins);
   RUN_TEST(test_event_playback_timeline);
+  RUN_TEST(test_queue_boot_priming_never_plays_first_block);
+  RUN_TEST(test_queue_priming_per_team_when_block_appears_later);
+  RUN_TEST(test_queue_source_flip_records_without_playing);
+  RUN_TEST(test_queue_detail_false_never_plays);
+  RUN_TEST(test_queue_long_id_40_bytes_plays_once);
+  RUN_TEST(test_queue_fifo_across_teams_newer_replaces_same_team);
+  RUN_TEST(test_queue_tail_decided_at_start_from_featured_mask);
+  RUN_TEST(test_queue_unfeatured_fg_sets_hold);
+  RUN_TEST(test_queue_win_tail_never_overridden);
+  RUN_TEST(test_queue_mock_plays_not_persisted_not_primed);
+  RUN_TEST(test_queue_nvs_keys_per_team);
   RUN_TEST(test_demo_steps_match_mockups);
   RUN_TEST(test_demo_covers_everything_and_renders);
   RUN_TEST(test_updating_screen);

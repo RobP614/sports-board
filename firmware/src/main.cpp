@@ -13,6 +13,7 @@
 #include "model/brightness.h"
 #include "model/demo.h"
 #include "model/event_player.h"
+#include "model/event_queue.h"
 #include "net.h"
 #include "ota.h"
 #include "pins.h"
@@ -41,26 +42,31 @@ static BrightnessFader fader;
 static bool faderStarted = false;
 static bool manualBrightness = false;
 
-// Last played event id in NVS (namespace "bb", key "evid"), so a reboot never replays the same event.
-class NvsEventIdStore : public EventIdStore {
+// Last played event id per team in NVS (namespace "bb"; keys "evid" Bills (unchanged, so the saved id survives the
+// flash), "evid_s" Sabres, "evid_r" Amerks), so a reboot never replays the same event.
+static const char *evidKey(Team t) { return t == Team::Sabres ? "evid_s" : t == Team::Amerks ? "evid_r" : "evid"; }
+class NvsEventIdStore : public TeamEventIdStore {
  public:
-  void load(char *out, size_t n) override {
+  void load(Team t, char *out, size_t n) override {
     Preferences p;
     p.begin("bb", false);   // read-write: opening a missing namespace read-only logs an error
-    const String v = p.isKey("evid") ? p.getString("evid", "") : String();   // isKey: a missing key logs NOT_FOUND
+    const char *key = evidKey(t);
+    const String v = p.isKey(key) ? p.getString(key, "") : String();   // isKey: a missing key logs NOT_FOUND
     p.end();
     strncpy(out, v.c_str(), n - 1);
     out[n - 1] = 0;
   }
-  void save(const char *id) override {
+  void save(Team t, const char *id) override {
     Preferences p;
     p.begin("bb", false);
-    p.putString("evid", id);
+    p.putString(evidKey(t), id);
     p.end();
   }
 };
 static NvsEventIdStore evStore;
-static EventPlayer player(&evStore);
+// Until the director is wired in (Task 5.7) only the Bills block reaches the queue, and Bills is always featured.
+static EventQueue player(&evStore);
+static constexpr uint8_t BILLS_FEATURED = 1 << (int)Team::Bills;
 static bool prevMock = false;
 
 // Demo mode (serial `d`, or -DBB_DEMO=1): loops every screen and animation with built-in sample data.
@@ -414,7 +420,7 @@ static void runDemo(uint32_t now) {
       player.playDirect(step.anim, now);
       demoAnimStarted = true;
     }
-    player.update(now);
+    player.update(BILLS_FEATURED, now);
     const AnimPos pos = player.position(now);
     if (pos.active) drawAnimation(pos, s, in, h);
     else done = true;
@@ -450,16 +456,23 @@ static void drawNormal() {
   // Safe mode (crash fallback): no animations. Events are marked handled without playing, so a stale one never
   // replays when safe mode ends.
   const bool safe = healthSafeMode();
+  static KeptBoard billsOnly;   // Bills block only; the hockey blocks stay invalid until Task 5.7
+  billsOnly.b.bills = s;
+  billsOnly.b.billsOk = s.valid;
   if (safe) {
-    player.skip(s, mock);
+    player.skipAll(billsOnly, mock);
   } else {
     // A new event id starts its animation (once); a newer one mid-animation queues. Mocks play but never persist.
-    const EventDecision d = player.onState(s, now, mock);
+    // The first good poll after boot only records the id (SPEC 9 boot priming).
+    const EventDecision d = player.onBoard(billsOnly, BILLS_FEATURED, now, mock);
     if (d != EventDecision::Ignored) {
       Serial.printf("event %s%s%s id=%s -> %s%s\n", s.eventType, s.eventKind[0] ? "/" : "", s.eventKind, s.eventId,
-                    d == EventDecision::Started ? "playing" : "queued", mock ? " (mock, not saved)" : "");
+                    d == EventDecision::Started  ? "playing"
+                    : d == EventDecision::Queued ? "queued"
+                                                 : "recorded (not played)",
+                    mock ? " (mock, not saved)" : "");
     }
-    player.update(now);
+    player.update(BILLS_FEATURED, now);
   }
 
   const RelayStatus st = relayStatus();
@@ -516,8 +529,9 @@ void setup() {
   screenSplash(frame);
   displayPresent(frame);
 
-  player.begin();   // loads the last played event id from NVS
-  Serial.printf("last played event id: \"%s\"\n", player.lastPlayedId());
+  player.begin();   // loads the last played event id of each team from NVS
+  Serial.printf("last played event ids: bills=\"%s\" sabres=\"%s\" amerks=\"%s\"\n", player.lastPlayedId(Team::Bills),
+                player.lastPlayedId(Team::Sabres), player.lastPlayedId(Team::Amerks));
   netBegin();
   relayBegin();
   otaBegin();   // rollback gate + nightly update task

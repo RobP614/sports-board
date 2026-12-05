@@ -20,7 +20,7 @@ struct AnimFrame {
 enum class AnimTail : uint8_t { None, Live, Final, HockeyGoal, HockeyWin };
 
 // Hockey tail durations (SPEC 5.3). The baked tailMs is the featured one; a goal on a team that is not the
-// featured screen may stretch its tail to 5 s (EventPlayer::playDirect tailMs).
+// featured screen may stretch its tail to 5 s (EventQueue: tail decided at start from the featured mask).
 constexpr uint16_t HK_GOAL_TAIL_MS = 3000;
 constexpr uint16_t HK_GOAL_TAIL_UNFEATURED_MS = 5000;
 constexpr uint16_t HK_WIN_TAIL_MS = 2000;

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "game_state.h"
 #include "hockey_state.h"
 
@@ -32,7 +33,7 @@ struct BillsState {
   char spot[8] = "";
   bool redzone = false;
 
-  char eventId[28] = "";
+  char eventId[EVENT_ID_LEN] = "";   // 8.4: 40-byte id buffers everywhere
   char eventType[10] = "";   // TD FG SAFETY TAKEAWAY WIN or ""
   char eventKind[8] = "";    // optional (TAKEAWAY only): INT | FUMBLE; "" when missing/null (older relay)
 
