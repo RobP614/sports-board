@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { freshKey, lastGoodKey, _resetBlockMemory, _expireBlockFresh } from "../src/blocks";
-import type { BoardResponse } from "../src/board";
+import { emptyHockey, type BoardResponse } from "../src/board";
 import { ESPN_URLS } from "../src/espn";
 import { MOCK_NAMES } from "../src/mocks";
 import { ESPN_NHL } from "../src/espn_nhl";
@@ -17,7 +17,7 @@ import nhlLanding462 from "./fixtures/nhl/landing-2026020462.json";
 import nhlStandings from "./fixtures/nhl/standings-now.json";
 import espnNhlScoreboard from "./fixtures/nhl-espn/scoreboard.json";
 
-type Mode = "ok" | "500" | "badjson" | "hang";
+type Mode = "ok" | "500" | "badjson" | "hang" | "stuck"; // hang: rejects on abort; stuck: never settles, ignores abort
 interface Upstream {
   scoreboard: unknown;
   team: unknown;
@@ -25,8 +25,10 @@ interface Upstream {
   schedule?: unknown;
   nhl: Record<string, unknown>; // NHL url -> body; missing -> 404
   nhlMode?: Mode; // overrides mode for NHL urls
+  nhlRaw?: Record<string, string>; // NHL url -> raw 200 text body (garbage responses)
   espnNhl?: unknown; // ESPN NHL scoreboard body; missing -> 404
   espnNhlMode?: Mode; // overrides mode for the ESPN NHL scoreboard
+  espnNhlRaw?: string; // raw 200 text body for the ESPN NHL scoreboard
   mode: Mode;
   calls: string[];
 }
@@ -39,11 +41,17 @@ function installFetchStub() {
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       up.calls.push(url);
-      if (up.mode === "hang") {
+      const isNhl = Object.hasOwn(up.nhl, url) || Object.hasOwn(up.nhlRaw ?? {}, url);
+      const isEspnNhl = url === ESPN_NHL.scoreboard;
+      const mode = (isNhl && up.nhlMode) || (isEspnNhl && up.espnNhlMode) || up.mode;
+      if (mode === "hang") {
         return new Promise<Response>((_, reject) => {
           init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
         });
       }
+      if (mode === "stuck") return new Promise<Response>(() => undefined);
+      if (isNhl && up.nhlRaw && Object.hasOwn(up.nhlRaw, url)) return Promise.resolve(new Response(up.nhlRaw[url], { status: 200 }));
+      if (isEspnNhl && up.espnNhlRaw !== undefined) return Promise.resolve(new Response(up.espnNhlRaw, { status: 200 }));
       let body: unknown;
       if (url === ESPN_URLS.scoreboard) body = up.scoreboard;
       else if (url === ESPN_URLS.team) body = up.team;
@@ -57,8 +65,8 @@ function installFetchStub() {
         if (up.nhlMode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
       }
       if (body === undefined) return Promise.resolve(new Response("not found", { status: 404 }));
-      if (up.mode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
-      if (up.mode === "badjson") return Promise.resolve(new Response("<html>not json", { status: 200 }));
+      if (mode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
+      if (mode === "badjson") return Promise.resolve(new Response("<html>not json", { status: 200 }));
       return Promise.resolve(Response.json(body));
     }),
   );
@@ -254,6 +262,107 @@ describe("GET /board sabres block", () => {
     expect(body.sabres.stale).toBeUndefined();
     expect(body.sabres).toMatchObject({ state: "post", us: { score: 6 }, opp: { abbr: "VAN", score: 4 }, event: { id: "401892857-final", type: "WIN" } });
     expect(up.calls).toContain(ESPN_NHL.scoreboard);
+  });
+
+  it("sabres_failure_isolated", async () => {
+    up.espnNhl = espnNhlScoreboard;
+    const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
+    expect(good.src).toBe("nhl");
+    _expireBlockFresh();
+    await caches.default.delete(freshKey("sabres"));
+    await caches.default.delete(freshKey("bills"));
+    up.nhlMode = "500";
+    up.espnNhlMode = "500";
+    const res = await get("/board");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.sabres.stale).toBe(true);
+    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.bills.stale).toBeUndefined();
+    expect(body.stale).toBeUndefined();
+  });
+
+  it("garbage_200_is_failure", async () => {
+    for (const garbage of ["<html>oops</html>", "{}"]) {
+      // NHL schedule garbage, ESPN OK -> the ESPN fallback.
+      _resetBlockMemory();
+      await caches.default.delete(freshKey("sabres"));
+      await caches.default.delete(lastGoodKey("sabres"));
+      up.espnNhl = espnNhlScoreboard;
+      up.espnNhlRaw = undefined;
+      up.nhlRaw = { [NHL.schedule]: garbage };
+      let res = await get("/board");
+      expect(res.status, garbage).toBe(200);
+      let body = (await res.json()) as BoardResponse;
+      expect(body.sabres.src, garbage).toBe("espn");
+      expect(body.sabres.stale, garbage).toBeUndefined();
+
+      // Both garbage -> last-good (the ESPN block just served), stale.
+      const good = body.sabres;
+      _expireBlockFresh();
+      await caches.default.delete(freshKey("sabres"));
+      up.espnNhlRaw = garbage;
+      res = await get("/board");
+      expect(res.status, garbage).toBe(200);
+      body = (await res.json()) as BoardResponse;
+      expect(body.sabres, garbage).toEqual({ ...good, stale: true });
+    }
+  });
+
+  it("cold_start_all_down", async () => {
+    up.espnNhl = espnNhlScoreboard;
+    up.mode = "500"; // every upstream: ESPN NFL, NHL, ESPN NHL
+    const res = await get("/board");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.bills).toBeDefined();
+    expect(body.sabres).toBeDefined();
+    expect(body.roc).toBeDefined();
+    expect(body.bills.stale).toBe(true);
+    expect(body.sabres.stale).toBe(true);
+    expect(body.sabres).toEqual({ ...emptyHockey("nhl"), stale: true });
+    // In Phase 1 the roc block is a fresh emptyHockey placeholder (never stale), so the top-level stale (all three
+    // blocks last-good, SPEC §7.4) cannot fire until the Amerks block is built in Phase 2.
+    expect(body.roc.stale).toBeUndefined();
+    expect(body.stale).toBeUndefined();
+  });
+
+  it("deadline_3s: NHL hangs -> ESPN fallback within 3.5 s", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    up.espnNhl = espnNhlScoreboard;
+    up.nhlMode = "hang"; // the NHL request only ends when its own timeout aborts it
+    const ctx = createExecutionContext();
+    let settled = false;
+    const pending = worker.fetch(new Request("https://relay.test/board"), env, ctx).finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(settled).toBe(true);
+    const res = await pending;
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.sabres.src).toBe("espn");
+    expect(body.sabres.stale).toBeUndefined();
+  });
+
+  it("deadline_3s: NHL never settles (ignores abort) -> last-good within 3.5 s", async () => {
+    const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
+    _expireBlockFresh();
+    await caches.default.delete(freshKey("sabres"));
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW + 60_000);
+    up.nhlMode = "stuck";
+    const ctx = createExecutionContext();
+    let settled = false;
+    const pending = worker.fetch(new Request("https://relay.test/board"), env, ctx).finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(settled).toBe(true);
+    const res = await pending;
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.bills.stale).toBeUndefined();
   });
 
   it("NHL down with no last-good -> empty sabres block, stale:true", async () => {
