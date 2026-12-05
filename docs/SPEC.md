@@ -370,7 +370,7 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 ## 11. Open items to verify
 1. **Live NHL capture, Sun 12/6 Sabres at SEA, 8:00 PM ET** (`2026-12-07T01:00Z`): confirm `LIVE`/`CRIT`, intermission clock, `landing.situation`, goal fields; save as fixtures before writing the mapper.
 2. **Amerks away, Fri 12/11 7:00 PM at HFD:** first real test of the HockeyTech live path; Rob supplies the key before 12/11 (2026-12-05); save AHL fixtures at that game (no AHL JSON fixture exists; field names are unverified).
-3. **Panel look:** Sabres gold vs AMBER and YELLOW, navy vs Bills blue, and the three headers side by side on the real panel (phase 0).
+3. ~~Panel look~~ **Done 2026-12-05:** Rob viewed `cmp_headers`, `cmp_golds` and all hockey mockups on the real panel; all approved as drawn (SGOLD, SNAVY unchanged).
 4. Free-plan Worker CPU (10 ms/request): design for the free plan from day one (cache each upstream separately, NHL `landing`
    not play-by-play except while live, never the 1.4 MB ESPN team schedule on the hot path); measure in phase 1. A paid
    plan needs Rob's OK.
