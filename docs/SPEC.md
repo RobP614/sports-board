@@ -136,7 +136,7 @@ alternating with black and `GOAL!` in the team accent (B8 at 2x, 52 px, y8-23); 
 featured): live screen with the new score, status line = scorer's last name centered in team lettering color.
 - **Scorer fit rule (board):** last name if <= 62 px; else the part after the last hyphen; else the normal period + clock line.
 - **Relay strips characters B8 lacks** (apostrophes, periods) from `who` (`OCONNOR`).
-Win, ~4.5 s: fireworks in team colors (12 x 80 ms), team word over `WIN!` B8 2x (12 x 130 ms), tail = final screen 2 s.
+Win, ~4.5 s: fireworks in team colors (12 x 80 ms), team word over `WIN!` B8 2x (12 x 130 ms), tail = final screen 2 s, record line (`W 15-9-3`), as the approved GIF.
 
 ### 5.4 Hockey final (`hk_final_*`)
 Header as live; opponent bar dimmed to 30% after our win (Bills `WIN_OPP_DIM`); loser's score GRAY. Status A (4 s):
