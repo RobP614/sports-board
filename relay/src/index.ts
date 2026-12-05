@@ -5,6 +5,7 @@ import type { BillsResponse } from "./types";
 import { composeBoard, emptyHockey, type HockeyBlock } from "./board";
 import { getBlock } from "./blocks";
 import { fetchSabres } from "./nhl";
+import { fetchSabresEspn } from "./espn_nhl";
 
 type Env = Cloudflare.Env;
 
@@ -19,6 +20,16 @@ function json(data: unknown | string, status = 200, cacheControl = "max-age=5", 
 const BILLS_FRESH_TTL_S = 5;
 const SABRES_FRESH_TTL_S = 8; // NHL landing TTL (SPEC §7.3)
 
+/** NHL API, else the ESPN scoreboard (SPEC §7.4). If both fail the error propagates and getBlock serves last-good. */
+async function buildSabres(nowS: number): Promise<HockeyBlock> {
+  try {
+    return await fetchSabres(nowS);
+  } catch (err) {
+    console.warn("sabres: NHL failed, trying ESPN:", err instanceof Error ? err.message : err);
+    return fetchSabresEspn(nowS);
+  }
+}
+
 async function handleBoard(url: URL, env: Env): Promise<Response> {
   const mock = url.searchParams.get("mock");
   if (mock !== null) return handleMock(mock, env);
@@ -32,7 +43,7 @@ async function handleBoard(url: URL, env: Env): Promise<Response> {
       async () => buildBills(await fetchInputs(), nowMs),
       () => ({ ...emptyResponse(nowMs), poll: 60 }),
     ),
-    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => fetchSabres(Math.floor(nowMs / 1000)), () => emptyHockey("nhl")),
+    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => buildSabres(Math.floor(nowMs / 1000)), () => emptyHockey("nhl")),
   ]);
   return json(composeBoard({ bills, sabres, roc: emptyHockey("web") }, nowMs)); // always 200 for the board
 }

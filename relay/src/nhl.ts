@@ -159,7 +159,7 @@ function nextOf(g: Json | null): HockeyBlock["next"] {
 }
 
 /** SPEC §7.3 for the Sabres. */
-function pollOf(state: HockeyBlock["state"], startAt: number, nowS: number): number {
+export function pollOf(state: HockeyBlock["state"], startAt: number, nowS: number): number {
   if (state === "in") return 10;
   if (state === "pre" && Number.isFinite(startAt) && startAt - nowS <= PRE_SOON_S) return 60;
   if (state === "none") return 21600;
