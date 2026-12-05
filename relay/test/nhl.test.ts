@@ -142,8 +142,24 @@ describe("mapSabres", () => {
 
   it("started game still FUT in the schedule stays current (pre, 60 s), not the following game", () => {
     const b = mapSabres(scheduleWith(2026020462, { gameState: "FUT" }), null, null, LIVE_NOW);
-    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "SEA" } });
+    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "VAN", start: s("2026-12-05T02:00:00Z"), home: false } });
     expect(pickGames(scheduleWith(2026020462, { gameState: "FUT" }), LIVE_NOW).current?.id).toBe(2026020462);
+  });
+
+  it("schedule-PRE game past its start is current and next (delayed puck drop)", () => {
+    const sc = scheduleWith(2026020462, { gameState: "PRE" });
+    const { current, next } = pickGames(sc, LIVE_NOW);
+    expect(current?.id).toBe(2026020462);
+    expect(next?.id).toBe(2026020462);
+    const b = mapSabres(sc, null, null, LIVE_NOW);
+    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "VAN", day: "FRI 12/4", time: "9:00 PM" } });
+  });
+
+  it("PRE game before its start is current and next", () => {
+    const now = s("2026-12-05T01:40:00Z");
+    const { current, next } = pickGames(scheduleWith(2026020462, { gameState: "PRE" }), now);
+    expect(current?.id).toBe(2026020462);
+    expect(next?.id).toBe(2026020462);
   });
 
   it("skips_postponed_next", () => {
@@ -239,7 +255,7 @@ describe("fetchSabres", () => {
       [NHL.standings]: () => Response.json(standingsRaw),
     });
     const b = await fetchSabres(LIVE_NOW);
-    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "SEA" } });
+    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "VAN", start: s("2026-12-05T02:00:00Z") } });
   });
 
   it("standings failure is best-effort (rec empty)", async () => {

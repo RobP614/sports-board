@@ -62,13 +62,14 @@ export function pickGames(schedule: Json, nowS: number): { current: Json | null;
     current = best;
   }
 
-  // Next not-started game. A PRE current game has not started, so it is also `next` (SPEC §7.1: "next not-started game";
-  // the game-day card renders from `next`). A LIVE/finished current game is excluded by its state and start <= now.
+  // `next` feeds the game-day card (SPEC §7.1). A current game that has not started (FUT/PRE, even past its scheduled
+  // start: a delayed puck drop) is itself `next`. Otherwise the first not-postponed game that starts after now.
+  if (current && NEXT_STATES.has(str(current.gameState))) return { current, next: current };
   let next: Json | null = null;
   for (const g of games) {
     const st = startS(g);
     if (!NEXT_STATES.has(str(g.gameState)) || str(g.gameScheduleState) !== "OK" || !(st > nowS)) continue;
-    if (current && g.id === current.id && str(current.gameState) !== "PRE") continue;
+    if (current && g.id === current.id) continue;
     if (!next || st < startS(next)) next = g;
   }
   return { current, next };
