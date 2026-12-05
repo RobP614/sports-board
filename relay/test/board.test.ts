@@ -3,6 +3,10 @@ import { composeBoard } from "../src/board";
 import { emptyHockey } from "../src/board";
 import { buildBills } from "../src/map";
 import { cases, expectValidContract } from "./helpers";
+import { mapSabres } from "../src/nhl";
+import nhlSchedule from "./fixtures/nhl/club-schedule-season-BUF.json";
+import nhlLandingLive from "./fixtures/nhl/landing-LIVE-462.json";
+import nhlStandings from "./fixtures/nhl/standings-now.json";
 import type { BillsResponse } from "../src/types";
 
 const NOW = Date.parse("2026-12-05T18:00:00Z");
@@ -63,10 +67,19 @@ describe("composeBoard", () => {
   });
 
   it("size_budget", () => {
+    // Worst realistic body: the largest Bills block (live cases carry dd/spot/event) and live hockey blocks with a goal
+    // event, plus a pp and the longest strings, in both hockey slots.
     const largest = Object.values(cases)
       .map(billsOf)
       .sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0];
-    const board = composeBoard({ bills: largest, sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, NOW);
-    expect(JSON.stringify(board).length).toBeLessThanOrEqual(2048);
+    expect(largest.state).toBe("in");
+    const games = structuredClone(nhlSchedule);
+    games.games.find((g: { id: number }) => g.id === 2026020462)!.gameState = "LIVE";
+    const live = mapSabres(games, nhlLandingLive, nhlStandings, Math.floor(Date.parse("2026-12-05T03:15:00Z") / 1000));
+    expect(live.event?.type).toBe("GOAL");
+    const worst = { ...live, pp: { side: "opp" as const, clock: "10:00" }, so: { us: 10, opp: 10 }, event: { ...live.event!, who: "X".repeat(16) }, stale: true };
+    const board = composeBoard({ bills: largest, sabres: worst, roc: { ...worst, src: "ht" } }, NOW);
+    const size = JSON.stringify(board).length;
+    expect(size).toBeLessThanOrEqual(2048);
   });
 });

@@ -2,8 +2,9 @@ import { fetchInputs } from "./espn";
 import { buildBills, emptyResponse } from "./map";
 import { MOCKS, MOCK_NAMES } from "./mocks";
 import type { BillsResponse } from "./types";
-import { composeBoard, emptyHockey } from "./board";
+import { composeBoard, emptyHockey, type HockeyBlock } from "./board";
 import { getBlock } from "./blocks";
+import { fetchSabres } from "./nhl";
 
 type Env = Cloudflare.Env;
 
@@ -16,20 +17,24 @@ function json(data: unknown | string, status = 200, cacheControl = "max-age=5", 
 }
 
 const BILLS_FRESH_TTL_S = 5;
+const SABRES_FRESH_TTL_S = 8; // NHL landing TTL (SPEC §7.3)
 
 async function handleBoard(url: URL, env: Env): Promise<Response> {
   const mock = url.searchParams.get("mock");
   if (mock !== null) return handleMock(mock, env);
 
   const nowMs = Date.now();
-  // Sabres and Amerks blocks are placeholders until their sources land.
-  const bills = await getBlock<BillsResponse>(
-    "bills",
-    BILLS_FRESH_TTL_S,
-    async () => buildBills(await fetchInputs(), nowMs),
-    () => ({ ...emptyResponse(nowMs), poll: 60 }),
-  );
-  return json(composeBoard({ bills, sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, nowMs)); // always 200 for the board
+  // Blocks are fetched in parallel, each with its own deadline and last-good copy. The Amerks block is a placeholder.
+  const [bills, sabres] = await Promise.all([
+    getBlock<BillsResponse>(
+      "bills",
+      BILLS_FRESH_TTL_S,
+      async () => buildBills(await fetchInputs(), nowMs),
+      () => ({ ...emptyResponse(nowMs), poll: 60 }),
+    ),
+    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => fetchSabres(Math.floor(nowMs / 1000)), () => emptyHockey("nhl")),
+  ]);
+  return json(composeBoard({ bills, sabres, roc: emptyHockey("web") }, nowMs)); // always 200 for the board
 }
 
 function handleMock(name: string, env: Env): Response {

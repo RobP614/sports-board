@@ -1,0 +1,241 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NHL, fetchSabres, mapSabres, pickGames } from "../src/nhl";
+import { oppBg } from "../src/teams";
+import type { Json } from "../src/types";
+
+import scheduleRaw from "./fixtures/nhl/club-schedule-season-BUF.json";
+import landing441Raw from "./fixtures/nhl/landing-2026020441.json";
+import landing462Raw from "./fixtures/nhl/landing-2026020462.json";
+import landingFut481Raw from "./fixtures/nhl/landing-FUT-2026020481.json";
+import landingLiveRaw from "./fixtures/nhl/landing-LIVE-462.json";
+import landingIntRaw from "./fixtures/nhl/landing-INT-462.json";
+import standingsRaw from "./fixtures/nhl/standings-now.json";
+
+const s = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+const clone = <T>(x: T): T => structuredClone(x);
+const schedule = (): Json => clone(scheduleRaw);
+/** Schedule with one game's gameState overridden (e.g. to LIVE while its landing says LIVE). */
+function scheduleWith(id: number, patch: Record<string, unknown>): Json {
+  const sc = schedule();
+  const g = sc.games.find((x: Json) => x.id === id);
+  Object.assign(g, patch);
+  return sc;
+}
+const HEX = /^[0-9A-F]{6}$/;
+
+// 462: BUF @ VAN, 2026-12-05T02:00Z (9 PM ET Dec 4), final 6-4 BUF.
+// 441: BUF @ EDM, 2026-12-02T01:00Z (8 PM ET Dec 1), lost 2-3 in a shootout.
+// 481: BUF @ SEA, 2026-12-07T01:00Z (8 PM ET Dec 6).
+const LIVE_NOW = s("2026-12-05T03:15:00Z"); // 10:15 PM ET Dec 4, mid second period
+
+describe("pickGames", () => {
+  it("finished game today is current; next skips it", () => {
+    const { current, next } = pickGames(schedule(), s("2026-12-05T06:00:00Z"));
+    expect(current?.id).toBe(2026020462);
+    expect(next?.id).toBe(2026020481);
+  });
+
+  it("no current game on an idle morning", () => {
+    const { current, next } = pickGames(schedule(), s("2026-12-06T15:00:00Z"));
+    expect(current).toBeNull();
+    expect(next?.id).toBe(2026020481);
+  });
+});
+
+describe("mapSabres", () => {
+  it("future_game_is_next", () => {
+    const b = mapSabres(schedule(), landingFut481Raw, standingsRaw, s("2026-12-06T15:00:00Z"));
+    expect(b.state).toBe("pre");
+    expect(b.src).toBe("nhl");
+    expect(b.next).toEqual({ start: 1796605200, day: "SUN 12/6", time: "8:00 PM", home: false, abbr: "SEA", bg: oppBg("nhl", "SEA") });
+    expect(b.next?.bg).toMatch(HEX);
+    expect(b.event).toBeNull();
+    expect(b.pp).toBeNull();
+    expect(b.poll).toBe(900); // start is 10 h away
+  });
+
+  it("final_win_462", () => {
+    const b = mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"));
+    expect(b).toMatchObject({
+      state: "post",
+      detail: true,
+      home: false,
+      us: { score: 6 },
+      opp: { abbr: "VAN", score: 4, bg: oppBg("nhl", "VAN") },
+      fin: "",
+      per: "",
+      clock: "",
+      brk: false,
+      so: null,
+      pp: null,
+      event: { id: "2026020462-final", type: "WIN", who: "" },
+      poll: 900,
+      src: "nhl",
+    });
+    expect(b.next?.abbr).toBe("SEA");
+  });
+
+  it("shootout_loss_441", () => {
+    const now = s("2026-12-02T06:00:00Z"); // 1 AM ET Dec 2, about 2 h after the shootout ended
+    const b = mapSabres(schedule(), landing441Raw, standingsRaw, now);
+    expect(b).toMatchObject({ state: "post", fin: "SO", us: { score: 2 }, opp: { abbr: "EDM", score: 3 }, event: null });
+    expect(b.so).toEqual({ us: 0, opp: 2 });
+  });
+
+  it("live_goal_event", () => {
+    // Edited summary keeps periods 1-2; the last BUF goal listed is Z. Benson, eventId 618 (2nd, 07:54).
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingLiveRaw, standingsRaw, LIVE_NOW);
+    expect(b).toMatchObject({
+      state: "in",
+      detail: true,
+      home: false,
+      us: { score: 4 },
+      opp: { abbr: "VAN", score: 3 },
+      per: "2ND",
+      clock: "8:42",
+      brk: false,
+      fin: "",
+      so: null,
+      pp: null,
+      event: { id: "2026020462-618", type: "GOAL", who: "BENSON" },
+      poll: 10,
+    });
+  });
+
+  it("live: landing state wins over a schedule still saying OFF", () => {
+    const b = mapSabres(schedule(), landingLiveRaw, standingsRaw, LIVE_NOW);
+    expect(b.state).toBe("in");
+    expect(b.event?.id).toBe("2026020462-618");
+  });
+
+  it("intermission", () => {
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingIntRaw, standingsRaw, LIVE_NOW);
+    expect(b).toMatchObject({ state: "in", per: "2ND", brk: true, clock: "12:45" });
+  });
+
+  it("goal events: list order within a period, never a shootout goal", () => {
+    // 462 final period 3 lists 780 BUF, 829 VAN, 502 BUF: eventIds are not monotonic, list order is.
+    const live = clone(landing462Raw) as Json;
+    live.gameState = "LIVE";
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), live, standingsRaw, LIVE_NOW);
+    expect(b.event).toEqual({ id: "2026020462-502", type: "GOAL", who: "BENSON" });
+
+    // 441 in the shootout: BUF's latest regulation goal (Norris, 508), not an SO entry.
+    const so = clone(landing441Raw) as Json;
+    so.gameState = "LIVE";
+    so.summary.scoring[4].goals.push({ ...so.summary.scoring[4].goals[0], eventId: 999, teamAbbrev: { default: "BUF" }, name: { default: "T. Thompson" } });
+    const b2 = mapSabres(scheduleWith(2026020441, { gameState: "LIVE" }), so, standingsRaw, s("2026-12-02T03:30:00Z"));
+    expect(b2.per).toBe("SO");
+    expect(b2.event).toEqual({ id: "2026020441-508", type: "GOAL", who: "NORRIS" });
+  });
+
+  it("post_until_6am_et", () => {
+    // 462 started 9 PM ET Dec 4. 05:59 EST Dec 5 = 10:59Z.
+    const before = mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T10:59:00Z"));
+    expect(before.state).toBe("post");
+    expect(before.opp.abbr).toBe("VAN");
+    const after = mapSabres(schedule(), null, standingsRaw, s("2026-12-05T11:01:00Z"));
+    expect(after.state).toBe("pre");
+    expect(after.next).toMatchObject({ start: 1796605200, abbr: "SEA" });
+    expect(after.event).toBeNull();
+  });
+
+  it("skips_postponed_next", () => {
+    const sc = scheduleWith(2026020481, { gameScheduleState: "PPD" });
+    const b = mapSabres(sc, null, standingsRaw, s("2026-12-06T15:00:00Z"));
+    expect(b.next).toMatchObject({ abbr: "EDM", home: true, start: s("2026-12-11T00:00:00Z") });
+  });
+
+  it("record_from_standings", () => {
+    const b = mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"));
+    expect(b.us.rec).toMatch(/^\d+-\d+-\d+$/);
+    expect(b.us.rec).toBe("13-11-5");
+    expect(mapSabres(schedule(), landing462Raw, null, s("2026-12-05T06:00:00Z")).us.rec).toBe("");
+  });
+
+  it("post without landing falls back to the schedule entry", () => {
+    const b = mapSabres(schedule(), null, null, s("2026-12-02T06:00:00Z"));
+    expect(b).toMatchObject({ state: "post", fin: "SO", us: { score: 2 }, opp: { abbr: "EDM", score: 3 }, event: null, so: null });
+  });
+
+  it("landing for another game is ignored", () => {
+    const b = mapSabres(schedule(), landing441Raw, null, s("2026-12-05T06:00:00Z"));
+    expect(b).toMatchObject({ state: "post", us: { score: 6 }, opp: { abbr: "VAN", score: 4 }, fin: "" });
+  });
+
+  it("pre within 3 h polls 60 s; no games at all is none", () => {
+    expect(mapSabres(schedule(), null, null, s("2026-12-06T23:30:00Z")).poll).toBe(60);
+    const empty = mapSabres({ games: [] }, null, null, LIVE_NOW);
+    expect(empty).toMatchObject({ state: "none", detail: false, next: null, poll: 21600, src: "nhl" });
+  });
+});
+
+describe("fetchSabres", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stub(map: Record<string, () => Response>) {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        calls.push({ url, init });
+        const f = map[url];
+        return Promise.resolve(f ? f() : new Response("not found", { status: 404 }));
+      }),
+    );
+    return calls;
+  }
+
+  it("fetches schedule, landing for the current game and standings, following redirects", async () => {
+    const calls = stub({
+      [NHL.schedule]: () => Response.json(scheduleRaw),
+      [NHL.landing(2026020462)]: () => Response.json(landing462Raw),
+      [NHL.standings]: () => Response.json(standingsRaw),
+    });
+    const b = await fetchSabres(s("2026-12-05T06:00:00Z"));
+    expect(b).toMatchObject({ state: "post", us: { score: 6, rec: "13-11-5" }, event: { type: "WIN" } });
+    expect(calls.map((c) => c.url).sort()).toEqual([NHL.landing(2026020462), NHL.schedule, NHL.standings].sort());
+    for (const c of calls) expect(c.init?.redirect).toBe("follow");
+  });
+
+  it("no current game: no landing fetch", async () => {
+    const calls = stub({ [NHL.schedule]: () => Response.json(scheduleRaw), [NHL.standings]: () => Response.json(standingsRaw) });
+    const b = await fetchSabres(s("2026-12-06T15:00:00Z"));
+    expect(b.state).toBe("pre");
+    expect(calls.some((c) => c.url.includes("/gamecenter/"))).toBe(false);
+  });
+
+  it("schedule still FUT after puck drop: the landing's LIVE state wins", async () => {
+    const fut = scheduleWith(2026020462, { gameState: "FUT" });
+    const calls = stub({
+      [NHL.schedule]: () => Response.json(fut),
+      [NHL.landing(2026020462)]: () => Response.json(landingLiveRaw),
+      [NHL.standings]: () => Response.json(standingsRaw),
+    });
+    const b = await fetchSabres(LIVE_NOW);
+    expect(b).toMatchObject({ state: "in", per: "2ND", clock: "8:42", event: { id: "2026020462-618" }, next: { abbr: "SEA" } });
+    expect(calls.some((c) => c.url === NHL.landing(2026020462))).toBe(true);
+  });
+
+  it("standings failure is best-effort (rec empty)", async () => {
+    stub({ [NHL.schedule]: () => Response.json(scheduleRaw), [NHL.landing(2026020462)]: () => Response.json(landing462Raw) });
+    const b = await fetchSabres(s("2026-12-05T06:00:00Z"));
+    expect(b.us.rec).toBe("");
+    expect(b.state).toBe("post");
+  });
+
+  it("schedule non-2xx, non-JSON or missing games throws", async () => {
+    stub({ [NHL.schedule]: () => new Response("boom", { status: 500 }) });
+    await expect(fetchSabres(s("2026-12-06T15:00:00Z"))).rejects.toThrow();
+    stub({ [NHL.schedule]: () => new Response("<html>nope", { status: 200 }) });
+    await expect(fetchSabres(s("2026-12-06T15:00:00Z"))).rejects.toThrow();
+    stub({ [NHL.schedule]: () => Response.json({ nope: true }) });
+    await expect(fetchSabres(s("2026-12-06T15:00:00Z"))).rejects.toThrow();
+  });
+
+  it("live game with a failing landing throws (serve last-good rather than a clockless guess)", async () => {
+    stub({ [NHL.schedule]: () => Response.json(scheduleWith(2026020462, { gameState: "LIVE" })) });
+    await expect(fetchSabres(LIVE_NOW)).rejects.toThrow();
+  });
+});

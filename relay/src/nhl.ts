@@ -1,0 +1,267 @@
+/** Sabres block from the NHL public API (api-web.nhle.com) — SPEC §7. mapSabres is pure; fetchSabres does the I/O. */
+import { emptyHockey, type HockeyBlock } from "./board";
+import { etDateKey, etDay, etHour, etTime } from "./et";
+import { b8Name } from "./names";
+import { oppBg } from "./teams";
+import type { Json } from "./types";
+
+const US = "BUF";
+
+export const NHL = {
+  schedule: "https://api-web.nhle.com/v1/club-schedule-season/BUF/now",
+  landing: (id: number) => `https://api-web.nhle.com/v1/gamecenter/${id}/landing`,
+  standings: "https://api-web.nhle.com/v1/standings/now",
+};
+
+const CURRENT_STATES = new Set(["PRE", "LIVE", "CRIT"]);
+const DONE_STATES = new Set(["OFF", "FINAL"]);
+const NEXT_STATES = new Set(["FUT", "PRE"]);
+/** A finished game stays current until this hour (ET) the next morning. */
+const POST_UNTIL_HOUR = 6;
+const PRE_SOON_S = 3 * 3600;
+
+const str = (x: unknown): string => (typeof x === "string" ? x : "");
+const int = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? Math.trunc(x) : 0);
+const abbrOf = (team: Json): string => str(team?.abbrev) || str(team?.abbrev?.default);
+
+/** startTimeUTC as epoch seconds; NaN if missing or unparseable. */
+function startS(g: Json): number {
+  const ms = Date.parse(str(g?.startTimeUTC));
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : NaN;
+}
+
+function gamesOf(schedule: Json): Json[] {
+  return Array.isArray(schedule?.games) ? schedule.games.filter((g: Json) => g && typeof g === "object") : [];
+}
+
+export function pickGames(schedule: Json, nowS: number): { current: Json | null; next: Json | null } {
+  const games = gamesOf(schedule);
+  const today = etDateKey(nowS);
+  const yesterday = etHour(nowS) < POST_UNTIL_HOUR ? etDateKey(nowS - 86400) : null;
+
+  let current: Json | null = games.find((g) => CURRENT_STATES.has(str(g.gameState))) ?? null;
+  if (!current) {
+    let best: Json | null = null;
+    for (const g of games) {
+      const st = startS(g);
+      if (!DONE_STATES.has(str(g.gameState)) || !Number.isFinite(st)) continue;
+      const day = etDateKey(st);
+      if (day !== today && day !== yesterday) continue;
+      if (!best || st > startS(best)) best = g;
+    }
+    current = best;
+  }
+
+  // Next not-started game. A PRE current game has not started, so it is also `next` (SPEC §7.1: "next not-started game";
+  // the game-day card renders from `next`). A LIVE/finished current game is excluded by its state and start <= now.
+  let next: Json | null = null;
+  for (const g of games) {
+    const st = startS(g);
+    if (!NEXT_STATES.has(str(g.gameState)) || str(g.gameScheduleState) !== "OK" || !(st > nowS)) continue;
+    if (current && g.id === current.id && str(current.gameState) !== "PRE") continue;
+    if (!next || st < startS(next)) next = g;
+  }
+  return { current, next };
+}
+
+function stateOf(gameState: string): HockeyBlock["state"] {
+  if (gameState === "LIVE" || gameState === "CRIT") return "in";
+  if (DONE_STATES.has(gameState)) return "post";
+  return "pre"; // FUT, PRE, or an unknown state on a scheduled game
+}
+
+/** 1ST 2ND 3RD, OT 2OT 3OT…, SO; "" if unknown. */
+function perOf(pd: Json): string {
+  const n = int(pd?.number);
+  const type = str(pd?.periodType);
+  if (type === "SO") return "SO";
+  const reg = int(pd?.maxRegulationPeriods) || 3;
+  if (type === "OT" || n > reg) {
+    const k = n - reg;
+    return k <= 1 ? "OT" : `${k}OT`;
+  }
+  return ["", "1ST", "2ND", "3RD"][n] ?? "";
+}
+
+function finOf(type: string): HockeyBlock["fin"] {
+  return type === "OT" || type === "SO" ? type : "";
+}
+
+/** "08:42" -> "8:42"; "00:45" -> "0:45". */
+const clockOf = (raw: unknown): string => str(raw).replace(/^0(?=\d)/, "");
+
+function recordOf(standings: Json | null): string {
+  const rows: Json[] = Array.isArray(standings?.standings) ? standings.standings : [];
+  const row = rows.find((r) => str(r?.teamAbbrev?.default) === US);
+  if (!row) return "";
+  const wlo = [row.wins, row.losses, row.otLosses];
+  if (!wlo.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0)) return "";
+  return wlo.join("-");
+}
+
+/** Latest BUF goal outside the shootout: period order, then list order (eventIds are not monotonic; the list is chronological). */
+function latestGoal(gameId: number, landing: Json): HockeyBlock["event"] {
+  const periods: Json[] = Array.isArray(landing?.summary?.scoring) ? landing.summary.scoring : [];
+  const ordered = periods
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => int(a.p?.periodDescriptor?.number) - int(b.p?.periodDescriptor?.number) || a.i - b.i);
+  let last: Json | null = null;
+  for (const { p } of ordered) {
+    if (str(p?.periodDescriptor?.periodType) === "SO") continue;
+    for (const g of Array.isArray(p?.goals) ? p.goals : []) {
+      const idOk = typeof g?.eventId === "number" || (typeof g?.eventId === "string" && g.eventId !== "");
+      if (idOk && str(g?.teamAbbrev?.default) === US) last = g;
+    }
+  }
+  if (!last) return null;
+  return { id: `${gameId}-${last.eventId}`, type: "GOAL", who: b8Name(str(last.name?.default) || str(last.lastName?.default)) };
+}
+
+/** Shootout goals per side from summary.shootout (events, else liveScore); null if absent. */
+function shootoutOf(landing: Json, home: boolean): HockeyBlock["so"] {
+  const so = landing?.summary?.shootout;
+  if (!so || typeof so !== "object") return null;
+  const events: Json[] = Array.isArray(so.events) ? so.events : [];
+  if (events.length) {
+    let us = 0;
+    let opp = 0;
+    for (const e of events) {
+      if (str(e?.result) !== "goal") continue;
+      if (str(e?.teamAbbrev?.default) === US) us++;
+      else opp++;
+    }
+    return { us, opp };
+  }
+  const live = so.liveScore;
+  if (live && typeof live === "object") {
+    return home ? { us: int(live.home), opp: int(live.away) } : { us: int(live.away), opp: int(live.home) };
+  }
+  return null;
+}
+
+function nextOf(g: Json | null): HockeyBlock["next"] {
+  if (!g) return null;
+  const start = startS(g);
+  const home = abbrOf(g.homeTeam) === US;
+  const abbr = abbrOf(home ? g.awayTeam : g.homeTeam);
+  return { start, day: etDay(start), time: etTime(start), home, abbr, bg: oppBg("nhl", abbr) };
+}
+
+/** SPEC §7.3 for the Sabres. */
+function pollOf(state: HockeyBlock["state"], startAt: number, nowS: number): number {
+  if (state === "in") return 10;
+  if (state === "pre" && Number.isFinite(startAt) && startAt - nowS <= PRE_SOON_S) return 60;
+  if (state === "none") return 21600;
+  return 900;
+}
+
+export function mapSabres(schedule: Json, landing: Json | null, standings: Json | null, nowS: number): HockeyBlock {
+  const block = emptyHockey("nhl");
+  block.us.rec = recordOf(standings);
+  const { current, next } = pickGames(schedule, nowS);
+  block.next = nextOf(next);
+
+  // The game the block describes: the current one, else (pre) the next one.
+  const game: Json | null = current ?? next;
+  if (!game) return block; // none
+  // The landing only counts when it is for the current game.
+  const live: Json | null = current && landing && typeof landing === "object" && landing.id === current.id ? landing : null;
+
+  block.state = stateOf(str(live?.gameState) || str(game.gameState));
+  block.detail = true;
+  const homeSide = live?.homeTeam ?? game.homeTeam;
+  const awaySide = live?.awayTeam ?? game.awayTeam;
+  block.home = abbrOf(homeSide) === US;
+  const usSide = block.home ? homeSide : awaySide;
+  const oppSide = block.home ? awaySide : homeSide;
+  const oppAbbr = abbrOf(oppSide);
+  block.opp = { abbr: oppAbbr, score: 0, bg: oppBg("nhl", oppAbbr) };
+  block.poll = pollOf(block.state, startS(game), nowS);
+  if (block.state === "pre") return block;
+
+  block.us.score = int(usSide?.score);
+  block.opp.score = int(oppSide?.score);
+
+  if (block.state === "in") {
+    block.per = perOf(live?.periodDescriptor ?? game.periodDescriptor);
+    block.clock = clockOf(live?.clock?.timeRemaining);
+    block.brk = live?.clock?.inIntermission === true;
+    block.so = block.per === "SO" && live ? shootoutOf(live, block.home) : null;
+    block.event = live ? latestGoal(int(game.id), live) : null;
+    return block;
+  }
+
+  // post: a win is the event; a loss has none.
+  block.fin = finOf(str(live?.periodDescriptor?.periodType) || str(game.gameOutcome?.lastPeriodType));
+  block.so = block.fin === "SO" && live ? shootoutOf(live, block.home) : null;
+  if (block.us.score > block.opp.score) block.event = { id: `${int(game.id)}-final`, type: "WIN", who: "" };
+  return block;
+}
+
+/* ---------- I/O ---------- */
+
+const TIMEOUT_MS = 2500; // under the block's 3 s deadline
+const TTL = { landingLive: 8, landingDone: 60, standings: 3600, schedule: 3600, scheduleGameDay: 600 };
+/** Fetch the next game's landing from this long before its start, so puck drop is seen before the schedule catches up. */
+const LANDING_LEAD_S = 3600;
+const LANDING_LAG_S = 6 * 3600;
+
+/** ET dates with a Sabres game, from the last good schedule; null until one has been seen (cold isolate). */
+let gameDays: Set<string> | null = null;
+
+async function getJson(url: string, cacheTtl: number): Promise<Json> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      redirect: "follow", // several NHL endpoints 307 to a dated URL
+      headers: { accept: "application/json" },
+      cf: { cacheTtl, cacheEverything: true },
+    });
+    if (!res.ok) throw new Error(`NHL ${res.status} for ${url}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Schedule (required), standings (best-effort) and the landing of the current game. The schedule is cached for minutes, so
+ * the landing is also fetched for a game about to start, and its gameState is written back into the schedule entry before
+ * mapping: puck drop and the final are seen within the landing TTL, not the schedule TTL.
+ */
+export async function fetchSabres(nowS: number): Promise<HockeyBlock> {
+  const gameDay = gameDays === null || gameDays.has(etDateKey(nowS)); // unknown -> shorter TTL
+  const [schedule, standings] = await Promise.all([
+    getJson(NHL.schedule, gameDay ? TTL.scheduleGameDay : TTL.schedule),
+    getJson(NHL.standings, TTL.standings).catch(() => null),
+  ]);
+  if (!Array.isArray(schedule?.games)) throw new Error("NHL schedule: unexpected shape");
+  gameDays = new Set(
+    gamesOf(schedule)
+      .map(startS)
+      .filter((st) => Number.isFinite(st))
+      .map(etDateKey),
+  );
+
+  const { current } = pickGames(schedule, nowS);
+  // No current game per the schedule: a not-started game from 1 h before to 6 h after its start may be live already.
+  const target: Json | null =
+    current ??
+    gamesOf(schedule).find((g) => {
+      const st = startS(g);
+      return NEXT_STATES.has(str(g.gameState)) && st - nowS <= LANDING_LEAD_S && nowS - st <= LANDING_LAG_S;
+    }) ??
+    null;
+  let landing: Json | null = null;
+  if (target && typeof target.id === "number") {
+    const live = CURRENT_STATES.has(str(target.gameState));
+    const p = getJson(NHL.landing(target.id), DONE_STATES.has(str(target.gameState)) ? TTL.landingDone : TTL.landingLive);
+    // Live, the landing is the only source of score and clock: fail so last-good is served. Otherwise best-effort.
+    landing = live ? await p : await p.catch(() => null);
+    const ls = str(landing?.gameState);
+    if (landing?.id === target.id && ls) target.gameState = ls;
+  }
+  return mapSabres(schedule, landing, standings, nowS);
+}

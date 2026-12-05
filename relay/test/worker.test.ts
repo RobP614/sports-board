@@ -6,10 +6,14 @@ import { freshKey, lastGoodKey, _resetBlockMemory, _expireBlockFresh } from "../
 import type { BoardResponse } from "../src/board";
 import { ESPN_URLS } from "../src/espn";
 import { MOCK_NAMES } from "../src/mocks";
+import { NHL } from "../src/nhl";
 import { caseByName, expectValidContract } from "./helpers";
 import type { BillsResponse } from "../src/types";
 
 import espnSchedule from "./fixtures/espn-schedule-buf-raw.json";
+import nhlSchedule from "./fixtures/nhl/club-schedule-season-BUF.json";
+import nhlLanding462 from "./fixtures/nhl/landing-2026020462.json";
+import nhlStandings from "./fixtures/nhl/standings-now.json";
 
 type Mode = "ok" | "500" | "badjson" | "hang";
 interface Upstream {
@@ -17,6 +21,8 @@ interface Upstream {
   team: unknown;
   summary?: unknown;
   schedule?: unknown;
+  nhl: Record<string, unknown>; // NHL url -> body; missing -> 404
+  nhlMode?: Mode; // overrides mode for NHL urls
   mode: Mode;
   calls: string[];
 }
@@ -39,6 +45,10 @@ function installFetchStub() {
       else if (url === ESPN_URLS.team) body = up.team;
       else if (url === ESPN_URLS.schedule) body = up.schedule;
       else if (url.startsWith(`${ESPN_URLS.scoreboard.replace("/scoreboard", "")}/summary`)) body = up.summary;
+      else if (Object.hasOwn(up.nhl, url)) {
+        body = up.nhl[url];
+        if (up.nhlMode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
+      }
       if (body === undefined) return Promise.resolve(new Response("not found", { status: 404 }));
       if (up.mode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
       if (up.mode === "badjson") return Promise.resolve(new Response("<html>not json", { status: 200 }));
@@ -58,11 +68,13 @@ async function get(path: string, e: Cloudflare.Env = env): Promise<Response> {
 
 beforeEach(async () => {
   const pre = caseByName("pregame-week");
-  up = { scoreboard: pre.scoreboard, team: pre.team, schedule: espnSchedule, mode: "ok", calls: [] };
+  up = { scoreboard: pre.scoreboard, team: pre.team, schedule: espnSchedule, nhl: {}, mode: "ok", calls: [] };
   installFetchStub();
   _resetBlockMemory();
-  await caches.default.delete(freshKey("bills"));
-  await caches.default.delete(lastGoodKey("bills"));
+  for (const k of ["bills", "sabres"] as const) {
+    await caches.default.delete(freshKey(k));
+    await caches.default.delete(lastGoodKey(k));
+  }
 });
 
 afterEach(() => {
@@ -192,6 +204,45 @@ describe("GET /board", () => {
     expect(body.state).toBe("none");
     expect(up.calls).toContain(ESPN_URLS.schedule);
     expect(body.next).toMatchObject({ opp: expect.stringMatching(/^(AT|VS) /), tv: expect.any(String) });
+  });
+});
+
+describe("GET /board sabres block", () => {
+  const NOW = Date.parse("2026-12-05T06:00:00Z"); // 1 AM ET, after the 6-4 win at VAN
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    up.nhl = { [NHL.schedule]: nhlSchedule, [NHL.landing(2026020462)]: nhlLanding462, [NHL.standings]: nhlStandings };
+  });
+
+  it("builds from the mocked NHL API alongside the bills block", async () => {
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.sabres).toMatchObject({
+      state: "post", src: "nhl", us: { score: 6, rec: "13-11-5" }, opp: { abbr: "VAN", score: 4 },
+      event: { id: "2026020462-final", type: "WIN" }, next: { abbr: "SEA", start: 1796605200 },
+    });
+    expect(body.sabres.stale).toBeUndefined();
+    expect(body.bills.stale).toBeUndefined();
+    expect(up.calls).toContain(NHL.landing(2026020462));
+  });
+
+  it("NHL failure affects only the sabres block: last-good with stale:true", async () => {
+    const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
+    _expireBlockFresh();
+    await caches.default.delete(freshKey("sabres"));
+    await caches.default.delete(freshKey("bills"));
+    up.nhlMode = "500";
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.bills.stale).toBeUndefined();
+    expect(body.stale).toBeUndefined();
+  });
+
+  it("NHL down with no last-good -> empty sabres block, stale:true", async () => {
+    up.nhl = {};
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.sabres).toMatchObject({ state: "none", src: "nhl", stale: true, poll: 21600 });
   });
 });
 
