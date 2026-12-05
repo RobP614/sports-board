@@ -2254,30 +2254,29 @@ static void test_brightness_constants() {
 static void test_brightness_day_night_boundaries() {
   for (int mo : {12, 7}) {   // EST and EDT: local wall clock either way
     const int y = 2026;
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(y, mo, 15, 21, 59), GameState::None));
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 15, 22, 0), GameState::None));
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 15, 23, 59), GameState::Pre));
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 16, 0, 0), GameState::Post));
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 16, 6, 59), GameState::None));
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(y, mo, 16, 7, 0), GameState::None));
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(y, mo, 16, 12, 0), GameState::Pre));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(y, mo, 15, 21, 59), false));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 15, 22, 0), false));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 15, 23, 59), false));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 16, 0, 0), false));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(y, mo, 16, 6, 59), false));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(y, mo, 16, 7, 0), false));
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(y, mo, 16, 12, 0), false));
   }
   // UTC midnight is 19:00/20:00 Eastern: still day (the zone, not UTC, decides)
-  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(1796601600, GameState::None));   // 2026-12-07 00:00 UTC
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(1796601600, false));   // 2026-12-07 00:00 UTC
   // clock not known yet: day
-  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(0, GameState::None));
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(0, false));
 }
 
 static void test_brightness_live_game_exception() {
-  // state "in" = day brightness even in the middle of the night (Sunday Night Football, overtime, west-coast game)
+  // an early live game = day brightness even in the middle of the night (Sunday Night Football, overtime)
   for (int h : {22, 23, 0, 3, 6})
-    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(2026, 12, 14, h, 30), GameState::In));
-  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(2026, 12, 14, 23, 30), GameState::Post));   // game over
+    TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(2026, 12, 14, h, 30), true));
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(et(2026, 12, 14, 23, 30), false));   // game over
 }
 
 static void test_brightness_never_above_cap() {
-  const GameState states[] = {GameState::None, GameState::Pre, GameState::In, GameState::Post};
-  for (GameState st : states)
+  for (bool st : {false, true})
     for (int h = 0; h < 24; h++)
       for (int m : {0, 30, 59}) {
         const uint8_t b = brightnessForEpoch(et(2026, 11, 1, h, m), st);   // includes the DST change day
@@ -4284,6 +4283,109 @@ void test_phase_live_early_rules() {
   TEST_ASSERT_FALSE(s.liveEarly(sat(22, 30)));
 }
 
+// ---- Task 5.7: brightness from the phase tracker (8.7), OTA gate over all teams (9)
+
+static void test_brightness_live_early_keeps_day_at_night() {
+  // Sabres 7:00 PM start, still live at 22:30 and 00:30: day brightness
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  PhaseTracker p;
+  p.update(k, sat(18), 1000);
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  k.freshMs[(int)Team::Sabres] = 2000;
+  p.update(k, sat(22, 30), 2000);
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(sat(22, 30), p.liveEarly(sat(22, 30))));
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessFor(toEastern(sat(22, 30)), true));
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(2026, 12, 13, 0, 30), true));
+  // nothing live at night: night
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(sat(22, 30), false));
+  // never above the cap either way
+  TEST_ASSERT_TRUE(brightnessForEpoch(sat(22, 30), true) <= BRIGHTNESS_CAP);
+}
+
+static void test_brightness_late_start_dims_after_22() {
+  // a 21:30 start is late (8.7): day until 22:00, night after, while still live
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(21, 30));
+  PhaseTracker p;
+  p.update(k, sat(21), 1000);
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  k.freshMs[(int)Team::Sabres] = 2000;
+  p.update(k, sat(21, 45), 2000);
+  TEST_ASSERT_TRUE(p.anyLive());
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(sat(21, 45), p.liveEarly(sat(21, 45))));
+  k.freshMs[(int)Team::Sabres] = 3000;
+  p.update(k, sat(22, 15), 3000);
+  TEST_ASSERT_TRUE(p.anyLive());
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(sat(22, 15), p.liveEarly(sat(22, 15))));
+}
+
+static void test_ota_summary_any_team_in() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Sabres, GameState::None, true, 0);
+  setHockey(k, Team::Amerks, GameState::Pre, false, sat(19, 5));
+  GameState st = GameState::Post;
+  int64_t next = -1;
+  otaBoardSummary(k.b, st, next);
+  TEST_ASSERT_TRUE(st != GameState::In);
+  for (Team t : {Team::Sabres, Team::Amerks}) {
+    KeptBoard m = k;
+    hockeyOf(m.b, t).state = GameState::In;
+    otaBoardSummary(m.b, st, next);
+    TEST_ASSERT_EQUAL((int)GameState::In, (int)st);
+  }
+  KeptBoard b = k;
+  b.b.bills.state = GameState::In;
+  otaBoardSummary(b.b, st, next);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)st);
+  // an invalid block never counts
+  KeptBoard inv = k;
+  hockeyOf(inv.b, Team::Sabres).state = GameState::In;
+  hockeyOf(inv.b, Team::Sabres).valid = false;
+  otaBoardSummary(inv.b, st, next);
+  TEST_ASSERT_TRUE(st != GameState::In);
+  // and the OTA gate skips while any team is in
+  OtaContext c = idleCtx();
+  otaBoardSummary(b.b, c.state, c.nextKickoff);
+  OtaManifest m;
+  snprintf(m.version, sizeof m.version, "%s", "0.2.0");
+  TEST_ASSERT_EQUAL(OtaVerdict::SkipInGame, otaDecide(m, c));
+}
+
+static void test_ota_summary_earliest_future_start() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  setHockey(k, Team::Amerks, GameState::Pre, false, sat(19, 5));
+  GameState st;
+  int64_t next = 0;
+  otaBoardSummary(k.b, st, next, sat(3));
+  TEST_ASSERT_EQUAL_INT64(sat(19), next);
+  // a start long gone (more than the 1 h delayed-start window) is not ahead
+  otaBoardSummary(k.b, st, next, sat(21));
+  TEST_ASSERT_EQUAL_INT64(sun(13), next);
+  // within an hour after a start (delayed kickoff still "pre") it still counts, as otaDecide's guard does
+  otaBoardSummary(k.b, st, next, sat(19, 30));
+  TEST_ASSERT_EQUAL_INT64(sat(19), next);
+  // Bills earliest; invalid blocks and unknown (0) starts are ignored
+  KeptBoard b;
+  setBills(b, GameState::Pre, sat(12));
+  setHockey(b, Team::Sabres, GameState::None, true, 0);
+  setHockey(b, Team::Amerks, GameState::Pre, false, sat(11));
+  hockeyOf(b.b, Team::Amerks).valid = false;
+  otaBoardSummary(b.b, st, next, sat(3));
+  TEST_ASSERT_EQUAL_INT64(sat(12), next);
+  // nothing ahead: 0
+  KeptBoard none;
+  otaBoardSummary(none.b, st, next, sat(3));
+  TEST_ASSERT_EQUAL_INT64(0, next);
+  TEST_ASSERT_TRUE(st != GameState::In);
+  // no clock (now 0): the earliest known start
+  otaBoardSummary(k.b, st, next);
+  TEST_ASSERT_EQUAL_INT64(sat(19), next);
+}
+
 void test_phase_fresh_left_ms() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::In, true, 0);
@@ -5574,6 +5676,10 @@ int main() {
   RUN_TEST(test_brightness_live_game_exception);
   RUN_TEST(test_brightness_never_above_cap);
   RUN_TEST(test_brightness_fader);
+  RUN_TEST(test_brightness_live_early_keeps_day_at_night);
+  RUN_TEST(test_brightness_late_start_dims_after_22);
+  RUN_TEST(test_ota_summary_any_team_in);
+  RUN_TEST(test_ota_summary_earliest_future_start);
   RUN_TEST(test_crash_reason_classes);
   RUN_TEST(test_crash_power_on_starts_clean);
   RUN_TEST(test_crash_three_in_ten_minutes_enters_safe_mode);

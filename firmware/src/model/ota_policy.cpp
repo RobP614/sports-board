@@ -66,6 +66,21 @@ OtaVerdict otaDecide(const OtaManifest &m, const OtaContext &c) {
   return OtaVerdict::Update;
 }
 
+void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, int64_t now) {
+  state = GameState::None;
+  nextStart = 0;
+  const bool in = (b.bills.valid && b.bills.state == GameState::In) ||
+                  (b.sabres.valid && b.sabres.state == GameState::In) || (b.roc.valid && b.roc.state == GameState::In);
+  if (in) state = GameState::In;
+  const int64_t starts[3] = {b.bills.valid ? b.bills.nextKickoff : 0, b.sabres.valid ? b.sabres.nextStart : 0,
+                             b.roc.valid ? b.roc.nextStart : 0};
+  for (int64_t s : starts) {
+    if (s <= 0) continue;
+    if (now > 0 && s <= now - 3600) continue;   // over: past otaDecide's 1 h delayed-start window
+    if (nextStart == 0 || s < nextStart) nextStart = s;
+  }
+}
+
 const char *otaVerdictName(OtaVerdict v) {
   switch (v) {
     case OtaVerdict::Update: return "update";

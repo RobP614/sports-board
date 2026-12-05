@@ -7,4 +7,4 @@ void healthBegin();         // first thing in setup(): classify this boot's rese
 void healthLogBoot();       // after the banner: reset reason, brownout warning, safe-mode notice
 bool healthSafeMode();      // true while the crash fallback is active
 void healthLoop(uint32_t nowMs);   // every loop: loop-gap tracking, 1 s crash-guard tick, 10-minute stats line
-void healthPrintSummary();  // serial `S`
+void healthPrintSummary();  // serial `S` (adds the loop and relay task stack headroom); call from the loop task

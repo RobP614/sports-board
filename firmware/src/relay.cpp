@@ -19,6 +19,7 @@ static KeptBoard realLatest;        // guarded by mtx: real data kept aside whil
 static RelayStatus status;          // guarded by mtx
 static uint32_t nextPollAt = 0;     // task-private
 static bool mockActive = false;     // guarded by mtx
+static TaskHandle_t pollTaskHandle = nullptr;   // for the stack high-water mark (serial S)
 
 enum class Cmd : uint8_t { None, Force, Mock, List, Live };
 static Cmd pending = Cmd::None;     // guarded by mtx
@@ -240,7 +241,7 @@ static void pollTask(void *) {
 
 void relayBegin() {
   mtx = xSemaphoreCreateMutex();
-  xTaskCreatePinnedToCore(pollTask, "relay", 16384, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(pollTask, "relay", 16384, nullptr, 1, &pollTaskHandle, 0);
 }
 
 bool relayGetBoard(KeptBoard &out, bool *mock) {
@@ -251,13 +252,7 @@ bool relayGetBoard(KeptBoard &out, bool *mock) {
   return true;
 }
 
-bool relayGet(BillsState &out, bool *mock) {
-  Lock l;
-  if (mock) *mock = status.mock;
-  if (!latest.b.billsOk) return false;
-  out = latest.b.bills;
-  return true;
-}
+uint32_t relayStackHeadroom() { return pollTaskHandle ? (uint32_t)uxTaskGetStackHighWaterMark(pollTaskHandle) : 0; }
 
 RelayStatus relayStatus() {
   Lock l;

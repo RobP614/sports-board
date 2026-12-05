@@ -93,6 +93,9 @@ void healthPrintSummary() {
   char buf[600];
   formatStatsSummary(collect(), buf, sizeof buf);
   Serial.println(buf);
+  // Review M3: free stack never touched since boot, in bytes. Called from the loop task (serial S), so nullptr = loop.
+  Serial.printf("stack headroom: loop=%u B relay=%u B\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+                (unsigned)relayStackHeadroom());
   if (rec.safe) Serial.printf("safe mode ends in about %u min (if no further crash)\n",
                               (unsigned)((crashSafeRemainingS(rec, uptimeS()) + 59) / 60));
 }

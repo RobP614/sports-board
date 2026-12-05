@@ -23,10 +23,9 @@ void relayBegin();
 // Copy of the kept board; false until any block was ever valid. `mock` (optional) says, atomically with the copy,
 // whether it came from a ?mock= fixture (a mock replaces the whole board as is: no merge, never persisted).
 bool relayGetBoard(KeptBoard &out, bool *mock = nullptr);
-// Shim for the Bills-only callers (main.cpp, ota.cpp until Task 5.7): out = the kept bills block; false (out
-// untouched) unless that block is valid.
-bool relayGet(BillsState &out, bool *mock = nullptr);
 RelayStatus relayStatus();
+// Minimum free stack of the relay task since boot, in bytes (uxTaskGetStackHighWaterMark); 0 before relayBegin.
+uint32_t relayStackHeadroom();
 void relayForcePoll();                   // poll as soon as possible (serial 'r')
 void relayShowMock(const char *name);    // fetch ?mock=<name> once and hold it ("live" = back to real data)
 void relayListMocks();                   // print ?mock=list to Serial

@@ -44,6 +44,13 @@ struct OtaContext {
 };
 OtaVerdict otaDecide(const OtaManifest &m, const OtaContext &c);
 
+// The OTA gate's view of the whole board (SPEC 9: no update while any game is "in" or within 3 h of a start).
+// `state` = In when any valid team block is "in", else None. `nextStart` = the earliest start still ahead among the
+// Bills nextKickoff and both hockey nextStart (valid blocks, known starts only), 0 if none. "Still ahead" keeps
+// otaDecide's delayed-start window: a start counts until 1 h after it (start > now - 3600). With `now` 0 (no
+// clock) every known start counts.
+void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, int64_t now = 0);
+
 // ---- Nightly schedule ---------------------------------------------------------------------------------
 // The check for an Eastern calendar date is due from 03:00 + jitter until 04:30, once per date.
 int otaNightKey(int64_t now);                  // YYYYMMDD in America/New_York

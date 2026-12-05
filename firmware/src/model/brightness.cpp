@@ -7,15 +7,15 @@ static uint8_t capped(int v) {
   return v > BRIGHTNESS_CAP ? BRIGHTNESS_CAP : (uint8_t)v;
 }
 
-uint8_t brightnessFor(const LocalTime &t, GameState state) {
-  if (state == GameState::In) return capped(BRIGHTNESS_DAY);
+uint8_t brightnessFor(const LocalTime &t, bool liveEarly) {
+  if (liveEarly) return capped(BRIGHTNESS_DAY);
   const bool night = t.hour >= NIGHT_START_HOUR || t.hour < NIGHT_END_HOUR;
   return capped(night ? BRIGHTNESS_NIGHT : BRIGHTNESS_DAY);
 }
 
-uint8_t brightnessForEpoch(int64_t epoch, GameState state) {
+uint8_t brightnessForEpoch(int64_t epoch, bool liveEarly) {
   if (epoch <= 0) return capped(BRIGHTNESS_DAY);
-  return brightnessFor(toEastern(epoch), state);
+  return brightnessFor(toEastern(epoch), liveEarly);
 }
 
 void BrightnessFader::jumpTo(uint8_t value) {

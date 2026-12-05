@@ -1,5 +1,6 @@
-// Sports Board firmware (copied from the Bills Board firmware) -- Phase 4: WiFi (captive portal), NTP, relay polling, all screens, event
-// animations, demo mode. Drawing is portable (src/render): screens draw into a Frame, display.cpp shows it.
+// Sports Board firmware (copied from the Bills Board firmware): WiFi (captive portal), NTP, relay polling, the Director
+// (SPEC 8: which team's card is on screen), the multi-team event queue, demo mode. Drawing is portable (src/render):
+// cards and screens draw into a Frame, display.cpp shows it.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <string.h>
@@ -12,12 +13,16 @@
 #include "model/bills_state.h"
 #include "model/brightness.h"
 #include "model/demo.h"
+#include "model/director.h"
+#include "model/eastern.h"
 #include "model/event_player.h"
 #include "model/event_queue.h"
+#include "model/phase.h"
 #include "net.h"
 #include "ota.h"
 #include "pins.h"
 #include "relay.h"
+#include "render/cards.h"
 #include "render/frame.h"
 #include "render/screens.h"
 #include "watchdog.h"
@@ -36,7 +41,7 @@ static Override override_ = Override::None;
 static uint8_t calLevel = CAL_START;
 static uint32_t lastOnlineMs = 0;
 
-// Night dimming (SPEC section 7): the target comes from the clock and the relay state, the fader walks the panel
+// Night dimming (SPEC 8.7): the target comes from the clock and the phase tracker (liveEarly), the fader walks the panel
 // there over ~2 s. `+` / `-` outside calibration take manual control until `x`.
 static BrightnessFader fader;
 static bool faderStarted = false;
@@ -64,10 +69,20 @@ class NvsEventIdStore : public TeamEventIdStore {
   }
 };
 static NvsEventIdStore evStore;
-// Until the director is wired in (Task 5.7) only the Bills block reaches the queue, and Bills is always featured.
 static EventQueue player(&evStore);
-static constexpr uint8_t BILLS_FEATURED = 1 << (int)Team::Bills;
+static constexpr uint8_t BILLS_FEATURED = 1 << (int)Team::Bills;   // demo steps are Bills-featured
 static bool prevMock = false;
+
+// The Director (SPEC 8): per-team phases from the kept board, which card is on screen, and the hockey status-line
+// facts. One millis clock (`ms` in drawNormal) drives all of them, the event queue and the card renderer.
+static KeptBoard board;        // the loop's copy of the relay's kept board (static: three blocks, off the stack)
+static PhaseTracker tracker;
+static Director director;
+static AltTracker alt;
+static EventEnd prevEnd;       // last EventEnd seen, to notice a newly finished animation
+static Card loggedCard;        // last card written to the serial card log
+static bool haveLoggedCard = false;
+static bool logMock = false;   // the board fed to the queue this loop is a mock (for the event log line)
 
 // Demo mode (serial `d`, or -DBB_DEMO=1): loops every screen and animation with built-in sample data.
 static bool demoOn = false;
@@ -76,6 +91,32 @@ static uint32_t demoStepStart = 0;
 static bool demoAnimStarted = false;
 
 static int pct(uint8_t b) { return (b * 100 + 127) / 255; }
+
+static const char *teamName(Team t) { return t == Team::Sabres ? "sabres" : t == Team::Amerks ? "roc" : "bills"; }
+
+static const char *cardKindName(CardKind k) {
+  switch (k) {
+    case CardKind::Live: return "live";
+    case CardKind::Peek: return "peek";
+    case CardKind::Final: return "final";
+    case CardKind::Today: return "today";
+    case CardKind::AtGame: return "atgame";
+    case CardKind::Next: return "next";
+    case CardKind::Clock: return "clock";
+    default: return "none";
+  }
+}
+
+static const char *phaseName(Phase p) {
+  switch (p) {
+    case Phase::Next: return "next";
+    case Phase::Today: return "today";
+    case Phase::Live: return "live";
+    case Phase::AtGame: return "atgame";
+    case Phase::Final: return "final";
+    default: return "none";
+  }
+}
 
 // ---------------------------------------------------------------- hardware test screens
 static void drawOrientation(Frame &f) {
@@ -105,10 +146,11 @@ static void drawColorBars(Frame &f) {
 static void printHelp() {
   Serial.println("Commands:");
   Serial.println("  h          help");
-  Serial.println("  s          status: state, screen, WiFi, RSSI, time, last poll");
-  Serial.println("  S          soak stats: uptime, reset reason, min heap, max loop gap, polls, safe mode");
+  Serial.println("  s          status: one line per team, current card, featured team, mode, WiFi, last poll");
+  Serial.println("  S          soak stats: uptime, reset reason, min heap, max loop gap, polls, safe mode, stack headroom");
   Serial.println("  r          poll the relay now");
-  Serial.println("  m <name>   show a relay mock fixture (m list = names, m live = back to real data)");
+  Serial.println("  m <name>   show a relay mock board (m list = the bills, sabres and roc case tables,");
+  Serial.println("             m live = back to real data)");
   Serial.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
   Serial.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Serial.println("  n / p      in demo: next / previous step");
@@ -130,26 +172,59 @@ static void printBanner() {
   Serial.printf("firmware %s, channel %s\n", FW_VERSION, BB_CHANNEL);
   Serial.printf("flash %u MB, PSRAM %u MB, free heap %u\n", (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
                 (unsigned)(ESP.getPsramSize() / (1024 * 1024)), (unsigned)ESP.getFreeHeap());
-  Serial.printf("panel %dx%d, ROTATE_180=%d, BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u (22:00-07:00 ET, day while a game is live)\n",
+  Serial.printf("panel %dx%d, ROTATE_180=%d, BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u (22:00-07:00 ET; day while a game that started before 21:30 is live)\n",
                 PANEL_W, PANEL_H, (int)ROTATE_180, (unsigned)BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP), (unsigned)BRIGHTNESS_DAY,
                 (unsigned)BRIGHTNESS_NIGHT);
   Serial.printf("relay %s\n", RELAY_URL);
   printHelp();
 }
 
+// One status line per team: "bills pre next=SUN 12/6 4:25 PM", "sabres in 2ND 8:42 2-1 fresh=12s", "roc none".
+static void printTeamLine(Team t, uint32_t nowMs) {
+  const TeamView &v = tracker.view(t);
+  char line[120];
+  int n;
+  const bool bills = t == Team::Bills;
+  const BillsState &b = board.b.bills;
+  const HockeyState *h = bills ? nullptr : &hockeyOf(board.b, t);
+  const bool valid = bills ? b.valid : h->valid;
+  if (!valid) {
+    Serial.printf("%s (no data)\n", teamName(t));
+    return;
+  }
+  const GameState st = bills ? b.state : h->state;
+  n = snprintf(line, sizeof line, "%s %s", teamName(t), gameStateName(st));
+  if (st == GameState::In || st == GameState::Post) {
+    const int us = bills ? b.bufScore : h->usScore, opp = bills ? b.oppScore : h->oppScore;
+    if (st == GameState::In)
+      n += snprintf(line + n, sizeof line - n, " %s %s", bills ? b.q : h->per, bills ? b.clock : h->clock);
+    if (!bills && h->brk) n += snprintf(line + n, sizeof line - n, " INT");
+    n += snprintf(line + n, sizeof line - n, " %d-%d", us, opp);
+    const uint32_t f = board.freshMs[(int)t];
+    if (f) n += snprintf(line + n, sizeof line - n, " fresh=%us", (unsigned)((nowMs - f) / 1000));
+    else n += snprintf(line + n, sizeof line - n, " fresh=never");
+  } else if (bills ? b.nextKickoff != 0 : h->hasNext) {
+    n += snprintf(line + n, sizeof line - n, " next=%s %s", bills ? b.nextDay : h->nextDay,
+                  bills ? b.nextTime : h->nextTime);
+  }
+  if (n < (int)sizeof line) snprintf(line + n, sizeof line - n, " phase=%s%s", phaseName(v.phase), v.stale ? " (stale)" : "");
+  Serial.println(line);
+}
+
 static void printStatus() {
-  BillsState s;
-  const bool have = relayGet(s);
   const RelayStatus st = relayStatus();
+  const uint32_t now = millis();
+  for (int i = 0; i < 3; i++) printTeamLine((Team)i, now);
+  const Card &c = loggedCard;
+  Serial.printf("card=%s %s for %us of %us F=%s mode=%s anim=%s\n", cardKindName(c.kind), teamName(c.team),
+                (unsigned)((now - director.cardStartMs()) / 1000), (unsigned)(c.dwellMs / 1000),
+                teamName(director.featured()), director.liveMode() ? "live" : "idle",
+                player.active() ? teamName(player.currentTeam()) : "-");
   char net[200];
   netDescribe(net, sizeof net);
-  Serial.printf("state=%s q=%s %d-%d poll=%ds stale=%d\n", have ? gameStateName(s.state) : "(none yet)",
-                have ? s.q : "", have ? s.bufScore : 0, have ? s.oppScore : 0, have ? s.poll : 0,
-                have ? (int)s.stale : 0);
   Serial.printf("%s\n", net);
   Serial.printf("safe mode=%s brightness=%u%s\n", healthSafeMode() ? "ACTIVE" : "off", currentBrightness(),
                 manualBrightness ? " (manual, x resumes auto)" : "");
-  const uint32_t now = millis();
   Serial.printf("polls=%u last=%s http=%d fails=%d lastGood=%s next=%us mock=%s uptime=%us heap=%u\n",
                 (unsigned)st.polls, st.polls ? (st.lastOk ? "ok" : "FAIL") : "-", st.lastHttp, st.fails,
                 st.lastGoodMs ? (String((now - st.lastGoodMs) / 1000) + "s ago").c_str() : "never",
@@ -429,86 +504,114 @@ static void runDemo(uint32_t now) {
   if (done) demoGoto(demoIdx + 1);
 }
 
-// Day/night brightness target (22:00-07:00 ET = night, except while a game is live), faded in over ~2 s.
-static void applyAutoBrightness(uint32_t now, int64_t epoch, GameState state) {
+// Day/night brightness target (SPEC 8.7: 22:00-07:00 ET = night, except while a game that started before 21:30 is
+// live), faded in over ~2 s.
+static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
   if (override_ != Override::None || manualBrightness) return;
-  const uint8_t target = brightnessForEpoch(epoch, state);
+  const uint8_t target = brightnessForEpoch(epoch, liveEarly);
   if (!faderStarted) {   // first pass: no fade
     fader.begin(target);
     faderStarted = true;
   }
-  const uint8_t v = fader.update(target, now);
+  const uint8_t v = fader.update(target, nowMs);
   if (v != currentBrightness()) setBrightnessCapped(v);
 }
 
+// Event queue log (one line per non-ignored team decision).
+static void logEvent(Team t, const char *type, const char *id, EventDecision d) {
+  const char *kind = t == Team::Bills ? board.b.bills.eventKind : "";
+  Serial.printf("event %s %s%s%s id=%s -> %s%s\n", teamName(t), type, kind[0] ? "/" : "", kind, id,
+                d == EventDecision::Started  ? "playing"
+                : d == EventDecision::Queued ? "queued"
+                                             : "recorded (not played)",
+                logMock ? " (mock, not saved)" : "");
+}
+
 static void drawNormal() {
-  const uint32_t now = millis();
+  const uint32_t ms = millis();   // the one millis clock for the tracker, director, queue, alt tracker and cards
   if (demoOn) {
-    runDemo(now);
+    runDemo(ms);
     return;
   }
-  BillsState s;
   bool mock = false;
-  relayGet(s, &mock);   // leaves s invalid (default) if nothing arrived yet
+  const bool have = relayGetBoard(board, &mock);   // false (board untouched) until any block was ever valid
   if (prevMock && !mock) player.clearMock();
   prevMock = mock;
 
-  // Safe mode (crash fallback): no animations. Events are marked handled without playing, so a stale one never
-  // replays when safe mode ends.
-  const bool safe = healthSafeMode();
-  static KeptBoard billsOnly;   // Bills block only; the hockey blocks stay invalid until Task 5.7
-  billsOnly.b.bills = s;
-  billsOnly.b.billsOk = s.valid;
-  if (safe) {
-    player.skipAll(billsOnly, mock);
-  } else {
-    // A new event id starts its animation (once); a newer one mid-animation queues. Mocks play but never persist.
-    // The first good poll after boot only records the id (SPEC 9 boot priming).
-    const EventDecision d = player.onBoard(billsOnly, BILLS_FEATURED, now, mock);
-    if (d != EventDecision::Ignored) {
-      Serial.printf("event %s%s%s id=%s -> %s%s\n", s.eventType, s.eventKind[0] ? "/" : "", s.eventKind, s.eventId,
-                    d == EventDecision::Started  ? "playing"
-                    : d == EventDecision::Queued ? "queued"
-                                                 : "recorded (not played)",
-                    mock ? " (mock, not saved)" : "");
-    }
-    player.update(BILLS_FEATURED, now);
-  }
-
   const RelayStatus st = relayStatus();
-  if ((netConnected() && st.fails == 0) || st.mock) lastOnlineMs = now;
+  if ((netConnected() && st.fails == 0) || st.mock) lastOnlineMs = ms;
+  // Board clock (NTP, else 0 = unknown). A mock shows its own frozen time so fixtures stay reproducible.
+  const int64_t now = (mock && board.b.ts) ? board.b.ts : (netClockPlausible() ? (int64_t)time(nullptr) : 0);
 
-  SelectInput in;
-  in.portalOpen = netPortalOpen();
-  in.offlineLong = (now - lastOnlineMs) > OFFLINE_SCREEN_MS;
-  in.safeMode = safe;
-  // Live game with no good poll for 3 min: keep the screen, but no frozen clock (the down line replaces it).
-  in.liveStale = !st.mock && st.lastGoodMs != 0 && (now - st.lastGoodMs) > LIVE_STALE_MS;
-  in.downPhase = (now % (LIVE_CLOCK_MS + LIVE_DOWN_MS)) >= LIVE_CLOCK_MS;
-  in.phaseMs = now;
-  // Board clock (NTP, else relay ts). A mock shows its own frozen time so fixtures stay reproducible.
-  in.now = (st.mock && s.ts) ? s.ts : (netClockPlausible() ? (int64_t)time(nullptr) : 0);
-
-  // When did the final score first appear? (shown until 06:00 the next day, SPEC section 5)
-  static GameState prevState = GameState::None;
-  static int64_t postSince = 0;
-  if (s.valid && s.state == GameState::Post) {
-    if (prevState != GameState::Post) postSince = 0;
-    if (postSince == 0) postSince = in.now;   // first sight of the final (stays 0 until the clock is known)
-  } else {
-    postSince = 0;
+  // Phases, then the director (the fresh-final dwell is read from the tracker's latest update).
+  tracker.update(board, now, ms);
+  const Card card = director.tick(tracker, board.b.order, now, ms);
+  if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
+    // A held card restarting (same card) is not logged and resets nothing.
+    Serial.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(ms / 1000), (unsigned long)(ms % 1000 / 100),
+                  cardKindName(card.kind), teamName(card.team), (unsigned)(card.dwellMs / 1000),
+                  director.liveMode() ? "live" : "idle", teamName(director.featured()));
+    haveLoggedCard = true;
   }
-  prevState = s.valid ? s.state : GameState::None;
-  in.postSince = postSince;
+  loggedCard = card;
+  uint8_t featuredMask = 0;
+  for (int i = 0; i < 3; i++)
+    if (director.isFeatured((Team)i)) featuredMask |= (uint8_t)(1 << i);
 
-  applyAutoBrightness(now, in.now, s.valid ? s.state : GameState::None);
-
-  const AnimPos pos = player.position(now);
-  if (pos.active) {
-    static const HockeyState noHockey;   // hockey events are not wired to the live path yet
-    drawAnimation(pos, s, in, noHockey);
+  // Events. Safe mode (crash fallback): no animations; events are marked handled without playing, so a stale one
+  // never replays when safe mode ends. Otherwise a new id plays once (mocks play but never persist) and the first
+  // good block of each team after boot only records its id (SPEC 9 boot priming).
+  const bool safe = healthSafeMode();
+  if (safe) {
+    player.skipAll(board, mock);
   } else {
-    renderScreen(frame, chooseScreen(s, in), s, in);
+    logMock = mock;
+    player.onBoard(board, featuredMask, ms, mock);
+    player.update(featuredMask, ms);
+  }
+  // A newly finished animation of an unfeatured team: the director goes back to the featured game (8.4).
+  const EventEnd &end = player.lastEnd();
+  if (end.valid && (!prevEnd.valid || end.endMs != prevEnd.endMs || end.team != prevEnd.team || end.anim != prevEnd.anim)) {
+    if (!end.featured) director.restartAtFeatured();
+    prevEnd = end;
+  }
+  alt.update(board, end, ms);
+
+  applyAutoBrightness(ms, now, tracker.liveEarly(now));
+
+  // System screens keep chooseScreen's priority: portal, safe mode, offline > 2 min, then Splash while no team block
+  // was ever valid. An invalid Bills block never reaches chooseScreen's game rules, so it returns Splash otherwise.
+  static const BillsState noBlock;
+  SelectInput sys;
+  sys.portalOpen = netPortalOpen();
+  sys.offlineLong = (ms - lastOnlineMs) > OFFLINE_SCREEN_MS;
+  sys.safeMode = safe;
+  sys.phaseMs = ms;
+  const ScreenKind sk = chooseScreen(noBlock, sys);
+  Team holdTeam = Team::Bills;
+  const AnimPos pos = player.position(ms);
+  if (sk != ScreenKind::Splash || !have) {
+    renderScreen(frame, sk, noBlock, sys);
+  } else if (pos.active) {
+    // Bills tails are drawn from the Bills block; a hockey tail from its own team's real block (review I4).
+    const TeamView &bv = tracker.view(Team::Bills);
+    SelectInput in;
+    in.now = now;
+    in.phaseMs = ms;
+    in.liveStale = bv.stale;
+    in.downPhase = (ms % (LIVE_CLOCK_MS + LIVE_DOWN_MS)) >= LIVE_CLOCK_MS;
+    in.postSince = bv.postSince;
+    static const HockeyState noHockey;   // hockeyOf asserts on Bills
+    const Team t = player.currentTeam();
+    renderAnimPos(frame, pos, board.b.bills, in, t == Team::Bills ? noHockey : hockeyOf(board.b, t));
+  } else if (player.holdActive(ms, holdTeam)) {
+    // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
+    Card peek;
+    peek.kind = CardKind::Peek;
+    peek.team = holdTeam;
+    renderCard(frame, peek, board, tracker, alt, now, ms);
+  } else {
+    renderCard(frame, card, board, tracker, alt, now, ms);
   }
   presentIfChanged();
 }
@@ -530,6 +633,7 @@ void setup() {
   displayPresent(frame);
 
   player.begin();   // loads the last played event id of each team from NVS
+  player.setLog(logEvent);
   Serial.printf("last played event ids: bills=\"%s\" sabres=\"%s\" amerks=\"%s\"\n", player.lastPlayedId(Team::Bills),
                 player.lastPlayedId(Team::Sabres), player.lastPlayedId(Team::Amerks));
   netBegin();
