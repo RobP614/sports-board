@@ -17,6 +17,7 @@
 #include "model/eastern.h"
 #include "model/event_player.h"
 #include "model/event_queue.h"
+#include "model/mock_session.h"
 #include "model/phase.h"
 #include "net.h"
 #include "ota.h"
@@ -71,7 +72,6 @@ class NvsEventIdStore : public TeamEventIdStore {
 static NvsEventIdStore evStore;
 static EventQueue player(&evStore);
 static constexpr uint8_t BILLS_FEATURED = 1 << (int)Team::Bills;   // demo steps are Bills-featured
-static bool prevMock = false;
 
 // The Director (SPEC 8): per-team phases from the kept board, which card is on screen, and the hockey status-line
 // facts. One millis clock (`ms` in drawNormal) drives all of them, the event queue and the card renderer.
@@ -79,7 +79,9 @@ static KeptBoard board;        // the loop's copy of the relay's kept board (sta
 static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
+static MockSession mockSession;   // R7: the tracker and director are snapshotted for a mock and restored by m live
 static EventEnd prevEnd;       // last EventEnd seen, to notice a newly finished animation
+static bool restartPending = false;   // an unfeatured animation ended: restart at F once the queue is idle (R6)
 static Card loggedCard;        // last card written to the serial card log
 static bool haveLoggedCard = false;
 static bool logMock = false;   // the board fed to the queue this loop is a mock (for the event log line)
@@ -535,8 +537,9 @@ static void drawNormal() {
   }
   bool mock = false;
   const bool have = relayGetBoard(board, &mock);   // false (board untouched) until any block was ever valid
-  if (prevMock && !mock) player.clearMock();
-  prevMock = mock;
+  // Entering a mock saves the tracker and director; leaving it ("m live") restores them, so the mock's states and
+  // frozen ts never leak into the real view (R7).
+  if (mockSession.update(mock, tracker, director) == MockSession::Edge::Left) player.clearMock();
 
   const RelayStatus st = relayStatus();
   if ((netConnected() && st.fails == 0) || st.mock) lastOnlineMs = ms;
@@ -569,11 +572,19 @@ static void drawNormal() {
     player.onBoard(board, featuredMask, ms, mock);
     player.update(featuredMask, ms);
   }
-  // A newly finished animation of an unfeatured team: the director goes back to the featured game (8.4).
+  // A newly finished animation of an unfeatured team: the director goes back to the featured game (8.4), but only
+  // once the queue is idle: R6's hold first (FG / SAFETY / TAKEAWAY), then any waiting event. A TD or goal has no
+  // hold, so it restarts as soon as nothing plays or waits.
   const EventEnd &end = player.lastEnd();
   if (end.valid && (!prevEnd.valid || end.endMs != prevEnd.endMs || end.team != prevEnd.team || end.anim != prevEnd.anim)) {
-    if (!end.featured) director.restartAtFeatured();
+    if (!end.featured) restartPending = true;
     prevEnd = end;
+  }
+  Team holdTeam = Team::Bills;
+  const bool holding = player.holdActive(ms, holdTeam);
+  if (restartPending && !player.active() && !holding && player.queuedCount() == 0) {
+    director.restartAtFeatured();   // takes effect at the next tick
+    restartPending = false;
   }
   alt.update(board, end, ms);
 
@@ -588,7 +599,6 @@ static void drawNormal() {
   sys.safeMode = safe;
   sys.phaseMs = ms;
   const ScreenKind sk = chooseScreen(noBlock, sys);
-  Team holdTeam = Team::Bills;
   const AnimPos pos = player.position(ms);
   if (sk != ScreenKind::Splash || !have) {
     renderScreen(frame, sk, noBlock, sys);
@@ -604,7 +614,7 @@ static void drawNormal() {
     static const HockeyState noHockey;   // hockeyOf asserts on Bills
     const Team t = player.currentTeam();
     renderAnimPos(frame, pos, board.b.bills, in, t == Team::Bills ? noHockey : hockeyOf(board.b, t));
-  } else if (player.holdActive(ms, holdTeam)) {
+  } else if (holding) {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     Card peek;
     peek.kind = CardKind::Peek;

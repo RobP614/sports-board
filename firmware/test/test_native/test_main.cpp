@@ -22,6 +22,7 @@
 #include "model/event_player.h"
 #include "model/event_queue.h"
 #include "model/hockey_state.h"
+#include "model/mock_session.h"
 #include "model/ota_policy.h"
 #include "model/phase.h"
 #include "model/relay_url.h"
@@ -4386,6 +4387,50 @@ static void test_ota_summary_earliest_future_start() {
   TEST_ASSERT_EQUAL_INT64(sat(19), next);
 }
 
+static void test_mock_session_restores_tracker_and_director() {
+  // R7: real Bills final -> mock "in" -> m live -> real final again: not a fresh final, postSince unchanged
+  KeptBoard real;
+  setBills(real, GameState::Post, 0);
+  PhaseTracker p;
+  Director d;
+  MockSession ms;
+  const Team order[3] = {Team::Bills, Team::Sabres, Team::Amerks};
+  ms.update(false, p, d);
+  p.update(real, sat(20), 1000);
+  d.tick(p, order, sat(20), 1000);
+  const int64_t since = p.view(Team::Bills).postSince;
+  TEST_ASSERT_EQUAL_INT64(sat(20), since);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).fresh);
+  const Card before = d.tick(p, order, sat(20), 2000);
+
+  KeptBoard mock;
+  setBills(mock, GameState::In, 0, "Q3");
+  mock.freshMs[(int)Team::Bills] = 3000;
+  TEST_ASSERT_EQUAL((int)MockSession::Edge::Entered, (int)ms.update(true, p, d));
+  p.update(mock, sat(21), 3000);
+  d.tick(p, order, sat(21), 3000);
+  TEST_ASSERT_TRUE(p.anyLive());
+  TEST_ASSERT_TRUE(d.liveMode());
+  TEST_ASSERT_EQUAL((int)MockSession::Edge::None, (int)ms.update(true, p, d));   // still in the mock: no re-snapshot
+  p.update(mock, sat(21), 4000);
+
+  TEST_ASSERT_EQUAL((int)MockSession::Edge::Left, (int)ms.update(false, p, d));
+  TEST_ASSERT_FALSE(d.liveMode());
+  TEST_ASSERT_TRUE(sameCard(before, d.tick(p, order, sat(20), 2000)));   // director as it was before the mock
+  p.update(real, sat(21, 1), 60000);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).fresh);
+  TEST_ASSERT_EQUAL_INT64(since, p.view(Team::Bills).postSince);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Bills).phase);
+  TEST_ASSERT_EQUAL((int)MockSession::Edge::None, (int)ms.update(false, p, d));
+
+  // without the session (the bug): the same sequence makes the final fresh and resets postSince
+  PhaseTracker q;
+  q.update(real, sat(20), 1000);
+  q.update(mock, sat(21), 3000);
+  q.update(real, sat(21, 1), 60000);
+  TEST_ASSERT_TRUE(q.view(Team::Bills).fresh);
+}
+
 void test_phase_fresh_left_ms() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::In, true, 0);
@@ -5680,6 +5725,7 @@ int main() {
   RUN_TEST(test_brightness_late_start_dims_after_22);
   RUN_TEST(test_ota_summary_any_team_in);
   RUN_TEST(test_ota_summary_earliest_future_start);
+  RUN_TEST(test_mock_session_restores_tracker_and_director);
   RUN_TEST(test_crash_reason_classes);
   RUN_TEST(test_crash_power_on_starts_clean);
   RUN_TEST(test_crash_three_in_ten_minutes_enters_safe_mode);
