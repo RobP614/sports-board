@@ -25,6 +25,39 @@ static bool holdsWhenUnfeatured(AnimId id) {
          id == AnimId::TakeawayFumble || id == AnimId::TakeawayGeneric;
 }
 
+// One team's event fields from the board (Bills or hockey).
+struct TeamEvent {
+  bool valid;
+  const char *id;
+  const char *type;
+  const char *src;   // nullptr for Bills (no src)
+  AnimId anim;
+  bool noPlay;       // hockey detail:false
+};
+
+static TeamEvent teamEvent(const KeptBoard &k, Team t) {
+  if (t == Team::Bills) {
+    const BillsState &s = k.b.bills;
+    return {s.valid, s.eventId, s.eventType, nullptr, animForEvent(s.eventType, s.eventKind), false};
+  }
+  const HockeyState &h = hockeyOf(k.b, t);
+  return {h.valid, h.eventId, h.eventType, h.src, animForHockey(t, h.eventType), !h.detail};
+}
+
+static bool hasEvent(const TeamEvent &e) { return e.id[0] && e.type[0] && e.anim != AnimId::None; }
+
+// A valid real block of team `i` was seen: true when it may only record (8.4 priming, 7.2 source flip). A missing src
+// ("") neither counts as a flip nor replaces the remembered source.
+bool EventQueue::noteRealBlock(int i, const char *src) {
+  bool recordOnly = !primed_[i];
+  primed_[i] = true;
+  if (src && src[0]) {
+    if (lastSrc_[i][0] && !eq(src, lastSrc_[i])) recordOnly = true;
+    copyId(lastSrc_[i], sizeof lastSrc_[i], src);
+  }
+  return recordOnly;
+}
+
 void EventQueue::begin() {
   for (int i = 0; i < 3; i++) {
     lastId_[i][0] = 0;
@@ -87,19 +120,13 @@ void EventQueue::startPending(const Pending &p, uint8_t featuredMask, uint32_t n
   startAnim(p.anim, p.team, featured, nowMs, tail);
 }
 
-EventDecision EventQueue::feedTeam(Team t, bool valid, const char *id, const char *type, AnimId anim, bool noPlay,
-                                   const char *src, uint8_t featuredMask, uint32_t nowMs, bool mock) {
+EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredMask, uint32_t nowMs, bool mock) {
   const int i = (int)t;
-  if (!valid) return EventDecision::Ignored;   // missing / bad block: does not prime either
-  const bool hasEvent = id && id[0] && type && type[0] && anim != AnimId::None;
-  bool recordOnly = noPlay;
-  if (!mock) {   // R7: mocks never prime and never touch the source tracking
-    if (!primed_[i]) recordOnly = true;   // 8.4 / 9: the first valid block after boot only records
-    if (src && lastSrc_[i][0] && !eq(src, lastSrc_[i])) recordOnly = true;   // 7.2 source flip
-    primed_[i] = true;
-    if (src) copyId(lastSrc_[i], sizeof lastSrc_[i], src);
-  }
-  if (!hasEvent) return EventDecision::Ignored;
+  if (!e.valid) return EventDecision::Ignored;   // missing / bad block: does not prime either
+  bool recordOnly = e.noPlay;
+  if (!mock && noteRealBlock(i, e.src)) recordOnly = true;   // R7: mocks never prime, never touch src tracking
+  if (!hasEvent(e)) return EventDecision::Ignored;
+  const char *id = e.id;
   if (eq(id, mock ? mockId_[i] : lastId_[i])) return EventDecision::Ignored;
   if (recordOnly) {
     record(t, id, mock);
@@ -109,14 +136,14 @@ EventDecision EventQueue::feedTeam(Team t, bool valid, const char *id, const cha
   for (int j = 0; j < qLen_; j++) {
     if (q_[j].team != t) continue;
     if (eq(q_[j].id, id) && q_[j].mock == mock) return EventDecision::Ignored;
-    q_[j].anim = anim;
+    q_[j].anim = e.anim;
     q_[j].mock = mock;
     copyId(q_[j].id, sizeof q_[j].id, id);
     return EventDecision::Queued;
   }
   Pending p;
   p.team = t;
-  p.anim = anim;
+  p.anim = e.anim;
   p.mock = mock;
   copyId(p.id, sizeof p.id, id);
   if (active() || qLen_ > 0) {
@@ -136,21 +163,9 @@ EventDecision EventQueue::onBoard(const KeptBoard &k, uint8_t featuredMask, uint
     const int i = (int)t;
     if (i < 0 || i > 2 || seen[i]) continue;
     seen[i] = true;
-    EventDecision d;
-    const char *type, *id;
-    if (t == Team::Bills) {
-      const BillsState &s = k.b.bills;
-      type = s.eventType;
-      id = s.eventId;
-      d = feedTeam(t, s.valid, id, type, animForEvent(s.eventType, s.eventKind), false, nullptr, featuredMask, nowMs,
-                   mock);
-    } else {
-      const HockeyState &h = hockeyOf(k.b, t);
-      type = h.eventType;
-      id = h.eventId;
-      d = feedTeam(t, h.valid, id, type, animForHockey(t, h.eventType), !h.detail, h.src, featuredMask, nowMs, mock);
-    }
-    if (d != EventDecision::Ignored && log_) log_(t, type, id, d);
+    const TeamEvent e = teamEvent(k, t);
+    const EventDecision d = feedTeam(t, e, featuredMask, nowMs, mock);
+    if (d != EventDecision::Ignored && log_) log_(t, e.type, e.id, d);
     if (strength(d) > strength(best)) best = d;
   }
   return best;
@@ -160,29 +175,10 @@ void EventQueue::skipAll(const KeptBoard &k, bool mock) {
   stop();
   for (int i = 0; i < 3; i++) {
     const Team t = (Team)i;
-    const char *id, *type, *src = nullptr;
-    bool valid;
-    AnimId anim;
-    if (t == Team::Bills) {
-      const BillsState &s = k.b.bills;
-      valid = s.valid;
-      id = s.eventId;
-      type = s.eventType;
-      anim = animForEvent(s.eventType, s.eventKind);
-    } else {
-      const HockeyState &h = hockeyOf(k.b, t);
-      valid = h.valid;
-      id = h.eventId;
-      type = h.eventType;
-      anim = animForHockey(t, h.eventType);
-      src = h.src;
-    }
-    if (!valid) continue;
-    if (!mock) {   // the block was seen: safe mode counts as this team's priming
-      primed_[i] = true;
-      if (src) copyId(lastSrc_[i], sizeof lastSrc_[i], src);
-    }
-    if (id[0] && type[0] && anim != AnimId::None) record(t, id, mock);
+    const TeamEvent e = teamEvent(k, t);
+    if (!e.valid) continue;
+    if (!mock) noteRealBlock(i, e.src);   // the block was seen: safe mode counts as this team's priming
+    if (hasEvent(e)) record(t, e.id, mock);
   }
 }
 

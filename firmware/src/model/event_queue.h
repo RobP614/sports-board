@@ -19,6 +19,8 @@
 #include "config.h"
 #include "event_player.h"
 
+struct TeamEvent;   // one team's event fields (event_queue.cpp)
+
 // Per-team persistence of the last played event id (firmware: NVS namespace "bb", keys "evid" Bills, "evid_s"
 // Sabres, "evid_r" Amerks).
 class TeamEventIdStore {
@@ -88,8 +90,8 @@ class EventQueue {
     char id[EVENT_ID_LEN];
   };
 
-  EventDecision feedTeam(Team t, bool valid, const char *id, const char *type, AnimId anim, bool noPlay,
-                         const char *src, uint8_t featuredMask, uint32_t nowMs, bool mock);
+  EventDecision feedTeam(Team t, const TeamEvent &e, uint8_t featuredMask, uint32_t nowMs, bool mock);
+  bool noteRealBlock(int i, const char *src);
   void record(Team t, const char *id, bool mock);
   void dropQueued(Team t);
   void startPending(const Pending &p, uint8_t featuredMask, uint32_t nowMs);

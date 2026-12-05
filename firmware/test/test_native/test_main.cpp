@@ -1264,6 +1264,37 @@ static void test_queue_source_flip_records_without_playing() {
   TEST_ASSERT_EQUAL(0, q.queuedCount());
 }
 
+// I1: a block without `src` neither counts as a flip nor forgets the last source: nhl, then missing, then espn with a
+// synthesized id is still a flip (records, never replays the goal).
+static void test_queue_missing_src_keeps_last_source() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  HockeyState none;
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), hkNoEv("nhl"), none), M_SABRES, 0, false));
+  TEST_ASSERT_EQUAL(EventDecision::Started,
+                    q.onBoard(board3(mockState(), hkEv("2026020481-512", "GOAL", "nhl"), none), M_SABRES, 1000, false));
+  q.stop();
+  // src missing, same id: nothing (and not a flip).
+  TEST_ASSERT_EQUAL(EventDecision::Ignored,
+                    q.onBoard(board3(mockState(), hkEv("2026020481-512", "GOAL", ""), none), M_SABRES, 2000, false));
+  // espn with the synthesized id of the same goal: a flip from nhl, recorded, not played.
+  TEST_ASSERT_EQUAL(EventDecision::Recorded,
+                    q.onBoard(board3(mockState(), hkEv("401999-g2", "GOAL", "espn"), none), M_SABRES, 3000, false));
+  TEST_ASSERT_FALSE(q.active());
+  // A missing src with a new id is a real new goal: plays.
+  TEST_ASSERT_EQUAL(EventDecision::Started,
+                    q.onBoard(board3(mockState(), hkEv("401999-g3", "GOAL", ""), none), M_SABRES, 4000, false));
+  q.stop();
+  // ...and espn is still remembered: back to espn with a new id plays (no flip).
+  TEST_ASSERT_EQUAL(EventDecision::Started,
+                    q.onBoard(board3(mockState(), hkEv("401999-g4", "GOAL", "espn"), none), M_SABRES, 5000, false));
+  // Safe mode with a missing src does not forget the source either.
+  q.skipAll(board3(mockState(), hkEv("401999-g4", "GOAL", ""), none), false);
+  TEST_ASSERT_EQUAL(EventDecision::Recorded,
+                    q.onBoard(board3(mockState(), hkEv("2026020481-900", "GOAL", "nhl"), none), M_SABRES, 6000, false));
+}
+
 // Review Focus 5: a detail:false block never plays (not even a WIN); its ids are recorded.
 static void test_queue_detail_false_never_plays() {
   FakeStore st;
@@ -5095,6 +5126,7 @@ int main() {
   RUN_TEST(test_queue_boot_priming_never_plays_first_block);
   RUN_TEST(test_queue_priming_per_team_when_block_appears_later);
   RUN_TEST(test_queue_source_flip_records_without_playing);
+  RUN_TEST(test_queue_missing_src_keeps_last_source);
   RUN_TEST(test_queue_detail_false_never_plays);
   RUN_TEST(test_queue_long_id_40_bytes_plays_once);
   RUN_TEST(test_queue_fifo_across_teams_newer_replaces_same_team);

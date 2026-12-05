@@ -104,8 +104,8 @@ constexpr uint32_t LIVE_STALE_MS = 3UL * 60 * 1000;
 constexpr uint32_t STATS_LINE_MS = 10UL * 60 * 1000;
 
 // ---- Director (Phase 5, SPEC section 7.1-7.5) ----
-// Event ids are ESPN play ids / the relay's event.id: at most 40 characters (SPEC 7.1 hockey "event.id"), so
-// every id buffer is EVENT_ID_LEN + 1.
+// Event ids are ESPN play ids / the relay's event.id. Every id buffer is EVENT_ID_LEN bytes including the
+// terminator, so ids up to 39 characters are kept in full.
 constexpr int EVENT_ID_LEN = 40;
 // 8.4 / R6: a Bills event without a dynamic tail (FG, SAFETY, TAKEAWAY) on a game that is not featured plays as
 // baked, then the director holds that game's peek card this long, then restarts at F.
