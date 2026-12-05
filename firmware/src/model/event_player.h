@@ -14,6 +14,7 @@
 #include "../render/anim.h"
 #include "../render/screens.h"
 #include "bills_state.h"
+#include "hockey_state.h"
 
 // Persistence of the last played event id (firmware: NVS Preferences namespace "bb", key "evid").
 class EventIdStore {
@@ -36,11 +37,21 @@ const char *takeawayWord(const char *kind);
 // touchdown (the new score), the final screen for bills_win. Falls back to the normal screen choice.
 void renderAnimTail(Frame &f, AnimTail tail, const BillsState &s, const SelectInput &in);
 
+// Hockey event.type -> animation for that team: GOAL -> Goal{Team}, WIN -> Win{Team}; None otherwise (and for
+// Team::Bills, whose events go through animForEvent).
+AnimId animForHockey(Team t, const char *eventType);
+
+// Draws the dynamic last frame of a hockey animation from the current state. Goal: the live screen with the new
+// score and the scorer (hkScorerText) centered in the team lettering color, or the period + clock line when the
+// name does not fit or is missing. Win: the final screen with the record line ("W 15-9-3", as win_*.gif).
+// Leaves `f` untouched for non-hockey ids.
+void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s);
+
 enum class EventDecision : uint8_t { Ignored, Started, Queued };
 
 struct AnimPos {
   bool active = false;
-  bool tail = false;        // in the dynamic last frame: draw it with renderAnimTail()
+  bool tail = false;        // in the dynamic last frame: renderAnimTail() / renderHockeyAnimTail()
   int frame = -1;           // baked frame index when !tail
   AnimId anim = AnimId::None;
 };
@@ -58,7 +69,9 @@ class EventPlayer {
   // event), and drop anything playing or queued, so a stale animation never replays when safe mode ends.
   void skip(const BillsState &s, bool mock);
   // Serial `a <type>` / demo: start now, replacing anything playing; never persisted, no dedupe, drops the queue.
-  void playDirect(AnimId id, uint32_t nowMs);
+  // `tailMs` != 0 replaces the animation's dynamic tail duration (HK_GOAL_TAIL_UNFEATURED_MS for a goal that is
+  // not on the featured screen); ignored for animations without a dynamic tail.
+  void playDirect(AnimId id, uint32_t nowMs, uint16_t tailMs = 0);
   // Leaving mock mode: forget the mock's event id.
   void clearMock() { mockId_[0] = 0; }
   // Cancel the current animation and the queue (demo mode exit).
@@ -78,6 +91,7 @@ class EventPlayer {
 
  private:
   void start(AnimId id, uint32_t nowMs);
+  uint32_t totalMs(const Anim &a) const;   // baked + tail (tailMs_ when set)
   void startEvent(const char *id, AnimId anim, bool mock, uint32_t nowMs);
 
   EventIdStore *store_;
@@ -85,6 +99,7 @@ class EventPlayer {
   char mockId_[28] = "";    // last mock event id (memory only)
   AnimId anim_ = AnimId::None;
   uint32_t startMs_ = 0;
+  uint16_t tailMs_ = 0;     // dynamic tail override for the current animation (0 = Anim::tailMs)
   bool queued_ = false;
   char queuedId_[28] = "";
   AnimId queuedAnim_ = AnimId::None;

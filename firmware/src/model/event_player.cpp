@@ -3,6 +3,11 @@
 #include <string.h>
 
 #include "../gen/anims_gen.h"
+#include "../render/hockey.h"
+#include "team_style.h"
+
+static_assert((int)AnimId::GoalSabres == ANIM_TABLE_COUNT, "hockey AnimIds follow the Bills table");
+static_assert((int)AnimId::WinAmerks == ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT - 1, "one AnimId per hockey anim");
 
 static bool eq(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 
@@ -34,7 +39,10 @@ AnimId animForCommand(const char *arg) {
 
 const Anim *animFor(AnimId id) {
   const int i = (int)id;
-  return (id != AnimId::None && i >= 0 && i < ANIM_TABLE_COUNT) ? ANIM_TABLE[i] : nullptr;
+  if (id == AnimId::None || i < 0) return nullptr;
+  if (i < ANIM_TABLE_COUNT) return ANIM_TABLE[i];
+  if (i < ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT) return HOCKEY_ANIM_TABLE[i - ANIM_TABLE_COUNT];
+  return nullptr;
 }
 
 const char *takeawayWord(const char *kind) {
@@ -54,6 +62,26 @@ void renderAnimTail(Frame &f, AnimTail tail, const BillsState &s, const SelectIn
   }
 }
 
+AnimId animForHockey(Team t, const char *eventType) {
+  if (t != Team::Sabres && t != Team::Amerks) return AnimId::None;
+  const bool sabres = t == Team::Sabres;
+  if (eq(eventType, "GOAL")) return sabres ? AnimId::GoalSabres : AnimId::GoalAmerks;
+  if (eq(eventType, "WIN")) return sabres ? AnimId::WinSabres : AnimId::WinAmerks;
+  return AnimId::None;
+}
+
+void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s) {
+  const Anim *a = animFor(id);
+  if (!a) return;
+  if (a->tail == AnimTail::HockeyGoal) {
+    char who[24];
+    if (hkScorerText(s.who, who, sizeof who)) hkLive(f, t, s, HkLine::Alt, who, teamStyle(t).lettering);
+    else hkLive(f, t, s, HkLine::Clock, "", 0);
+  } else if (a->tail == AnimTail::HockeyWin) {
+    hkFinal(f, t, s, HkFinalLine::Record);   // win_*.gif ends on the record line ("W 15-9-3")
+  }
+}
+
 static void copyId(char *dst, size_t n, const char *src) {
   strncpy(dst, src ? src : "", n - 1);
   dst[n - 1] = 0;
@@ -68,6 +96,7 @@ void EventPlayer::begin() {
 void EventPlayer::start(AnimId id, uint32_t nowMs) {
   anim_ = id;
   startMs_ = nowMs;
+  tailMs_ = 0;   // the animation's own tail unless playDirect overrides it
 }
 
 void EventPlayer::startEvent(const char *id, AnimId anim, bool mock, uint32_t nowMs) {
@@ -109,16 +138,19 @@ EventDecision EventPlayer::onState(const BillsState &s, uint32_t nowMs, bool moc
   return EventDecision::Started;
 }
 
-void EventPlayer::playDirect(AnimId id, uint32_t nowMs) {
+void EventPlayer::playDirect(AnimId id, uint32_t nowMs, uint16_t tailMs) {
   if (!animFor(id)) return;
   queued_ = false;
   start(id, nowMs);
+  tailMs_ = tailMs;
 }
+
+uint32_t EventPlayer::totalMs(const Anim &a) const { return tailMs_ ? animTotalMs(a, tailMs_) : animTotalMs(a); }
 
 void EventPlayer::update(uint32_t nowMs) {
   if (!active()) return;
   const Anim *a = animFor(anim_);
-  if ((uint32_t)(nowMs - startMs_) < animTotalMs(*a)) return;
+  if ((uint32_t)(nowMs - startMs_) < totalMs(*a)) return;
   anim_ = AnimId::None;
   if (queued_) {
     queued_ = false;
@@ -131,7 +163,7 @@ AnimPos EventPlayer::position(uint32_t nowMs) const {
   const Anim *a = animFor(anim_);
   if (!a) return p;
   const uint32_t el = (uint32_t)(nowMs - startMs_);
-  if (el >= animTotalMs(*a)) return p;
+  if (el >= totalMs(*a)) return p;
   p.active = true;
   p.anim = anim_;
   uint32_t t = 0;

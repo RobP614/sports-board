@@ -2998,6 +2998,199 @@ static void test_hk_next_edges() {
   assertRegionEquals(ref, f, 0, 11, 63, 22);
 }
 
+// ------------------------------------------------------------------ hockey goal / win animations
+static const Anim *hkAnimByName(const char *name) {
+  for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++)
+    if (!strcmp(HOCKEY_ANIM_TABLE[i]->name, name)) return HOCKEY_ANIM_TABLE[i];
+  TEST_FAIL_MESSAGE(name);
+  return nullptr;
+}
+
+// hockey.py goal_anim tails: hk_live(t, opp, opp_bg, us, them, line="alt", alt=scorer, alt_col=t["text"]).
+static HockeyState hkGoalTailState(Team t) {
+  HockeyState s = t == Team::Sabres ? hkState(4, 2, "SEA", HK_SEA, "2ND", "8:42") : hkState(3, 1, "HFD", HK_HFD, "2ND", "8:42");
+  snprintf(s.who, sizeof s.who, "%s", t == Team::Sabres ? "THOMPSON" : "ROSEN");
+  return s;
+}
+
+// hockey.py win_anim tail: hk_final(t, 4, 2, "W 15-9-3", GRN) against the default opponent SEA, for both teams.
+static HockeyState hkWinTailState() { return hkFinalState(4, 2, "SEA", HK_SEA, "15-9-3", ""); }
+
+// Every GIF frame of the four hockey animations: the baked frames byte-exactly with the GIF's durations, the last
+// frame drawn by renderHockeyAnimTail from the hockey.py inputs.
+static void test_hk_anims_match_gifs() {
+  static Frame f, want;
+  TEST_ASSERT_EQUAL(4, EXP_HK_ANIM_COUNT);
+  TEST_ASSERT_EQUAL(4, HOCKEY_ANIM_TABLE_COUNT);
+  const struct { AnimId id; Team team; AnimTail tail; const uint8_t *last; } cases[] = {
+      {AnimId::GoalSabres, Team::Sabres, AnimTail::HockeyGoal, EXPECTED_goal_sabres_last},
+      {AnimId::GoalAmerks, Team::Amerks, AnimTail::HockeyGoal, EXPECTED_goal_amerks_last},
+      {AnimId::WinSabres, Team::Sabres, AnimTail::HockeyWin, EXPECTED_win_sabres_last},
+      {AnimId::WinAmerks, Team::Amerks, AnimTail::HockeyWin, EXPECTED_win_amerks_last}};
+  for (int a = 0; a < EXP_HK_ANIM_COUNT; a++) {
+    const ExpAnim &e = EXP_HK_ANIMS[a];
+    const Anim *an = animFor(cases[a].id);
+    TEST_ASSERT_NOT_NULL_MESSAGE(an, e.name);
+    TEST_ASSERT_EQUAL_STRING(e.name, an->name);
+    TEST_ASSERT_EQUAL_PTR(hkAnimByName(e.name), an);
+    TEST_ASSERT_EQUAL_MESSAGE(cases[a].tail, an->tail, e.name);
+    TEST_ASSERT_EQUAL_MESSAGE(e.frameCount, an->frameCount, e.name);
+    TEST_ASSERT_EQUAL_MESSAGE(e.tailMs, an->tailMs, e.name);
+    uint32_t sum = 0;
+    for (int i = 0; i < e.frameCount; i++) {
+      char label[64];
+      snprintf(label, sizeof label, "%s frame %d", e.name, i);
+      TEST_ASSERT_EQUAL_MESSAGE(e.frames[i].ms, an->frames[i].ms, label);
+      sum += e.frames[i].ms;
+      for (int p = 0; p < FRAME_W * FRAME_H; p++) {
+        const int idx = expIndex(e.frames[i].px[p]);
+        TEST_ASSERT_TRUE_MESSAGE(idx >= 0 && idx < e.paletteSize, label);
+        want.rgb[p * 3] = rgbR(e.palette[idx]);
+        want.rgb[p * 3 + 1] = rgbG(e.palette[idx]);
+        want.rgb[p * 3 + 2] = rgbB(e.palette[idx]);
+      }
+      f.clear(0xFF00FF);
+      TEST_ASSERT_TRUE_MESSAGE(animDecodeFrame(*an, i, f), label);
+      assertFrameEquals(want.rgb, f, label);
+    }
+    TEST_ASSERT_EQUAL_UINT32(sum, animBakedMs(*an));
+    TEST_ASSERT_EQUAL_UINT32(sum + e.tailMs, animTotalMs(*an));
+    const HockeyState s = cases[a].tail == AnimTail::HockeyGoal ? hkGoalTailState(cases[a].team) : hkWinTailState();
+    f.clear(0xFF00FF);
+    renderHockeyAnimTail(f, cases[a].id, cases[a].team, s);
+    char label[64];
+    snprintf(label, sizeof label, "%s tail", e.name);
+    assertFrameEquals(cases[a].last, f, label);
+  }
+  // SPEC 5.3: goal ~6 s (3 s tail), win ~4.5 s (2 s tail).
+  TEST_ASSERT_EQUAL(HK_GOAL_TAIL_MS, animFor(AnimId::GoalSabres)->tailMs);
+  TEST_ASSERT_EQUAL(3000, HK_GOAL_TAIL_MS);
+  TEST_ASSERT_EQUAL(5000, HK_GOAL_TAIL_UNFEATURED_MS);
+  TEST_ASSERT_EQUAL(HK_WIN_TAIL_MS, animFor(AnimId::WinAmerks)->tailMs);
+  TEST_ASSERT_EQUAL(2000, HK_WIN_TAIL_MS);
+  TEST_ASSERT_EQUAL_UINT32(6000, animTotalMs(*animFor(AnimId::GoalSabres)));
+  TEST_ASSERT_EQUAL_UINT32(6000, animTotalMs(*animFor(AnimId::GoalAmerks)));
+  TEST_ASSERT_EQUAL_UINT32(4520, animTotalMs(*animFor(AnimId::WinSabres)));
+  TEST_ASSERT_EQUAL_UINT32(4520, animTotalMs(*animFor(AnimId::WinAmerks)));
+  TEST_ASSERT_EQUAL_UINT32(8000, animTotalMs(*animFor(AnimId::GoalSabres), HK_GOAL_TAIL_UNFEATURED_MS));
+}
+
+// The tails follow the real state; the scorer line falls back to period + clock per hkScorerText.
+static void test_hk_anim_tails_follow_state() {
+  static Frame f, ref;
+  HockeyState s = hkGoalTailState(Team::Sabres);
+  s.usScore = 5;
+  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
+  hkLive(ref, Team::Sabres, s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  assertFrameEquals(ref.rgb, f, "goal tail follows score");
+  snprintf(s.who, sizeof s.who, "%s", "SAMUELSSON");   // 10 chars but fits: shown as is (hk_scorer_long)
+  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
+  hkLive(ref, Team::Sabres, s, HkLine::Alt, "SAMUELSSON", teamStyle(Team::Sabres).lettering);
+  assertFrameEquals(ref.rgb, f, "goal tail long name");
+  snprintf(s.who, sizeof s.who, "%s", "VANDERMEERSCHEN");   // too wide, no hyphen: period + clock
+  char buf[24];
+  TEST_ASSERT_FALSE(hkScorerText(s.who, buf, sizeof buf));
+  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
+  hkLive(ref, Team::Sabres, s, HkLine::Clock, "", 0);
+  assertFrameEquals(ref.rgb, f, "goal tail clock fallback");
+  s.who[0] = 0;   // no scorer (ESPN fallback): period + clock
+  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
+  assertFrameEquals(ref.rgb, f, "goal tail without scorer");
+  HockeyState a = hkGoalTailState(Team::Amerks);
+  renderHockeyAnimTail(f, AnimId::GoalAmerks, Team::Amerks, a);
+  hkLive(ref, Team::Amerks, a, HkLine::Alt, "ROSEN", teamStyle(Team::Amerks).lettering);
+  assertFrameEquals(ref.rgb, f, "amerks goal tail in white lettering");
+  HockeyState w = hkWinTailState();
+  w.usScore = 6;
+  snprintf(w.usRec, sizeof w.usRec, "%s", "16-9-3");
+  renderHockeyAnimTail(f, AnimId::WinSabres, Team::Sabres, w);
+  hkFinal(ref, Team::Sabres, w, HkFinalLine::Record);
+  assertFrameEquals(ref.rgb, f, "win tail follows state");
+  // A Bills id draws nothing hockey-specific: the frame is left as it was.
+  f.clear(0x123456);
+  renderHockeyAnimTail(f, AnimId::Touchdown, Team::Sabres, w);
+  renderHockeyAnimTail(f, AnimId::None, Team::Sabres, w);
+  TEST_ASSERT_EQUAL_HEX32(0x123456, f.get(10, 10));
+}
+
+static void test_anim_for_hockey() {
+  TEST_ASSERT_EQUAL(AnimId::GoalSabres, animForHockey(Team::Sabres, "GOAL"));
+  TEST_ASSERT_EQUAL(AnimId::GoalAmerks, animForHockey(Team::Amerks, "GOAL"));
+  TEST_ASSERT_EQUAL(AnimId::WinSabres, animForHockey(Team::Sabres, "WIN"));
+  TEST_ASSERT_EQUAL(AnimId::WinAmerks, animForHockey(Team::Amerks, "WIN"));
+  TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Sabres, ""));
+  TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Sabres, nullptr));
+  TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Amerks, "TD"));
+  TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Amerks, "goal"));
+  TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Bills, "GOAL"));   // Bills events go through animForEvent
+  TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Bills, "WIN"));
+  // The Bills ids and table are untouched; the hockey ids follow them.
+  TEST_ASSERT_EQUAL(7, ANIM_TABLE_COUNT);
+  TEST_ASSERT_EQUAL(ANIM_TABLE_COUNT, (int)AnimId::GoalSabres);
+  for (int i = 0; i < ANIM_TABLE_COUNT; i++) TEST_ASSERT_EQUAL_PTR(ANIM_TABLE[i], animFor((AnimId)i));
+  for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++)
+    TEST_ASSERT_EQUAL_PTR(HOCKEY_ANIM_TABLE[i], animFor((AnimId)(ANIM_TABLE_COUNT + i)));
+  TEST_ASSERT_NULL(animFor((AnimId)(ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT)));
+}
+
+// Goal tail 3 s by default; the caller can stretch it to 5 s (not featured). Other animations ignore the override.
+static void test_hk_anim_tail_override_timeline() {
+  static Frame f;
+  const Anim *g = animFor(AnimId::GoalSabres);
+  const uint32_t baked = animBakedMs(*g);
+  TEST_ASSERT_EQUAL_UINT32(3000, baked);
+  EventPlayer p(nullptr);
+  p.playDirect(AnimId::GoalSabres, 1000);
+  TEST_ASSERT_EQUAL(0, p.position(1000).frame);
+  TEST_ASSERT_TRUE(p.position(1000 + baked - 1).active);
+  TEST_ASSERT_FALSE(p.position(1000 + baked - 1).tail);
+  TEST_ASSERT_TRUE(p.position(1000 + baked).tail);
+  TEST_ASSERT_TRUE(p.position(1000 + 5999).tail);
+  TEST_ASSERT_FALSE(p.position(1000 + 6000).active);
+  p.update(1000 + 5999);
+  TEST_ASSERT_TRUE(p.active());
+  p.update(1000 + 6000);
+  TEST_ASSERT_FALSE(p.active());
+
+  p.playDirect(AnimId::GoalAmerks, 0, HK_GOAL_TAIL_UNFEATURED_MS);
+  TEST_ASSERT_TRUE(p.position(6000).tail);
+  TEST_ASSERT_TRUE(p.position(7999).tail);
+  TEST_ASSERT_FALSE(p.position(8000).active);
+  p.update(7999);
+  TEST_ASSERT_TRUE(p.active());
+  p.update(8000);
+  TEST_ASSERT_FALSE(p.active());
+
+  // A later playDirect without an override is back to the animation's own tail.
+  p.playDirect(AnimId::GoalAmerks, 0);
+  TEST_ASSERT_FALSE(p.position(6000).active);
+  // Win: 2 s tail.
+  p.playDirect(AnimId::WinSabres, 0);
+  TEST_ASSERT_TRUE(p.position(4519).tail);
+  TEST_ASSERT_FALSE(p.position(4520).active);
+  // No tail to stretch: the override is ignored.
+  p.playDirect(AnimId::Safety, 0, 5000);
+  TEST_ASSERT_FALSE(p.position(animTotalMs(*animFor(AnimId::Safety))).active);
+
+  // Whole timeline renders for every hockey animation.
+  for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++) {
+    const AnimId id = (AnimId)(ANIM_TABLE_COUNT + i);
+    const Team t = (id == AnimId::GoalSabres || id == AnimId::WinSabres) ? Team::Sabres : Team::Amerks;
+    const HockeyState s = animFor(id)->tail == AnimTail::HockeyGoal ? hkGoalTailState(t) : hkWinTailState();
+    EventPlayer q(nullptr);
+    q.playDirect(id, 0);
+    const uint32_t total = animTotalMs(*animFor(id));
+    for (uint32_t ms = 0; ms < total; ms += 20) {
+      const AnimPos pos = q.position(ms);
+      TEST_ASSERT_TRUE(pos.active);
+      TEST_ASSERT_EQUAL(id, pos.anim);
+      if (pos.tail) renderHockeyAnimTail(f, pos.anim, t, s);
+      else TEST_ASSERT_TRUE(animDecodeFrame(*animFor(pos.anim), pos.frame, f));
+    }
+    TEST_ASSERT_FALSE(q.position(total).active);
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -3124,5 +3317,9 @@ int main() {
   RUN_TEST(test_hk_final_line_fit_rule);
   RUN_TEST(test_hk_next_edges);
   RUN_TEST(test_mock_query_shape);
+  RUN_TEST(test_hk_anims_match_gifs);
+  RUN_TEST(test_hk_anim_tails_follow_state);
+  RUN_TEST(test_anim_for_hockey);
+  RUN_TEST(test_hk_anim_tail_override_timeline);
   return UNITY_END();
 }

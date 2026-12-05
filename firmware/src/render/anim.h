@@ -15,8 +15,15 @@ struct AnimFrame {
 };
 
 // The last frame of some animations is not stored: the player draws the current live / final screen
-// from the BillsState for Anim::tailMs instead.
-enum class AnimTail : uint8_t { None, Live, Final };
+// for Anim::tailMs instead. Live / Final come from the BillsState (renderAnimTail); HockeyGoal / HockeyWin
+// from a HockeyState (renderHockeyAnimTail, src/model/event_player.h).
+enum class AnimTail : uint8_t { None, Live, Final, HockeyGoal, HockeyWin };
+
+// Hockey tail durations (SPEC 5.3). The baked tailMs is the featured one; a goal on a team that is not the
+// featured screen may stretch its tail to 5 s (EventPlayer::playDirect tailMs).
+constexpr uint16_t HK_GOAL_TAIL_MS = 3000;
+constexpr uint16_t HK_GOAL_TAIL_UNFEATURED_MS = 5000;
+constexpr uint16_t HK_WIN_TAIL_MS = 2000;
 
 struct Anim {
   const char *name;
@@ -30,10 +37,12 @@ struct Anim {
   uint16_t tailMs;           // duration of the dynamic tail (0 if none)
 };
 
-// Index into ANIM_TABLE (gen/anims_gen.h). The order is fixed by tools/gen_anims.py.
+// Bills ids index ANIM_TABLE, hockey ids (from ANIM_TABLE_COUNT on) index HOCKEY_ANIM_TABLE (gen/anims_gen.h).
+// The order is fixed by tools/gen_anims.py.
 enum class AnimId : uint8_t {
   None = 255,
-  Touchdown = 0, FieldGoal, TakeawayInt, TakeawayFumble, TakeawayGeneric, Safety, BillsWin
+  Touchdown = 0, FieldGoal, TakeawayInt, TakeawayFumble, TakeawayGeneric, Safety, BillsWin,
+  GoalSabres, GoalAmerks, WinSabres, WinAmerks
 };
 
 // Decodes baked frame `index` into `out`. Returns false (out unchanged) if the index is out of range or
@@ -42,3 +51,5 @@ bool animDecodeFrame(const Anim &a, int index, Frame &out);
 
 uint32_t animBakedMs(const Anim &a);    // sum of the baked frames' durations
 uint32_t animTotalMs(const Anim &a);    // baked + dynamic tail
+// Baked + `tailMs` (instead of a.tailMs) when the animation has a dynamic tail; animTotalMs(a) when it has none.
+uint32_t animTotalMs(const Anim &a, uint32_t tailMs);

@@ -34,3 +34,7 @@ uint32_t animBakedMs(const Anim &a) {
 }
 
 uint32_t animTotalMs(const Anim &a) { return animBakedMs(a) + a.tailMs; }
+
+uint32_t animTotalMs(const Anim &a, uint32_t tailMs) {
+  return a.tail == AnimTail::None ? animTotalMs(a) : animBakedMs(a) + tailMs;
+}
