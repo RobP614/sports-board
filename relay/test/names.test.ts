@@ -11,4 +11,19 @@ describe("names", () => {
     expect(b8Name("")).toBe("");
     expect(b8Name("Abcdefghijklmnopqrs")).toBe("ABCDEFGHIJKLMNOP");
   });
+
+  it("dotted_initials", () => {
+    expect(b8Name("J.T. Miller")).toBe("MILLER");
+    expect(b8Name("J.J. Peterka")).toBe("PETERKA");
+    expect(b8Name("T.J. Brodie")).toBe("BRODIE");
+    expect(b8Name("Van Riemsdyk")).toBe("VAN RIEMSDYK");
+  });
+
+  it("non_decomposing_letters", () => {
+    expect(b8Name("Ødegaard")).toBe("ODEGAARD");
+    expect(b8Name("Kępa")).toBe("KEPA");
+    expect(b8Name("Strøm")).toBe("STROM");
+    expect(b8Name("Łukasz")).toBe("LUKASZ");
+    expect(b8Name("Æ ß Đ Þ Œ")).toBe("AE SS D TH OE");
+  });
 });
