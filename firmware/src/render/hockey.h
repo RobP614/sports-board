@@ -31,3 +31,27 @@ void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color);
 // Scorer line fit rule (SPEC 5.3): the name when it fits in 62 px; else the part after the last hyphen if
 // that fits; else false (the caller shows the period + clock line). buf receives the upper-cased text.
 bool hkScorerText(const char *who, char *buf, size_t n);
+
+// --- Final, next-game, at-game and clock cards (SPEC 5.4-5.5) -----------------------------------------------
+// Final status line (y24-31), 4 s / 3 s alternation:
+//   Status   "FINAL" / "FINAL OT" / "FINAL SO" (from s.fin) WHITE
+//   Record   "W 15-9-3" GREEN / "L 14-10-3" GRAY / "OTL 14-10-4" AMBER; the prefix is dropped when the line is wider
+//            than 62 px; an empty usRec shows "WIN" / "LOSS" / "OT LOSS". OTL = a loss with s.fin non-empty.
+enum class HkFinalLine : uint8_t { Status, Record };
+// Header as live, opponent bar at WIN_OPP_DIM x HEADER_DIM after our win, the loser's score GRAY. Win = usScore > oppScore.
+void hkFinal(Frame &f, Team t, const HockeyState &s, HkFinalLine line);
+
+// Next-game bottom line (y24): Day = s.nextDay WHITE, Time = s.nextTime YELLOW, HomeAway = "HOME"/"AWAY" WHITE,
+// GameDay = "GAME DAY" YELLOW.
+enum class HkNextLine : uint8_t { Day, Time, HomeAway, GameDay };
+// Split header (x0-20 team / x21-63 opponent from s.nextAbbr / s.nextBg), "AT"/"VS" label centered on x42 (prefix
+// dropped when the label is wider than 41 px), the Bills countdown (drawCountdown) from s.nextStart - now at y11-22
+// (negative clamps to 0:00:00; nextStart 0 = unknown: no countdown), and the bottom line.
+void hkNext(Frame &f, Team t, const HockeyState &s, int64_t now, HkNextLine line);
+
+// Game in progress with no live detail: header like the next card but from the current game (s.oppAbbr, s.oppBg,
+// s.home), "HOME GAME" / "AWAY GAME" WHITE y12 and "UNDERWAY" YELLOW y22.
+void hkAtGame(Frame &f, Team t, const HockeyState &s);
+
+// Clock card: "GO <WORD>" over the team divider and the local 12-hour time. Bills delegates to screenOffseason.
+void hkClockCard(Frame &f, Team t, int hour24, int minute);

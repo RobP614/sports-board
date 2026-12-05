@@ -25,6 +25,10 @@ struct TextPart {
 };
 int drawGroup(Frame &f, const TextPart *parts, int n, int yBottom, int cx = FRAME_W / 2);
 
+// The next-game countdown (y11-22, shared with the hockey next card): "N DAY(S)" (B12 + B8, YELLOW) while days >= 1,
+// else B12 H:MM:SS YELLOW. Drawn with the existing group centering, bottom-aligned on y22.
+void drawCountdown(Frame &f, int days, int hours, int mins, int secs);
+
 // --- Screens ---------------------------------------------------------------------------------------
 // Live. downLine=false: quarter + clock; true: down line (falls back to the clock if dd is empty).
 // Red-zone rails are always drawn when s.redzone.

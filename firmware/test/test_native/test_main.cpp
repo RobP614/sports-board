@@ -2783,6 +2783,221 @@ void test_hockey_team_style_values() {
 }
 
 
+// ------------------------------------------------------------------ hockey final / next / at-game / clock cards
+static constexpr uint32_t HK_BEL = 0xC8102E;   // hockey.py BEL (200,16,46)
+static constexpr uint32_t HK_MTL = 0xAF1E2D;   // hockey.py worst-case opponent (175,30,45)
+static constexpr int64_t HK_NOW = 1796000000;  // arbitrary `now` for the countdown goldens
+
+static HockeyState hkFinalState(int us, int opp, const char *abbr, uint32_t bg, const char *rec, const char *fin) {
+  HockeyState s = hkState(us, opp, abbr, bg, "", "");
+  s.state = GameState::Post;
+  snprintf(s.usRec, sizeof s.usRec, "%s", rec);
+  snprintf(s.fin, sizeof s.fin, "%s", fin);
+  return s;
+}
+
+static void test_hk_final_a() {
+  static Frame f;
+  HockeyState s = hkFinalState(4, 3, "SEA", HK_SEA, "15-9-3", "OT");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Status);
+  assertFrameEquals(EXPECTED_hk_final_a, f, "hk_final_a");
+}
+
+static void test_hk_final_w() {
+  static Frame f;
+  HockeyState s = hkFinalState(4, 3, "SEA", HK_SEA, "15-9-3", "OT");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  assertFrameEquals(EXPECTED_hk_final_w, f, "hk_final_w");
+}
+
+static void test_hk_final_l() {
+  static Frame f;
+  HockeyState s = hkFinalState(1, 4, "HFD", HK_HFD, "12-7-3", "");
+  hkFinal(f, Team::Amerks, s, HkFinalLine::Record);
+  assertFrameEquals(EXPECTED_hk_final_l, f, "hk_final_l");
+}
+
+static void test_hk_final_otl() {
+  static Frame f;
+  HockeyState s = hkFinalState(2, 3, "SEA", HK_SEA, "14-10-4", "OT");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  assertFrameEquals(EXPECTED_hk_final_otl, f, "hk_final_otl");
+}
+
+// nextStart = HK_NOW + remaining, so the countdown shows `remaining` (days = remaining / 86400).
+static HockeyState hkNextState(const char *abbr, uint32_t bg, bool home, int64_t remaining, const char *day,
+                               const char *time) {
+  HockeyState s;
+  s.valid = true;
+  s.state = GameState::Pre;
+  s.hasNext = true;
+  s.nextStart = HK_NOW + remaining;
+  snprintf(s.nextAbbr, sizeof s.nextAbbr, "%s", abbr);
+  s.nextBg = bg;
+  s.nextHome = home;
+  snprintf(s.nextDay, sizeof s.nextDay, "%s", day);
+  snprintf(s.nextTime, sizeof s.nextTime, "%s", time);
+  return s;
+}
+
+static void test_hk_next_sabres() {   // days=1: 1 day 1 h to go
+  static Frame f;
+  HockeyState s = hkNextState("SEA", HK_SEA, false, 86400 + 3600, "SUN 12/6", "8:00 PM");
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Day);
+  assertFrameEquals(EXPECTED_hk_next_sabres, f, "hk_next_sabres");
+}
+
+static void test_hk_next_sabres_worst() {   // days=12
+  static Frame f;
+  HockeyState s = hkNextState("MTL", HK_MTL, false, 12 * 86400 + 5000, "WED 12/16", "7:00 PM");
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Day);
+  assertFrameEquals(EXPECTED_hk_next_sabres_worst, f, "hk_next_sabres_worst");
+}
+
+static void test_hk_next_amerks_away() {   // days=6, third step "AWAY"
+  static Frame f;
+  HockeyState s = hkNextState("HFD", HK_HFD, false, 6 * 86400 + 5000, "FRI 12/11", "7:00 PM");
+  hkNext(f, Team::Amerks, s, HK_NOW, HkNextLine::HomeAway);
+  assertFrameEquals(EXPECTED_hk_next_amerks_away, f, "hk_next_amerks_away");
+}
+
+static void test_hk_next_amerks_home() {   // hms "3:22:10" = 12130 s, no "AT", third step "HOME"
+  static Frame f;
+  HockeyState s = hkNextState("BEL", HK_BEL, true, 3 * 3600 + 22 * 60 + 10, "FRI 12/11", "7:00 PM");
+  hkNext(f, Team::Amerks, s, HK_NOW, HkNextLine::HomeAway);
+  assertFrameEquals(EXPECTED_hk_next_amerks_home, f, "hk_next_amerks_home");
+}
+
+static void test_hk_gameday_sabres() {   // hms "5:14:09" = 18849 s
+  static Frame f;
+  HockeyState s = hkNextState("SEA", HK_SEA, false, 5 * 3600 + 14 * 60 + 9, "SUN 12/6", "8:00 PM");
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::GameDay);
+  assertFrameEquals(EXPECTED_hk_gameday_sabres, f, "hk_gameday_sabres");
+}
+
+static void test_roc_at_game() {
+  static Frame f;
+  HockeyState s = hkState(0, 0, "BEL", HK_BEL, "", "");
+  s.home = true;
+  hkAtGame(f, Team::Amerks, s);
+  assertFrameEquals(EXPECTED_roc_at_game, f, "roc_at_game");
+}
+
+static void test_roc_away_nofeed() {
+  static Frame f;
+  HockeyState s = hkState(0, 0, "HFD", HK_HFD, "", "");
+  s.home = false;
+  hkAtGame(f, Team::Amerks, s);
+  assertFrameEquals(EXPECTED_roc_away_nofeed, f, "roc_away_nofeed");
+}
+
+static void test_clock_sabres() {   // 7:42 PM
+  static Frame f;
+  hkClockCard(f, Team::Sabres, 19, 42);
+  assertFrameEquals(EXPECTED_clock_sabres, f, "clock_sabres");
+}
+
+static void test_clock_amerks() {
+  static Frame f;
+  hkClockCard(f, Team::Amerks, 19, 42);
+  assertFrameEquals(EXPECTED_clock_amerks, f, "clock_amerks");
+}
+
+static void test_clock_bills_matches_offseason() {
+  static Frame a, b;
+  const int hm[][2] = {{19, 42}, {0, 5}, {12, 0}, {9, 30}};
+  for (const auto &t : hm) {
+    hkClockCard(a, Team::Bills, t[0], t[1]);
+    screenOffseason(b, t[0], t[1]);
+    TEST_ASSERT_EQUAL_MEMORY(b.rgb, a.rgb, sizeof a.rgb);
+  }
+}
+
+static void test_hk_final_line_fit_rule() {
+  static Frame f, ref;
+  // Wider than 62 px: the prefix is dropped, the record alone in the same color.
+  TEST_ASSERT_GREATER_THAN_INT(62, textWidth("OTL 114-110-14"));
+  TEST_ASSERT_LESS_OR_EQUAL_INT(62, textWidth("114-110-14"));
+  HockeyState s = hkFinalState(2, 3, "SEA", HK_SEA, "114-110-14", "SO");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  ref.clear();
+  drawTextCentered(ref, "114-110-14", 24, COLOR_AMBER);
+  assertStatusLineEquals(ref, f);
+  // A record that fits keeps its prefix.
+  s = hkFinalState(4, 3, "SEA", HK_SEA, "15-9-3", "");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  ref.clear();
+  drawTextCentered(ref, "W 15-9-3", 24, COLOR_GREEN);
+  assertStatusLineEquals(ref, f);
+  // Empty record: WIN / LOSS / OT LOSS.
+  s = hkFinalState(4, 3, "SEA", HK_SEA, "", "");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  ref.clear();
+  drawTextCentered(ref, "WIN", 24, COLOR_GREEN);
+  assertStatusLineEquals(ref, f);
+  s = hkFinalState(1, 3, "SEA", HK_SEA, "", "");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  ref.clear();
+  drawTextCentered(ref, "LOSS", 24, COLOR_GRAY);
+  assertStatusLineEquals(ref, f);
+  s = hkFinalState(1, 3, "SEA", HK_SEA, "", "SO");
+  hkFinal(f, Team::Sabres, s, HkFinalLine::Record);
+  ref.clear();
+  drawTextCentered(ref, "OT LOSS", 24, COLOR_AMBER);
+  assertStatusLineEquals(ref, f);
+  // Status line: FINAL / FINAL OT / FINAL SO, always WHITE.
+  const char *fins[][2] = {{"", "FINAL"}, {"OT", "FINAL OT"}, {"SO", "FINAL SO"}};
+  for (const auto &p : fins) {
+    s = hkFinalState(4, 3, "SEA", HK_SEA, "15-9-3", p[0]);
+    hkFinal(f, Team::Sabres, s, HkFinalLine::Status);
+    ref.clear();
+    drawTextCentered(ref, p[1], 24, COLOR_WHITE);
+    assertStatusLineEquals(ref, f);
+  }
+}
+
+// Every pixel of `ref` inside the rectangle must equal `f` there.
+static void assertRegionEquals(const Frame &ref, const Frame &f, int x0, int y0, int x1, int y1) {
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) TEST_ASSERT_EQUAL_UINT32(ref.get(x, y), f.get(x, y));
+}
+
+static void test_hk_next_edges() {
+  static Frame f, ref;
+  // A label wider than 41 px drops "AT ".
+  TEST_ASSERT_GREATER_THAN_INT(41, textWidth("AT WWWWW"));
+  TEST_ASSERT_LESS_OR_EQUAL_INT(41, textWidth("WWWWW"));
+  HockeyState s = hkNextState("WWWWW", HK_SEA, false, 2 * 86400, "SUN 12/6", "8:00 PM");
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Day);
+  ref.clear();
+  ref.rect(21, 0, 63, 9, dimColor(HK_SEA, 0.35));
+  drawTextCentered(ref, "WWWWW", 1, COLOR_WHITE, FONT_B8, 1, 42);
+  assertRegionEquals(ref, f, 21, 0, 63, 9);
+  // "AT MTL" (37 px) keeps its prefix.
+  TEST_ASSERT_LESS_OR_EQUAL_INT(41, textWidth("AT MTL"));
+  s = hkNextState("MTL", HK_MTL, false, 2 * 86400, "SUN 12/6", "8:00 PM");
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Day);
+  ref.clear();
+  ref.rect(21, 0, 63, 9, dimColor(HK_MTL, 0.35));
+  drawTextCentered(ref, "AT MTL", 1, COLOR_WHITE, FONT_B8, 1, 42);
+  assertRegionEquals(ref, f, 21, 0, 63, 9);
+  // Time step is YELLOW; a start in the past clamps to 0:00:00.
+  s = hkNextState("SEA", HK_SEA, false, -50, "SUN 12/6", "8:00 PM");
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Time);
+  ref.clear();
+  drawTextCentered(ref, "8:00 PM", 24, COLOR_YELLOW);
+  assertStatusLineEquals(ref, f);
+  const TextPart zero[1] = {{"0:00:00", &FONT_B12, COLOR_YELLOW, 0}};
+  ref.clear();
+  drawGroup(ref, zero, 1, 22);
+  assertRegionEquals(ref, f, 0, 11, 63, 22);
+  // Unknown start: no countdown at all.
+  s.nextStart = 0;
+  hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Time);
+  ref.clear();
+  assertRegionEquals(ref, f, 0, 11, 63, 22);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -2892,6 +3107,22 @@ int main() {
   RUN_TEST(test_hk_opp_bg_default);
   RUN_TEST(test_hk_odd_period_strings);
   RUN_TEST(test_hk_pp_text_variants);
+  RUN_TEST(test_hk_final_a);
+  RUN_TEST(test_hk_final_w);
+  RUN_TEST(test_hk_final_l);
+  RUN_TEST(test_hk_final_otl);
+  RUN_TEST(test_hk_next_sabres);
+  RUN_TEST(test_hk_next_sabres_worst);
+  RUN_TEST(test_hk_next_amerks_away);
+  RUN_TEST(test_hk_next_amerks_home);
+  RUN_TEST(test_hk_gameday_sabres);
+  RUN_TEST(test_roc_at_game);
+  RUN_TEST(test_roc_away_nofeed);
+  RUN_TEST(test_clock_sabres);
+  RUN_TEST(test_clock_amerks);
+  RUN_TEST(test_clock_bills_matches_offseason);
+  RUN_TEST(test_hk_final_line_fit_rule);
+  RUN_TEST(test_hk_next_edges);
   RUN_TEST(test_mock_query_shape);
   return UNITY_END();
 }

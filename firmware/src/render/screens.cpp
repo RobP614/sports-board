@@ -129,9 +129,7 @@ int drawGroup(Frame &f, const TextPart *parts, int n, int yBottom, int cx) {
   return total;
 }
 
-void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins, int secs, NextLine line) {
-  f.clear();
-  drawNextHeader(f, s.oppAbbr, isAway(s), s.oppBg);
+void drawCountdown(Frame &f, int days, int hours, int mins, int secs) {
   char big[16];
   if (days >= 1) {
     snprintf(big, sizeof big, "%d", days);
@@ -143,6 +141,12 @@ void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins
     const TextPart parts[1] = {{big, &FONT_B12, COLOR_YELLOW, 0}};
     drawGroup(f, parts, 1, 22);
   }
+}
+
+void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins, int secs, NextLine line) {
+  f.clear();
+  drawNextHeader(f, s.oppAbbr, isAway(s), s.oppBg);
+  drawCountdown(f, days, hours, mins, secs);
   char tv[16];
   switch (line) {
     case NextLine::Time: drawTextCentered(f, s.nextTime, 24, COLOR_YELLOW); break;
