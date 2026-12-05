@@ -18,8 +18,8 @@ ESPN NHL (fallback)                              └──► GET /firmware/:cha
 HockeyTech (AHL, key = Worker secret) / amerks.com HTML (fallback)
 GitHub Releases ─► firmware .bin (GitHub Actions on tag) ─► board OTA (nightly)
 ```
-- **Separate project.** New git repo, new Cloudflare Worker, new GitHub repo, all distinct from Bills. Names TBD
-  (placeholders `sports-board`, `sports-board-relay`); **Rob must approve creating any of them.** Never reuse
+- **Separate project.** New git repo, new Cloudflare Worker, new GitHub repo, all distinct from Bills. Names approved
+  (public GitHub `sports-board`, Worker `sports-board-relay`), created at the start of phase 1. Never reuse
   `bills-board-relay`, Bills GitHub releases, or Bills `beta`/`stable` channels. The Bills board keeps running untouched.
 - The relay normalizes, ranks and sets the poll rate. The board owns pixels, timing and rotation.
 - One TLS handshake per poll (the expensive part on an ESP32), one atomic snapshot, one `poll` value.
@@ -39,7 +39,8 @@ Same as the Bills board; Rob has the parts.
   `waveshareteam/ESP32-S3-RGB-Matrix`, commit `6e92fbe4f982d078150fa901fcc48e3f19b59313`,
   `example/arduino_v3.3.7/01_SimpleTestShapes/platforms/esp32s3/esp32s3-default-pins.hpp`; FM6126A driver, E = GPIO 9,
   clkphase false). Keep that citation in the new `pins.h`.
-- Dev unit = beta channel. Reflashing the Bills dev board ends Bills beta testing, so use a separate unit when available.
+- One unit: Rob's new controller + panel (not the Bills dev board). It runs the `beta` channel through build and soak,
+  then is rebuilt for `stable` at the end of phase 6 (Rob, 2026-12-05).
 
 ## 4. Data sources
 Details, endpoints and field notes: `docs/data-sources.md`. Fixtures: `fixtures/`.
@@ -172,7 +173,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   "v": 1,
   "ts": 1796590000,                       // relay time (clock fallback)
   "poll": 10,                             // seconds; min over the three blocks
-  "order": ["roc", "bills", "sabres"],    // live-detail priority, highest first (relay policy)
+  "order": ["roc", "bills", "sabres"],    // live-detail priority, highest first; fixed in v1
   "stale": true,                          // optional: whole body is last-good
 
   "bills": { /* the Bills /bills v1 object, unchanged, built by the copied map.ts */ },
@@ -252,6 +253,9 @@ amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 | `poll` | Clamp, backoff, staleness |
 
 The relay ranks, the board rotates; the relay never names a single featured game.
+**v1 `order` is fixed: `roc`, `bills`, `sabres`** (Rob's priority: Amerks away > Bills > Sabres; Amerks home games are
+`detail:false` and never compete for a live slot). It stays in the contract so a later rule (e.g. "close and late") needs
+no firmware change.
 
 ### 7.6 Dev endpoints and OTA
 `GET /board?mock=1&bills=<case>&sabres=<case>&roc=<case>` composes per-team fixture cases so every overlap is testable.
@@ -365,12 +369,15 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 
 ## 11. Open items to verify
 1. **Live NHL capture, Sun 12/6 Sabres at SEA, 8:00 PM ET** (`2026-12-07T01:00Z`): confirm `LIVE`/`CRIT`, intermission clock, `landing.situation`, goal fields; save as fixtures before writing the mapper.
-2. **Amerks away, Fri 12/11 7:00 PM at HFD:** first real test of the HockeyTech live path; save AHL fixtures as soon as Rob's key is available (no AHL JSON fixture exists; field names are unverified).
+2. **Amerks away, Fri 12/11 7:00 PM at HFD:** first real test of the HockeyTech live path; Rob supplies the key before 12/11 (2026-12-05); save AHL fixtures at that game (no AHL JSON fixture exists; field names are unverified).
 3. **Panel look:** Sabres gold vs AMBER and YELLOW, navy vs Bills blue, and the three headers side by side on the real panel (phase 0).
-4. Free-plan Worker CPU (10 ms/request) with three upstream parses: measure; fallback is the $5 paid plan.
+4. Free-plan Worker CPU (10 ms/request): design for the free plan from day one (cache each upstream separately, NHL `landing`
+   not play-by-play except while live, never the 1.4 MB ESPN team schedule on the hot path); measure in phase 1. A paid
+   plan needs Rob's OK.
 5. Amerks power-play derivation from the penalty list (best-effort in v1).
 6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); the new board uses fit-or-shrink for the Bills next header. Bills repo is read-only here; tell Rob separately.
-7. Rob to approve names and creation of the new Cloudflare Worker and GitHub repo.
+7. Names approved 2026-12-05: **public** GitHub repo `sports-board`, Cloudflare Worker `sports-board-relay`. Created at the
+   start of phase 1, not before.
 
 ## 12. Phases (stop after each; Rob sees something at the end)
 | Phase | Work | Rob sees |
