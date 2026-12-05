@@ -268,8 +268,10 @@ NextLine nextLineAt(const BillsState &s, uint32_t phaseMs) {
 
 bool finalShownAt(int64_t postSince, int64_t now) {
   if (now == 0 || postSince == 0) return true;
+  // The next FINAL_UNTIL_HOUR at or after postSince: the same morning for a final before 06:00, else the next day.
   const LocalTime end = toEastern(postSince);
-  const int64_t cutoff = easternToEpoch(end.year, end.month, end.day, FINAL_UNTIL_HOUR, 0, 0, 1);
+  const int dayOffset = end.hour < FINAL_UNTIL_HOUR ? 0 : 1;
+  const int64_t cutoff = easternToEpoch(end.year, end.month, end.day, FINAL_UNTIL_HOUR, 0, 0, dayOffset);
   return now < cutoff;
 }
 

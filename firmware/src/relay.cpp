@@ -248,6 +248,11 @@ bool relayGetBoard(KeptBoard &out, bool *mock) {
   Lock l;
   if (mock) *mock = status.mock;
   if (!latest.b.bills.valid && !latest.b.sabres.valid && !latest.b.roc.valid) return false;
+  if (status.mock) {
+    // A mock is never re-polled: keep it fresh on every read so a live mock never turns stale after LIVE_STALE_MS (M2).
+    const uint32_t now = millis();
+    for (int i = 0; i < 3; i++) latest.freshMs[i] = now ? now : 1;
+  }
   out = latest;
   return true;
 }

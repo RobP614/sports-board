@@ -20,6 +20,7 @@
 #include "model/event_queue.h"
 #include "model/mock_session.h"
 #include "model/phase.h"
+#include "model/unfeatured_restart.h"
 #include "net.h"
 #include "ota.h"
 #include "pins.h"
@@ -81,8 +82,7 @@ static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
 static MockSession mockSession;   // R7: the tracker and director are snapshotted for a mock and restored by m live
-static EventEnd prevEnd;       // last EventEnd seen, to notice a newly finished animation
-static bool restartPending = false;   // an unfeatured animation ended: restart at F once the queue is idle (R6)
+static UnfeaturedRestart restartGate;   // an unfeatured animation ended: restart at F once the queue is idle (R6)
 static Card loggedCard;        // last card written to the serial card log
 static bool haveLoggedCard = false;
 static bool logMock = false;   // the board fed to the queue this loop is a mock (for the event log line)
@@ -366,8 +366,7 @@ static void eveningRestartAt(int i) {
   player.stop();
   player.clearMock();
   eveningPrime(i, tracker, player, alt);
-  prevEnd = EventEnd();
-  restartPending = false;
+  restartGate.reset();
   haveLoggedCard = false;
   eveningEnter(i, millis());
 }
@@ -379,8 +378,7 @@ static void stopEvening(const char *why) {
   player.clearMock();
   eveningSession.update(false, tracker, director);   // the live tracker and director as they were at E
   alt = savedAlt;
-  prevEnd = player.lastEnd();
-  restartPending = false;
+  restartGate.reset(player.lastEnd());
   haveLoggedCard = false;
   fader.jumpTo(currentBrightness());   // synthetic ms are gone: the fader restarts on real millis
   curBoard = &board;
@@ -657,6 +655,25 @@ static void drawNormal() {
     // Board clock (NTP, else 0 = unknown). A mock shows its own frozen time so fixtures stay reproducible.
     now = (mock && board.b.ts) ? board.b.ts : (netClockPlausible() ? (int64_t)time(nullptr) : 0);
   }
+  // System screens keep chooseScreen's priority: portal, safe mode, offline > 2 min, then Splash while no team block
+  // was ever valid. An invalid Bills block never reaches chooseScreen's game rules, so it returns Splash otherwise.
+  static const BillsState noBlock;
+  const bool safe = healthSafeMode();
+  SelectInput sys;
+  sys.portalOpen = netPortalOpen();
+  sys.offlineLong = (realMs - lastOnlineMs) > OFFLINE_SCREEN_MS;
+  sys.safeMode = safe;
+  sys.phaseMs = ms;
+  const ScreenKind sk = chooseScreen(noBlock, sys);
+  if (!have) {
+    // No board yet: the tracker, director, queue and alt tracker wait for the first one. Ticking the director on an
+    // empty board would start the 60 s clock-only card and hold it after data lands (I1); `board` may still hold a
+    // mock left by "m live" before the first good poll, which must never reach the queue or NVS (M4).
+    applyAutoBrightness(ms, now, false);
+    renderScreen(frame, sk, noBlock, sys);
+    presentIfChanged();
+    return;
+  }
   const KeptBoard &kb = eveningOn ? eveningKept : board;
   curBoard = &kb;
 
@@ -679,7 +696,6 @@ static void drawNormal() {
   // Events. Safe mode (crash fallback): no animations; events are marked handled without playing, so a stale one
   // never replays when safe mode ends. Otherwise a new id plays once (mocks play but never persist) and the first
   // good block of each team after boot only records its id (SPEC 9 boot priming).
-  const bool safe = healthSafeMode();
   if (safe) {
     player.skipAll(kb, mock);
   } else {
@@ -691,31 +707,16 @@ static void drawNormal() {
   // once the queue is idle: R6's hold first (FG / SAFETY / TAKEAWAY), then any waiting event. A TD or goal has no
   // hold, so it restarts as soon as nothing plays or waits.
   const EventEnd &end = player.lastEnd();
-  if (end.valid && (!prevEnd.valid || end.endMs != prevEnd.endMs || end.team != prevEnd.team || end.anim != prevEnd.anim)) {
-    if (!end.featured) restartPending = true;
-    prevEnd = end;
-  }
   Team holdTeam = Team::Bills;
   const bool holding = player.holdActive(ms, holdTeam);
-  if (restartPending && !player.active() && !holding && player.queuedCount() == 0) {
+  if (restartGate.update(end, player.active(), holding, player.queuedCount()))
     director.restartAtFeatured();   // takes effect at the next tick
-    restartPending = false;
-  }
   alt.update(kb, end, ms);
 
   applyAutoBrightness(ms, now, tracker.liveEarly(now));
 
-  // System screens keep chooseScreen's priority: portal, safe mode, offline > 2 min, then Splash while no team block
-  // was ever valid. An invalid Bills block never reaches chooseScreen's game rules, so it returns Splash otherwise.
-  static const BillsState noBlock;
-  SelectInput sys;
-  sys.portalOpen = netPortalOpen();
-  sys.offlineLong = (realMs - lastOnlineMs) > OFFLINE_SCREEN_MS;
-  sys.safeMode = safe;
-  sys.phaseMs = ms;
-  const ScreenKind sk = chooseScreen(noBlock, sys);
   const AnimPos pos = player.position(ms);
-  if (sk != ScreenKind::Splash || !have) {
+  if (sk != ScreenKind::Splash) {
     renderScreen(frame, sk, noBlock, sys);
   } else if (pos.active) {
     // Bills tails are drawn from the Bills block; a hockey tail from its own team's real block (review I4).

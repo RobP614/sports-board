@@ -38,8 +38,8 @@ class PhaseTracker {
   void update(const KeptBoard &k, int64_t now, uint32_t nowMs);
   const TeamView &view(Team t) const { return views_[(int)t]; }
   bool anyLive() const;
-  // Some LIVE team whose start is unknown or earlier than LATE_START_MIN (Eastern, on the start's own day).
-  // SPEC 8.7 with R4/R5: such a game keeps day brightness at night. ATGAME never counts.
+  // Some LIVE, non-stale team whose start is unknown or earlier than LATE_START_MIN (Eastern, on the start's own
+  // day). SPEC 8.7 with R4/R5: such a game keeps day brightness at night. ATGAME and a stale live view never count.
   bool liveEarly(int64_t now) const;
 
  private:

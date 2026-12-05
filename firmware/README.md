@@ -102,20 +102,23 @@ Good to know:
   `ROTATE_180 = true` in `include/config.h`.
 
 ## Serial commands (115200)
-Single keys act immediately; `m` starts a line that ends with Enter.
+Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with Enter. Every card change prints `[<s>s] card <kind> <team> <dwell>s (<live|idle>, F=<team>)`.
 
 | Key | Action |
 |---|---|
 | `h` | help |
-| `s` | status: state, WiFi, RSSI, time, last poll, next poll, heap, safe mode, brightness |
-| `S` | soak stats (one screen): uptime, reset reason, safe mode, min free heap, max loop gap, polls / failures, longest poll |
+| `s` | status: one line per team (`bills`, `sabres`, `roc`), e.g. `bills pre next=SUN 4:25 PM phase=next`, `sabres in 2ND 8:42 2-1 fresh=12s phase=live` (`(stale)` after 3 min without a fresh block), `roc (no data)`; then the card on screen (`card=live sabres for 6s of 20s F=sabres mode=live anim=-`), WiFi, the evening scene while `E` runs, safe mode and brightness, and the poll line (polls, last result, http, fails, last good, next poll, mock on/off, uptime, heap) |
+| `S` | soak stats (one screen): uptime, reset reason, safe mode, min free heap, max loop gap, polls / failures, longest poll; then `stack headroom: loop=<n> B relay=<n> B` (the least free stack each task has had since boot) and, in safe mode, the minutes left |
 | `P` / `H` | **dev builds only** (`BB_DEV_TOOLS`): `P` crashes (abort -> panic reset), `H` hangs the loop 40 s to trip the task watchdog. Three crashes within 10 min enter safe mode |
 | `r` | poll the relay now |
-| `m <name>` | show a relay mock fixture (fetches `/board?mock=1&bills=<name>` once; stays until `m live` or reboot; its clocks use the fixture's own `ts`, frozen) |
-| `m list` | print the relay's mock names |
-| `m live` | leave mock mode and go back to real data |
+| `m <name>` | show a relay mock board (fetches `/board?mock=1&bills=<name>` once, with the relay's default hockey blocks; stays until `m live` or reboot; its clocks use the fixture's own `ts`, frozen, and it never goes stale). Mock events play but are never saved |
+| `m list` | print the relay's mock case tables, one line per team: `mock cases (bills): ...`, `mock cases (sabres): ...`, `mock cases (roc): ...`. Serial `m <name>` picks from the Bills table; the Sabres / Amerks cases are reachable through the relay URL (`&sabres=<case>&roc=<case>`) |
+| `m live` | leave mock mode and go back to real data (the tracker and director return to their pre-mock state) |
 | `a <type>` | play an animation now: `td`, `fg`, `safety`, `int`, `fumble`, `take` (generic takeaway), `win`. Uses the current data for the last frame; never stored |
 | `d` | toggle demo mode: loops every screen and every animation with built-in sample data (the mockup data), no network needed. `d` again returns to the real screens |
+| `D <name>` | jump the demo to a named step (`D list` = the names; starts the demo if it is off) |
+| `E` | scripted overlap evening (SPEC 8.8): ten scenes of a Sabres + Amerks evening on synthetic time, about 5 min, run as a mock (nothing saved, no relay reads). Each scene prints `evening: <scene>`; card changes print as usual. `E` again, or the last scene ending, returns to live data and automatic brightness. Disabled in safe mode |
+| `n` / `p` | in demo: next / previous step. While `E` runs: next / previous scene (each scene restarts from a clean model primed with the earlier scenes) |
 | `W` | erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s) |
 | `t` | hardware test screens: ORIENTATION, then COLOR BARS, then off |
 | `w` | calibration: full-screen white at the calibration level (never above `BRIGHTNESS_CAP`) |

@@ -101,7 +101,7 @@ bool PhaseTracker::anyLive() const {
 bool PhaseTracker::liveEarly(int64_t now) const {
   (void)now;   // the rule depends only on each live game's start
   for (const TeamView &v : views_) {
-    if (v.phase != Phase::Live) continue;
+    if (v.phase != Phase::Live || v.stale) continue;   // a stale live game does not keep day brightness (M1)
     if (v.start == 0) return true;
     const LocalTime ls = toEastern(v.start);
     if (ls.hour * 60 + ls.minute < LATE_START_MIN) return true;

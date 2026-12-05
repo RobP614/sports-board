@@ -30,6 +30,7 @@
 #include "model/semver.h"
 #include "model/soak_stats.h"
 #include "model/team_style.h"
+#include "model/unfeatured_restart.h"
 #include "render/anim.h"
 #include "render/cards.h"
 #include "render/frame.h"
@@ -428,13 +429,15 @@ static void test_choose_post_and_clock_sources() {
   TEST_ASSERT_EQUAL(ScreenKind::Offseason, chooseScreen(s, in));
   s.nextKickoff = 0;
   TEST_ASSERT_EQUAL(ScreenKind::Offseason, chooseScreen(s, in));
-  // a 1 AM finish: the final is held until 06:00 the *next* calendar day
-  in = at(easternToEpoch(2026, 12, 7, 22, 0, 0));
+  // a 1 AM finish: the final is held until the next 06:00, the same morning (I2: not ~29 h to the next day's 06:00)
+  in = at(easternToEpoch(2026, 12, 7, 5, 59, 0));
   in.postSince = easternToEpoch(2026, 12, 7, 1, 0, 0);
   s = parseCase("final-loss");
   s.nextKickoff = T_NOW + 86400;
   TEST_ASSERT_EQUAL(ScreenKind::FinalLoss, chooseScreen(s, in));
-  in.now = easternToEpoch(2026, 12, 8, 6, 0, 0);
+  in.now = easternToEpoch(2026, 12, 7, 6, 0, 0);
+  TEST_ASSERT_NOT_EQUAL(ScreenKind::FinalLoss, chooseScreen(s, in));
+  in.now = easternToEpoch(2026, 12, 7, 22, 0, 0);
   TEST_ASSERT_NOT_EQUAL(ScreenKind::FinalLoss, chooseScreen(s, in));
   // postSince unknown: keep the final
   in.postSince = 0;
@@ -4136,7 +4139,17 @@ void test_phase_final_until_0600_then_next() {
   TEST_ASSERT_FALSE(finalShownAt(sat(22), sun(6)));
   TEST_ASSERT_TRUE(finalShownAt(0, sun(12)));
   TEST_ASSERT_TRUE(finalShownAt(sat(22), 0));
-  TEST_ASSERT_TRUE(finalShownAt(sat(0, 30), sun(5, 59)));   // final after midnight: until 06:00 the next day
+  // Final before 06:00 (a late game ending after midnight): until the next 06:00, the same morning (I2).
+  TEST_ASSERT_TRUE(finalShownAt(sat(0, 30), sat(5, 59)));
+  TEST_ASSERT_FALSE(finalShownAt(sat(0, 30), sat(6)));
+  TEST_ASSERT_TRUE(finalShownAt(sun(3, 15), sun(5, 59)));
+  TEST_ASSERT_FALSE(finalShownAt(sun(3, 15), sun(6)));
+  TEST_ASSERT_FALSE(finalShownAt(sun(3, 15), sun(12)));
+  TEST_ASSERT_TRUE(finalShownAt(sun(0, 40), sun(5, 59)));
+  TEST_ASSERT_FALSE(finalShownAt(sun(0, 40), sun(6)));
+  // From 06:00 on: until 06:00 the next day.
+  TEST_ASSERT_TRUE(finalShownAt(sat(6), sun(5, 59)));
+  TEST_ASSERT_FALSE(finalShownAt(sat(6), sun(6)));
 }
 
 void test_phase_fresh_only_after_seen_transition() {
@@ -4283,6 +4296,23 @@ void test_phase_live_early_rules() {
   TEST_ASSERT_EQUAL((int)Phase::AtGame, (int)s.view(Team::Amerks).phase);
   TEST_ASSERT_EQUAL_INT64(sat(19, 5), s.view(Team::Amerks).start);
   TEST_ASSERT_FALSE(s.liveEarly(sat(22, 30)));
+}
+
+// M1: a stale live game (no fresh block for LIVE_STALE_MS) does not keep day brightness at night.
+void test_phase_live_early_skips_stale() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  PhaseTracker p;
+  p.update(k, sat(18), 1000);
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  k.freshMs[(int)Team::Sabres] = 2000;
+  p.update(k, sat(22, 30), 2000);
+  TEST_ASSERT_TRUE(p.liveEarly(sat(22, 30)));
+  p.update(k, sat(22, 40), 2000 + LIVE_STALE_MS + 1);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).stale);
+  TEST_ASSERT_EQUAL((int)Phase::Live, (int)p.view(Team::Sabres).phase);
+  TEST_ASSERT_FALSE(p.liveEarly(sat(22, 40)));
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(sat(22, 40), p.liveEarly(sat(22, 40))));
 }
 
 // ---- Task 5.7: brightness from the phase tracker (8.7), OTA gate over all teams (9)
@@ -5664,8 +5694,7 @@ struct EveningRig {
   Director d;
   EventQueue q;   // no store: mocks never persist anyway
   AltTracker alt;
-  EventEnd prevEnd;
-  bool restartPending = false;
+  UnfeaturedRestart gate;
   EveSeg segs[96];
   int n = 0;
   int animStarts = 0;
@@ -5687,16 +5716,9 @@ struct EveningRig {
     q.update(mask, ms);
     if (q.active() && (!wasActive || q.currentAnim() != wasAnim)) animStarts++;
     const EventEnd &end = q.lastEnd();
-    if (end.valid && (!prevEnd.valid || end.endMs != prevEnd.endMs || end.team != prevEnd.team || end.anim != prevEnd.anim)) {
-      if (!end.featured) restartPending = true;
-      prevEnd = end;
-    }
     Team holdTeam = Team::Bills;
     const bool holding = q.holdActive(ms, holdTeam);
-    if (restartPending && !q.active() && !holding && q.queuedCount() == 0) {
-      d.restartAtFeatured();
-      restartPending = false;
-    }
+    if (gate.update(end, q.active(), holding, q.queuedCount())) d.restartAtFeatured();
     alt.update(k, end, ms);
     brightness = brightnessForEpoch(now, p.liveEarly(now));
 
@@ -5880,6 +5902,90 @@ void test_evening_prime_for_scene_step() {
   assertSeg(r.segs[0], CardKind::Final, Team::Amerks, FINAL_FRESH_MS, 20000, "p 950 fresh");
   assertSeg(r.segs[1], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, IDLE_FINAL_MS, "p 953 amerks");
   TEST_ASSERT_EQUAL(0, r.animStarts);
+}
+
+// I1: drawNormal runs the tracker and director only once a board exists (no tick on an empty board, which would
+// start the 60 s clock-only card). The guarantee relied on: a fresh director's first tick on a live board is the
+// Live card, and on an idle board the first real card (Next), never the clock-only card.
+void test_director_first_tick_on_first_board() {
+  KeptBoard k;
+  setLiveHockey(k, Team::Amerks, false, 5000);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(19, 30), 5000);
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(19, 30), 5000);
+  TEST_ASSERT_EQUAL((int)CardKind::Live, (int)c.kind);
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)c.team);
+  TEST_ASSERT_TRUE(d.liveMode());
+
+  KeptBoard idle;
+  setBills(idle, GameState::Pre, sun(13));
+  setHockey(idle, Team::Sabres, GameState::Pre, true, sun(19));
+  PhaseTracker q;
+  q.update(idle, sat(20), 5000);
+  Director e;
+  c = e.tick(q, DEF_ORDER, sat(20), 5000);
+  TEST_ASSERT_TRUE(c.kind != CardKind::Clock);
+  TEST_ASSERT_TRUE(c.dwellMs != CLOCK_ONLY_MS);
+}
+
+// R6 -> 8.4: a Bills FG while the Amerks are featured plays baked, the Bills Peek holds EVENT_HOLD_UNFEATURED_MS,
+// then the playlist restarts at F (Live Amerks). Mirrors drawNormal's order: tracker, director, queue, restart gate.
+void test_unfeatured_hold_then_restart_at_featured() {
+  static KeptBoard k;
+  k = KeptBoard();
+  k.b.bills = mockState();   // Bills in play, no event yet
+  k.b.billsOk = true;
+  setLiveHockey(k, Team::Amerks, false, 1000);
+  PhaseTracker p;
+  Director d;
+  EventQueue q(nullptr);
+  q.begin();
+  UnfeaturedRestart gate;
+  const int64_t now = sat(19, 30);
+  uint32_t ms = 1000;
+  uint32_t fgStart = 0, fgEnd = 0, holdEnd = 0, restartAt = 0;
+  Card c;
+  for (; ms < 60000; ms += 100) {
+    if (ms == 3000) {   // the FG lands 2 s into the Amerks F card (its 20 s run far from over)
+      k.b.bills = evState("F1", "FG");
+      fgStart = ms;
+    }
+    k.freshMs[(int)Team::Bills] = k.freshMs[(int)Team::Amerks] = ms;
+    p.update(k, now, ms);
+    c = d.tick(p, DEF_ORDER, now, ms);
+    uint8_t mask = 0;
+    for (int i = 0; i < 3; i++)
+      if (d.isFeatured((Team)i)) mask |= (uint8_t)(1 << i);
+    q.onBoard(k, mask, ms, false);
+    q.update(mask, ms);
+    Team holdTeam = Team::Amerks;
+    const bool holding = q.holdActive(ms, holdTeam);
+    if (fgStart && !fgEnd && !q.active()) fgEnd = ms;
+    if (fgEnd && !holdEnd && !holding) holdEnd = ms;
+    if (holding) TEST_ASSERT_EQUAL((int)Team::Bills, (int)holdTeam);
+    if (ms < 3000) assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "amerks F before the FG");
+    if (gate.update(q.lastEnd(), q.active(), holding, q.queuedCount())) {
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, restartAt, "one restart");
+      restartAt = ms;
+      d.restartAtFeatured();
+    }
+    if (restartAt && ms == restartAt + 100) break;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(fgStart && fgEnd, "the FG played");
+  const uint32_t total = animTotalMs(*animFor(AnimId::FieldGoal));   // baked, no tail stretch (100 ms ticks)
+  TEST_ASSERT_TRUE(fgEnd - fgStart >= total && fgEnd - fgStart < total + 100);
+  TEST_ASSERT_TRUE(q.lastEnd().valid);
+  TEST_ASSERT_FALSE(q.lastEnd().featured);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)q.lastEnd().team);
+  const uint32_t endMs = q.lastEnd().endMs;   // the Bills Peek hold: EVENT_HOLD_UNFEATURED_MS from the FG's end
+  TEST_ASSERT_TRUE(holdEnd >= endMs + EVENT_HOLD_UNFEATURED_MS && holdEnd < endMs + EVENT_HOLD_UNFEATURED_MS + 100);
+  TEST_ASSERT_EQUAL_UINT32(holdEnd, restartAt);                          // restart as soon as the hold ends
+  TEST_ASSERT_TRUE(restartAt < 1000 + LIVE2_F_MS);   // before the F card's natural end: the restart is visible
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "restart at F");
+  TEST_ASSERT_EQUAL_UINT32(restartAt + 100, d.cardStartMs());   // a new F card started on the tick after
+  TEST_ASSERT_FALSE(gate.pending());
 }
 
 int main() {
@@ -6091,5 +6197,8 @@ int main() {
   RUN_TEST(test_evening_scene_table_and_synthetic_time);
   RUN_TEST(test_evening_8_8_card_sequence);
   RUN_TEST(test_evening_prime_for_scene_step);
+  RUN_TEST(test_phase_live_early_skips_stale);
+  RUN_TEST(test_director_first_tick_on_first_board);
+  RUN_TEST(test_unfeatured_hold_then_restart_at_featured);
   return UNITY_END();
 }
