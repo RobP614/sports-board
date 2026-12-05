@@ -214,11 +214,46 @@ def sys_two_line(a, b, ca=BLUE, cb=WHT, bar=None):
     return cv
 
 
+def _band(cv, oy, t_bar, abbr, text, pipe, opp_bg, dots=False):
+    cv.rect(0, oy, 31, oy + 9, dim(t_bar, HEADER_DIM))
+    cv.rect(32, oy, 63, oy + 9, dim(opp_bg, HEADER_DIM))
+    cv.text(abbr, 2, oy + 1, text, B8)
+    for x, c in pipe:
+        cv.rect(x, oy, x + 1, oy + 9, c)
+    cv.text("SEA", 34, oy + 1, WHT, B8)
+    if dots:                                     # timeouts as in bills_live_ref (2 left / 3 left)
+        for i in range(3):
+            cv.dot(23 + i * 3, oy + 4, YEL if i < 2 else R.DBLUE)
+            cv.dot(55 + i * 3, oy + 4, YEL)
+
+
+def cmp_headers():
+    """Three header bands for the on-panel team-color check: Bills / Sabres / Amerks."""
+    cv = Canvas()
+    _band(cv, 0, BLUE, "BUF", WHT, [], R.OPP, dots=True)
+    _band(cv, 11, SNAVY, "BUF", SGOLD, SABRES["pipe"], SEA)
+    _band(cv, 22, ARED, "ROC", WHT, AMERKS["pipe"], SEA)
+    return cv
+
+
+def cmp_golds():
+    """Left: GOLD lettering in three candidate golds; right: candidate bar fills."""
+    cv = Canvas()
+    for y, c in ((1, YEL), (12, SGOLD), (23, AMB)):
+        cv.text("GOLD", 2, y, c, B8)
+    cv.rect(32, 0, 63, 9, dim(BLUE, HEADER_DIM))
+    cv.rect(32, 11, 63, 20, dim(SNAVY, HEADER_DIM))
+    cv.rect(32, 22, 63, 31, SNAVY)
+    return cv
+
+
 if __name__ == "__main__":
     stills = [
         ("hk_live_sabres", hk_live(SABRES)),
         ("hk_live_amerks", hk_live(AMERKS, "HFD", HFD, 2, 1, "3RD", "14:07")),
         ("bills_live_ref", R.live()),
+        ("cmp_headers", cmp_headers()),
+        ("cmp_golds", cmp_golds()),
         ("hk_pp_us_clock", hk_live(SABRES, pp="us")),
         ("hk_pp_us_alt", hk_live(SABRES, pp="us", line="alt", alt="PP 1:32", alt_col=YEL)),
         ("hk_pk_alt", hk_live(AMERKS, "HFD", HFD, 2, 1, pp="opp", line="alt", alt="PK 0:48", alt_col=RED)),
