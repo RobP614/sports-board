@@ -21,6 +21,7 @@
 #include "model/event_player.h"
 #include "model/hockey_state.h"
 #include "model/ota_policy.h"
+#include "model/phase.h"
 #include "model/relay_url.h"
 #include "model/semver.h"
 #include "model/soak_stats.h"
@@ -3569,6 +3570,263 @@ void test_block_empty_definitions() {
   TEST_ASSERT_FALSE(blockEmpty(h));
 }
 
+// ------------------------------------------------------------------ phase tracker (SPEC 8.1, R3, R4, R5, R8)
+static int64_t sat(int h, int m = 0) { return easternToEpoch(2026, 12, 12, h, m, 0); }
+static int64_t sun(int h, int m = 0) { return easternToEpoch(2026, 12, 13, h, m, 0); }
+
+static void setBills(KeptBoard &k, GameState st, int64_t kickoff, const char *q = "") {
+  k.b.bills = BillsState();
+  k.b.bills.valid = true;
+  k.b.billsOk = true;
+  k.b.bills.state = st;
+  k.b.bills.nextKickoff = kickoff;
+  snprintf(k.b.bills.q, sizeof k.b.bills.q, "%s", q);
+}
+
+static HockeyState &setHockey(KeptBoard &k, Team t, GameState st, bool detail, int64_t nextStart) {
+  HockeyState &h = hockeyOf(k.b, t);
+  h = HockeyState();
+  h.valid = true;
+  h.state = st;
+  h.detail = detail;
+  h.hasNext = nextStart != 0;
+  h.nextStart = nextStart;
+  return h;
+}
+
+void test_phase_next_today_boundary_0800() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(20), 1000);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Bills).phase);
+  TEST_ASSERT_EQUAL_INT64(sun(13), p.view(Team::Bills).start);
+  p.update(k, sun(7, 59), 2000);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Bills).phase);
+  p.update(k, sun(8), 3000);
+  TEST_ASSERT_EQUAL((int)Phase::Today, (int)p.view(Team::Bills).phase);
+  TEST_ASSERT_TRUE(p.view(Team::Bills).valid);
+  // teams without a valid block
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).valid);
+  TEST_ASSERT_EQUAL((int)Phase::None, (int)p.view(Team::Sabres).phase);
+}
+
+void test_phase_horizon_21_days_is_none() {
+  KeptBoard k;
+  const int64_t now = sat(12);
+  setBills(k, GameState::Pre, now + (int64_t)NEXT_GAME_HORIZON_DAYS * 86400);
+  setHockey(k, Team::Sabres, GameState::Pre, true, now + (int64_t)NEXT_GAME_HORIZON_DAYS * 86400 + 1);
+  setHockey(k, Team::Amerks, GameState::None, false, 0);
+  PhaseTracker p;
+  p.update(k, now, 1000);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Bills).phase);
+  TEST_ASSERT_EQUAL((int)Phase::None, (int)p.view(Team::Sabres).phase);
+  TEST_ASSERT_EQUAL((int)Phase::None, (int)p.view(Team::Amerks).phase);
+}
+
+void test_phase_hockey_detail_false_is_atgame() {
+  KeptBoard k;
+  setHockey(k, Team::Amerks, GameState::In, false, 0);
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  PhaseTracker p;
+  p.update(k, sat(19, 30), 1000);
+  TEST_ASSERT_EQUAL((int)Phase::AtGame, (int)p.view(Team::Amerks).phase);
+  TEST_ASSERT_FALSE(p.anyLive());   // R5: ATGAME is not live
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  k.freshMs[(int)Team::Sabres] = 2000;
+  p.update(k, sat(19, 31), 2000);
+  TEST_ASSERT_EQUAL((int)Phase::Live, (int)p.view(Team::Sabres).phase);
+  TEST_ASSERT_TRUE(p.anyLive());
+}
+
+void test_phase_live_break_and_bills_half() {
+  KeptBoard k;
+  setBills(k, GameState::In, 0, "HALF");
+  setHockey(k, Team::Sabres, GameState::In, true, 0).brk = true;
+  setHockey(k, Team::Amerks, GameState::In, true, 0);
+  for (int i = 0; i < 3; i++) k.freshMs[i] = 1000;
+  PhaseTracker p;
+  p.update(k, sun(14), 1000);
+  TEST_ASSERT_EQUAL((int)Phase::Live, (int)p.view(Team::Bills).phase);
+  TEST_ASSERT_TRUE(p.view(Team::Bills).brk);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).brk);
+  TEST_ASSERT_FALSE(p.view(Team::Amerks).brk);
+  setBills(k, GameState::In, 0, "Q3");
+  p.update(k, sun(14, 20), 1000);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).brk);
+}
+
+void test_phase_final_until_0600_then_next() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  PhaseTracker p;
+  p.update(k, sat(21), 1000);
+  setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 3;
+  p.update(k, sat(22), 2000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Sabres).phase);
+  TEST_ASSERT_EQUAL_INT64(sat(22), p.view(Team::Sabres).postSince);
+  p.update(k, sun(5, 59), 3000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Sabres).phase);
+  TEST_ASSERT_EQUAL_INT64(sat(22), p.view(Team::Sabres).postSince);
+  p.update(k, sun(6), 4000);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Sabres).phase);   // before 08:00 on game day
+  TEST_ASSERT_EQUAL_INT64(sun(19), p.view(Team::Sabres).start);
+  p.update(k, sun(8), 5000);
+  TEST_ASSERT_EQUAL((int)Phase::Today, (int)p.view(Team::Sabres).phase);
+  // the extracted 06:00 rule itself
+  TEST_ASSERT_TRUE(finalShownAt(sat(22), sun(5, 59)));
+  TEST_ASSERT_FALSE(finalShownAt(sat(22), sun(6)));
+  TEST_ASSERT_TRUE(finalShownAt(0, sun(12)));
+  TEST_ASSERT_TRUE(finalShownAt(sat(22), 0));
+  TEST_ASSERT_TRUE(finalShownAt(sat(0, 30), sun(5, 59)));   // final after midnight: until 06:00 the next day
+}
+
+void test_phase_fresh_only_after_seen_transition() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Post, true, 0).usScore = 4;
+  PhaseTracker boot;   // R3: board boots while the final is up
+  boot.update(k, sat(22), 5000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)boot.view(Team::Sabres).phase);
+  TEST_ASSERT_FALSE(boot.view(Team::Sabres).fresh);
+  TEST_ASSERT_EQUAL_INT64(sat(22), boot.view(Team::Sabres).postSince);
+  boot.update(k, sat(22, 1), 6000);
+  TEST_ASSERT_FALSE(boot.view(Team::Sabres).fresh);
+
+  KeptBoard k2;
+  setHockey(k2, Team::Sabres, GameState::In, true, 0);
+  PhaseTracker seen;
+  seen.update(k2, sat(21, 50), 1000);
+  TEST_ASSERT_FALSE(seen.view(Team::Sabres).fresh);
+  setHockey(k2, Team::Sabres, GameState::Post, true, 0).usScore = 4;
+  seen.update(k2, sat(22), 5000);
+  TEST_ASSERT_TRUE(seen.view(Team::Sabres).fresh);
+}
+
+void test_phase_fresh_expires_after_3_min() {
+  KeptBoard k;
+  setBills(k, GameState::In, 0, "Q4");
+  PhaseTracker p;
+  p.update(k, sun(16), 1000);
+  setBills(k, GameState::Post, sun(16) + 7 * 86400, "FINAL");
+  p.update(k, sun(16, 5), 10000);
+  TEST_ASSERT_TRUE(p.view(Team::Bills).fresh);
+  p.update(k, sun(16, 7), 10000 + FINAL_FRESH_MS - 1);
+  TEST_ASSERT_TRUE(p.view(Team::Bills).fresh);
+  p.update(k, sun(16, 8), 10000 + FINAL_FRESH_MS);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).fresh);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Bills).phase);
+}
+
+void test_phase_stale_after_3_min_without_fresh_block() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  setHockey(k, Team::Amerks, GameState::In, false, 0);
+  k.freshMs[(int)Team::Sabres] = 1000;
+  k.freshMs[(int)Team::Amerks] = 1000;
+  PhaseTracker p;
+  p.update(k, sat(20), 1000 + LIVE_STALE_MS);
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).stale);
+  p.update(k, sat(20, 3), 1000 + LIVE_STALE_MS + 1);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).stale);
+  TEST_ASSERT_EQUAL((int)Phase::Live, (int)p.view(Team::Sabres).phase);   // keeps its screen
+  TEST_ASSERT_FALSE(p.view(Team::Amerks).stale);                         // only LIVE goes stale
+  // a live block that only ever came from a stale relay block (freshMs 0) is stale
+  KeptBoard e;
+  setHockey(e, Team::Sabres, GameState::In, true, 0);
+  PhaseTracker q;
+  q.update(e, sat(20), 5000);
+  TEST_ASSERT_TRUE(q.view(Team::Sabres).stale);
+  // with the real merge: an empty block keeps the live game but does not refresh it
+  KeptBoard m = keptWithSabres(SABRES_LIVE, 1000, sat(20));
+  mergeBoard(m, sabresBody(SABRES_EMPTY), 1000 + LIVE_STALE_MS + 1, sat(20, 3));
+  PhaseTracker r;
+  r.update(m, sat(20, 3), 1000 + LIVE_STALE_MS + 1);
+  TEST_ASSERT_EQUAL((int)Phase::Live, (int)r.view(Team::Sabres).phase);
+  TEST_ASSERT_TRUE(r.view(Team::Sabres).stale);
+}
+
+void test_phase_web_final_without_scores_skips_final() {
+  KeptBoard k;
+  setHockey(k, Team::Amerks, GameState::In, false, 0);
+  PhaseTracker p;
+  p.update(k, sat(21), 1000);
+  setHockey(k, Team::Amerks, GameState::Post, false, sun(15));   // web fallback: 0-0
+  p.update(k, sat(22), 2000);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Amerks).phase);
+  TEST_ASSERT_FALSE(p.view(Team::Amerks).fresh);
+  TEST_ASSERT_EQUAL_INT64(sun(15), p.view(Team::Amerks).start);
+  // with scores it is a normal final
+  HockeyState &h = setHockey(k, Team::Amerks, GameState::Post, false, sun(15));
+  h.usScore = 3;
+  h.oppScore = 2;
+  p.update(k, sat(22, 1), 3000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Amerks).phase);
+  // R8 is only for detail:false: a detail:true 0-0 post still gets its final card
+  setHockey(k, Team::Amerks, GameState::Post, true, sun(15));
+  p.update(k, sat(22, 2), 4000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Amerks).phase);
+}
+
+void test_phase_no_clock_next_or_none() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13) + 100 * 86400);   // no horizon check without a clock
+  setHockey(k, Team::Sabres, GameState::None, true, 0);
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
+  PhaseTracker p;
+  p.update(k, 0, 1000);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Bills).phase);
+  TEST_ASSERT_EQUAL((int)Phase::None, (int)p.view(Team::Sabres).phase);
+  TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Amerks).phase);
+  setBills(k, GameState::None, 0);
+  p.update(k, 0, 2000);
+  TEST_ASSERT_EQUAL((int)Phase::None, (int)p.view(Team::Bills).phase);
+}
+
+void test_phase_live_early_rules() {
+  // start 19:00, seen while pre, kept through in -> early
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  PhaseTracker p;
+  p.update(k, sat(18), 1000);
+  TEST_ASSERT_FALSE(p.liveEarly(sat(18)));   // nothing live
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  k.freshMs[(int)Team::Sabres] = 2000;
+  p.update(k, sat(22, 30), 2000);
+  TEST_ASSERT_EQUAL_INT64(sat(19), p.view(Team::Sabres).start);
+  TEST_ASSERT_TRUE(p.liveEarly(sat(22, 30)));
+
+  // start 21:30 -> late
+  KeptBoard l;
+  setHockey(l, Team::Sabres, GameState::Pre, true, sat(21, 30));
+  PhaseTracker q;
+  q.update(l, sat(21), 1000);
+  setHockey(l, Team::Sabres, GameState::In, true, sun(19));   // next during "in" is ignored (R4)
+  l.freshMs[(int)Team::Sabres] = 2000;
+  q.update(l, sat(22, 30), 2000);
+  TEST_ASSERT_EQUAL_INT64(sat(21, 30), q.view(Team::Sabres).start);
+  TEST_ASSERT_FALSE(q.liveEarly(sat(22, 30)));
+
+  // booted mid-game: start unknown -> early
+  KeptBoard u;
+  setHockey(u, Team::Sabres, GameState::In, true, 0);
+  u.freshMs[(int)Team::Sabres] = 1000;
+  PhaseTracker r;
+  r.update(u, sat(22, 30), 1000);
+  TEST_ASSERT_EQUAL_INT64(0, r.view(Team::Sabres).start);
+  TEST_ASSERT_TRUE(r.liveEarly(sat(22, 30)));
+
+  // an early ATGAME game is not live (R5)
+  KeptBoard a;
+  setHockey(a, Team::Amerks, GameState::Pre, false, sat(19, 5));
+  PhaseTracker s;
+  s.update(a, sat(18), 1000);
+  setHockey(a, Team::Amerks, GameState::In, false, 0);
+  s.update(a, sat(22, 30), 2000);
+  TEST_ASSERT_EQUAL((int)Phase::AtGame, (int)s.view(Team::Amerks).phase);
+  TEST_ASSERT_EQUAL_INT64(sat(19, 5), s.view(Team::Amerks).start);
+  TEST_ASSERT_FALSE(s.liveEarly(sat(22, 30)));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -3714,5 +3972,16 @@ int main() {
   RUN_TEST(test_merge_one_bad_block_others_fresh);
   RUN_TEST(test_merge_fresh_block_replaces_and_marks_fresh);
   RUN_TEST(test_block_empty_definitions);
+  RUN_TEST(test_phase_next_today_boundary_0800);
+  RUN_TEST(test_phase_horizon_21_days_is_none);
+  RUN_TEST(test_phase_hockey_detail_false_is_atgame);
+  RUN_TEST(test_phase_live_break_and_bills_half);
+  RUN_TEST(test_phase_final_until_0600_then_next);
+  RUN_TEST(test_phase_fresh_only_after_seen_transition);
+  RUN_TEST(test_phase_fresh_expires_after_3_min);
+  RUN_TEST(test_phase_stale_after_3_min_without_fresh_block);
+  RUN_TEST(test_phase_web_final_without_scores_skips_final);
+  RUN_TEST(test_phase_no_clock_next_or_none);
+  RUN_TEST(test_phase_live_early_rules);
   return UNITY_END();
 }

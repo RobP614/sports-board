@@ -88,4 +88,7 @@ void renderScreen(Frame &f, ScreenKind k, const BillsState &s, const SelectInput
 
 // Helpers exposed for tests.
 int64_t effectiveNow(const BillsState &s, const SelectInput &in);   // in.now, else s.ts
+// The final score stays up until FINAL_UNTIL_HOUR (06:00 Eastern) on the day after `postSince` (the epoch the board
+// first saw state "post"). Unknown clock or unknown postSince (0): shown. Shared by chooseScreen and PhaseTracker.
+bool finalShownAt(int64_t postSince, int64_t now);
 NextLine nextLineAt(const BillsState &s, uint32_t phaseMs);          // skips an empty tv step

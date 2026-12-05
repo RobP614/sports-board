@@ -266,13 +266,15 @@ NextLine nextLineAt(const BillsState &s, uint32_t phaseMs) {
   return steps[(phaseMs % period) / NEXT_LINE_MS % (uint32_t)n];
 }
 
-// The final score stays up until FINAL_UNTIL_HOUR (06:00 Eastern) on the day after the game ended.
-static bool finalStillShown(const BillsState &s, const SelectInput &in) {
-  const int64_t now = effectiveNow(s, in);
-  if (now == 0 || in.postSince == 0) return true;
-  const LocalTime end = toEastern(in.postSince);
+bool finalShownAt(int64_t postSince, int64_t now) {
+  if (now == 0 || postSince == 0) return true;
+  const LocalTime end = toEastern(postSince);
   const int64_t cutoff = easternToEpoch(end.year, end.month, end.day, FINAL_UNTIL_HOUR, 0, 0, 1);
   return now < cutoff;
+}
+
+static bool finalStillShown(const BillsState &s, const SelectInput &in) {
+  return finalShownAt(in.postSince, effectiveNow(s, in));
 }
 
 static ScreenKind idleKind(const BillsState &s, const SelectInput &in) {

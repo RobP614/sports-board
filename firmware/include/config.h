@@ -110,3 +110,9 @@ constexpr int EVENT_ID_LEN = 40;
 // An "empty" block (state none, no next game: the relay's failure fallback) replaces kept data only after empties
 // have arrived on every good poll for this long (unless the kept block is already over). SPEC 7.5.
 constexpr uint32_t EMPTY_ACCEPT_MS = 6UL * 3600 * 1000;
+// A final is FRESH (holds the screen alone, takes a live peek slot) for this long after the board saw the game end.
+// Only a non-post -> post change seen in this boot counts (a reboot during a final does not re-hold it). SPEC 8.1, 8.5.
+constexpr uint32_t FINAL_FRESH_MS = 180000;
+// Night brightness exception: a live game that starts at 21:30 ET or later stays at night brightness after 22:00
+// (minutes after local midnight on the start's own day). SPEC 8.7.
+constexpr int LATE_START_MIN = 21 * 60 + 30;
