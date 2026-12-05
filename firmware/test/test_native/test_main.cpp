@@ -4022,8 +4022,22 @@ void test_idle_fresh_final_holds_alone_3min() {
   Card c = d.tick(p, DEF_ORDER, sat(22), ms);
   assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS, c, "hold");
   c = nextCard(d, p, k, sat(22), ms);
-  TEST_ASSERT_EQUAL_UINT32(10000 + FINAL_FRESH_MS, d.cardStartMs());   // held 3 min, then the rotation
-  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "after the hold");
+  // SPEC 8.8 9:50 PM: held 3 min, then the idle rotation from the top: the final 10 s, the next cards, the clock
+  uint32_t t = 10000 + FINAL_FRESH_MS;
+  TEST_ASSERT_EQUAL_UINT32(t, d.cardStartMs());
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, c, "final 10 s after the hold");
+  c = nextCard(d, p, k, sat(22), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += IDLE_FINAL_MS, d.cardStartMs());
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next");
+  c = nextCard(d, p, k, sat(22), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += IDLE_NEXT_MS, d.cardStartMs());
+  assertCard(CardKind::Next, Team::Amerks, IDLE_NEXT_MS, c, "amerks next");
+  c = nextCard(d, p, k, sat(22), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += IDLE_NEXT_MS, d.cardStartMs());
+  assertCard(CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, c, "clock: the hold did not advance the slogan");
+  c = nextCard(d, p, k, sat(22), ms);
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, c, "next cycle");
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)d.clockTeam());   // the real wrap advances it
   TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(22, 3), Team::Bills, out));
   assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "final 10 s");
 

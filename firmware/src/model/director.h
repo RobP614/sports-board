@@ -41,6 +41,8 @@ class Director {
   //      is the only card, every new clock card advances it.
   //   5. restartAtFeatured(): the next tick is a boundary starting at index 0.
   //   6. The mode changes only at a boundary (so at once if the current card no longer fits).
+  //   7. After a fresh-final hold (SPEC 8.2 #1 / 8.8 9:50 PM) the rebuilt list starts at index 0, so the held final
+  //      gets its normal 10 s Final card; this is not a cycle wrap (clockTeam does not advance).
   const Card &tick(const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs);
   void restartAtFeatured() { restart_ = true; }
   bool liveMode() const { return live_; }
@@ -62,6 +64,7 @@ class Director {
   uint32_t cardStartMs_ = 0;
   bool started_ = false;
   bool restart_ = false;
+  bool holding_ = false;   // the card on screen is a fresh-final hold (the list was that Final card alone)
   bool live_ = false;
   Team featured_ = Team::Bills;
   Team clockTeam_ = Team::Bills;

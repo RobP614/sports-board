@@ -120,7 +120,7 @@ const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t n
 
   int next = 0;
   bool wrapped = false;
-  if (started_ && !restart_) {
+  if (started_ && !restart_ && !holding_) {
     for (int i = 0; i < n_; i++) {
       if (sameCard(list_[i], cur_)) {
         next = i + 1;
@@ -139,6 +139,7 @@ const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t n
       if (list_[i].kind == CardKind::Clock) list_[i].team = clockTeam_;
   }
 
+  holding_ = n_ == 1 && list_[0].kind == CardKind::Final;   // only the fresh-final case gives a lone Final card
   cur_ = list_[next];
   cardStartMs_ = nowMs;
   started_ = true;
