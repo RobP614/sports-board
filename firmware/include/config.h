@@ -116,3 +116,12 @@ constexpr uint32_t FINAL_FRESH_MS = 180000;
 // Night brightness exception: a live game that starts at 21:30 ET or later stays at night brightness after 22:00
 // (minutes after local midnight on the start's own day). SPEC 8.7.
 constexpr int LATE_START_MIN = 21 * 60 + 30;
+
+// Idle playlist (SPEC 8.2): card order Final, Today, AtGame, Next, Clock; dwell per card.
+constexpr uint32_t IDLE_FINAL_MS = 10000;    // 8.2 #1: FINAL cards, newest first
+constexpr uint32_t IDLE_TODAY_MS = 15000;    // 8.2 #2: TODAY (game-day) cards, soonest first; also pre-game focus
+constexpr uint32_t IDLE_ATGAME_MS = 8000;    // 8.2 #3: ATGAME card (game in progress, no live detail)
+constexpr uint32_t IDLE_NEXT_MS = 12000;     // 8.2 #4: NEXT cards, soonest first
+constexpr uint32_t IDLE_CLOCK_MS = 10000;    // 8.2 #5: clock card (slogan advances one team per cycle)
+constexpr uint32_t CLOCK_ONLY_MS = 60000;    // 8.2 #5: the clock card when it is the only card
+constexpr int64_t PREGAME_FOCUS_S = 1800;    // 8.2 pre-game focus: inside 30 min before a start, only game-day cards

@@ -17,6 +17,7 @@
 #include "model/brightness.h"
 #include "model/crash_guard.h"
 #include "model/demo.h"
+#include "model/director.h"
 #include "model/eastern.h"
 #include "model/event_player.h"
 #include "model/hockey_state.h"
@@ -3827,6 +3828,334 @@ void test_phase_live_early_rules() {
   TEST_ASSERT_FALSE(s.liveEarly(sat(22, 30)));
 }
 
+void test_phase_fresh_left_ms() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  PhaseTracker p;
+  p.update(k, sat(21, 50), 1000);
+  TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).freshLeftMs);
+  setHockey(k, Team::Sabres, GameState::Post, true, 0).usScore = 4;
+  p.update(k, sat(22), 10000);
+  TEST_ASSERT_EQUAL_UINT32(FINAL_FRESH_MS, p.view(Team::Sabres).freshLeftMs);
+  p.update(k, sat(22, 1), 70000);
+  TEST_ASSERT_EQUAL_UINT32(FINAL_FRESH_MS - 60000, p.view(Team::Sabres).freshLeftMs);
+  p.update(k, sat(22, 3), 10000 + FINAL_FRESH_MS);
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).fresh);
+  TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).freshLeftMs);
+}
+
+// ------------------------------------------------------------------ director: cards, idle playlist (SPEC 8.2)
+static const Team DEF_ORDER[3] = {Team::Amerks, Team::Bills, Team::Sabres};
+
+static void assertCard(CardKind kind, Team team, uint32_t dwell, const Card &c, const char *msg) {
+  TEST_ASSERT_EQUAL_MESSAGE((int)kind, (int)c.kind, msg);
+  TEST_ASSERT_EQUAL_MESSAGE((int)team, (int)c.team, msg);
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(dwell, c.dwellMs, msg);
+}
+
+// Steps nowMs in 100 ms ticks (updating the tracker at each tick) until a new card starts; returns it.
+static Card nextCard(Director &d, PhaseTracker &p, const KeptBoard &k, int64_t now, uint32_t &ms) {
+  const uint32_t start = d.cardStartMs();
+  for (int i = 0; i < 100000; i++) {
+    ms += 100;
+    p.update(k, now, ms);
+    const Card c = d.tick(p, DEF_ORDER, now, ms);
+    if (d.cardStartMs() != start) return c;
+  }
+  TEST_FAIL_MESSAGE("no new card");
+  return Card();
+}
+
+void test_idle_quiet_day_cycle_46s() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Sabres, GameState::Pre, true, sun(19));
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(17));
+  const int64_t now = sat(12);
+  PhaseTracker p;
+  uint32_t ms = 1000;
+  p.update(k, now, ms);
+  Card out[8];
+  TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, now, Team::Bills, out));
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, out[0], "next 1");
+  assertCard(CardKind::Next, Team::Amerks, IDLE_NEXT_MS, out[1], "next 2");
+  assertCard(CardKind::Next, Team::Sabres, IDLE_NEXT_MS, out[2], "next 3");
+  assertCard(CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, out[3], "clock");
+  TEST_ASSERT_EQUAL_UINT32(46000, out[0].dwellMs + out[1].dwellMs + out[2].dwellMs + out[3].dwellMs);
+
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, now, ms);
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "first card");
+  TEST_ASSERT_FALSE(d.liveMode());
+  TEST_ASSERT_EQUAL_UINT32(1000, d.cardStartMs());
+  TEST_ASSERT_TRUE(d.isFeatured(Team::Bills));
+  TEST_ASSERT_FALSE(d.isFeatured(Team::Sabres));
+  const Team slogans[4] = {Team::Bills, Team::Sabres, Team::Amerks, Team::Bills};
+  for (int cycle = 0; cycle < 4; cycle++) {
+    TEST_ASSERT_EQUAL((int)slogans[cycle], (int)d.clockTeam());
+    const uint32_t cycleStart = d.cardStartMs();
+    c = nextCard(d, p, k, now, ms);
+    assertCard(CardKind::Next, Team::Amerks, IDLE_NEXT_MS, c, "amerks next");
+    TEST_ASSERT_EQUAL_UINT32(cycleStart + 12000, d.cardStartMs());
+    TEST_ASSERT_TRUE(d.isFeatured(Team::Amerks));
+    c = nextCard(d, p, k, now, ms);
+    assertCard(CardKind::Next, Team::Sabres, IDLE_NEXT_MS, c, "sabres next");
+    TEST_ASSERT_EQUAL_UINT32(cycleStart + 24000, d.cardStartMs());
+    c = nextCard(d, p, k, now, ms);
+    assertCard(CardKind::Clock, slogans[cycle], IDLE_CLOCK_MS, c, "clock card");
+    TEST_ASSERT_EQUAL_UINT32(cycleStart + 36000, d.cardStartMs());
+    c = nextCard(d, p, k, now, ms);
+    assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next again");
+    TEST_ASSERT_EQUAL_UINT32(cycleStart + 46000, d.cardStartMs());   // 46 s cycle
+  }
+}
+
+void test_idle_order_finals_today_atgame_next_clock() {
+  Card out[8];
+  // Sabres final, Bills game day, Amerks home game in progress.
+  {
+    KeptBoard k;
+    setHockey(k, Team::Sabres, GameState::Post, true, 0).usScore = 3;
+    setBills(k, GameState::Pre, sat(20));
+    setHockey(k, Team::Amerks, GameState::In, false, 0);
+    PhaseTracker p;
+    p.update(k, sat(16), 1000);
+    TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(16), Team::Sabres, out));
+    assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "final");
+    assertCard(CardKind::Today, Team::Bills, IDLE_TODAY_MS, out[1], "today");
+    assertCard(CardKind::AtGame, Team::Amerks, IDLE_ATGAME_MS, out[2], "atgame");
+    assertCard(CardKind::Clock, Team::Sabres, IDLE_CLOCK_MS, out[3], "clock");
+  }
+  // Two finals newest first, then the Bills next card.
+  {
+    KeptBoard k;
+    setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 3;
+    setBills(k, GameState::Pre, sun(13));
+    PhaseTracker p;
+    p.update(k, sat(21, 40), 1000);
+    HockeyState &a = setHockey(k, Team::Amerks, GameState::Post, true, sun(15));
+    a.usScore = 1;
+    a.oppScore = 2;
+    p.update(k, sat(21, 55), 2000);   // first seen post: not fresh, postSince 21:55
+    TEST_ASSERT_FALSE(p.view(Team::Amerks).fresh);
+    TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(22), Team::Amerks, out));
+    assertCard(CardKind::Final, Team::Amerks, IDLE_FINAL_MS, out[0], "newest final");
+    assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[1], "older final");
+    assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, out[2], "next");
+    assertCard(CardKind::Clock, Team::Amerks, IDLE_CLOCK_MS, out[3], "clock");
+  }
+  // SPEC 8.8 2:00 PM: Sabres game-day 15 s -> Amerks game-day 15 s -> Bills next 12 s -> clock 10 s.
+  {
+    KeptBoard k;
+    setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+    setHockey(k, Team::Amerks, GameState::Pre, true, sat(19, 5));
+    setBills(k, GameState::Pre, sun(13));
+    PhaseTracker p;
+    p.update(k, sat(14), 1000);
+    TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(14), Team::Bills, out));
+    assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, out[0], "today 1");
+    assertCard(CardKind::Today, Team::Amerks, IDLE_TODAY_MS, out[1], "today 2");
+    assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, out[2], "next");
+    assertCard(CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, out[3], "clock");
+  }
+}
+
+void test_idle_pregame_focus_30min() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  setHockey(k, Team::Amerks, GameState::Pre, true, sat(19, 5));
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  Card out[8];
+  // SPEC 8.8 6:35 PM: only the two game-day cards, 15 s each.
+  p.update(k, sat(18, 35), 1000);
+  TEST_ASSERT_EQUAL(2, buildIdlePlaylist(p, sat(18, 35), Team::Bills, out));
+  assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, out[0], "focus 1");
+  assertCard(CardKind::Today, Team::Amerks, IDLE_TODAY_MS, out[1], "focus 2");
+  // edges: 30:01 before the first start = full rotation; exactly 30:00 = that game alone; at its start only the other
+  p.update(k, sat(18, 29) + 59, 2000);
+  TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(18, 29) + 59, Team::Bills, out));
+  p.update(k, sat(18, 30), 3000);
+  TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(18, 30), Team::Bills, out));
+  assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, out[0], "focus sabres only");
+  p.update(k, sat(19), 4000);
+  TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(19), Team::Bills, out));
+  assertCard(CardKind::Today, Team::Amerks, IDLE_TODAY_MS, out[0], "focus amerks only");
+
+  // director: the two cards alternate every 15 s
+  uint32_t ms = 10000;
+  p.update(k, sat(18, 35), ms);
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(18, 35), ms);
+  assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, c, "seq 1");
+  for (int i = 0; i < 3; i++) {
+    c = nextCard(d, p, k, sat(18, 35), ms);
+    assertCard(CardKind::Today, Team::Amerks, IDLE_TODAY_MS, c, "seq amerks");
+    c = nextCard(d, p, k, sat(18, 35), ms);
+    assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, c, "seq sabres");
+  }
+  TEST_ASSERT_EQUAL_UINT32(10000 + 6 * 15000, d.cardStartMs());
+}
+
+void test_idle_fresh_final_holds_alone_3min() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
+  setBills(k, GameState::Pre, sun(13));
+  k.freshMs[(int)Team::Sabres] = 1000;
+  PhaseTracker p;
+  uint32_t ms = 1000;
+  p.update(k, sat(21, 50), ms);
+  setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;
+  ms = 10000;
+  p.update(k, sat(22), ms);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).fresh);
+  Card out[8];
+  TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(22), Team::Bills, out));
+  assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS, out[0], "fresh alone");
+  p.update(k, sat(22, 1), ms + 60000);
+  TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(22, 1), Team::Bills, out));
+  assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS - 60000, out[0], "fresh time left");
+
+  Director d;
+  p.update(k, sat(22), ms);
+  Card c = d.tick(p, DEF_ORDER, sat(22), ms);
+  assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS, c, "hold");
+  c = nextCard(d, p, k, sat(22), ms);
+  TEST_ASSERT_EQUAL_UINT32(10000 + FINAL_FRESH_MS, d.cardStartMs());   // held 3 min, then the rotation
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "after the hold");
+  TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(22, 3), Team::Bills, out));
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "final 10 s");
+
+  // with another game live the fresh final does not hold the screen alone
+  setBills(k, GameState::In, 0, "Q2");
+  k.freshMs[(int)Team::Bills] = 20000;
+  KeptBoard k2 = k;
+  setHockey(k2, Team::Sabres, GameState::In, true, 0);
+  PhaseTracker q;
+  q.update(k2, sat(21, 50), 20000);
+  q.update(k, sat(22), 20000);
+  TEST_ASSERT_TRUE(q.view(Team::Sabres).fresh);
+  TEST_ASSERT_TRUE(q.anyLive());
+  TEST_ASSERT_TRUE(buildIdlePlaylist(q, sat(22), Team::Bills, out) > 1);
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "not alone while live");
+}
+
+void test_idle_clock_only_60s_slogan_advances() {
+  KeptBoard k;   // deep off-season: nothing within 21 days
+  setBills(k, GameState::None, 0);
+  setHockey(k, Team::Sabres, GameState::None, true, 0);
+  setHockey(k, Team::Amerks, GameState::Pre, false, sat(12) + 40 * 86400);
+  PhaseTracker p;
+  uint32_t ms = 500;
+  p.update(k, sat(12), ms);
+  Card out[8];
+  TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(12), Team::Sabres, out));
+  assertCard(CardKind::Clock, Team::Sabres, CLOCK_ONLY_MS, out[0], "clock only");
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(12), ms);
+  assertCard(CardKind::Clock, Team::Bills, CLOCK_ONLY_MS, c, "first clock");
+  TEST_ASSERT_FALSE(d.isFeatured(Team::Bills));   // the clock card features no team
+  const Team next[4] = {Team::Sabres, Team::Amerks, Team::Bills, Team::Sabres};
+  for (int i = 0; i < 4; i++) {
+    c = nextCard(d, p, k, sat(12), ms);
+    assertCard(CardKind::Clock, next[i], CLOCK_ONLY_MS, c, "slogan advances");
+    TEST_ASSERT_EQUAL((int)next[i], (int)d.clockTeam());
+    TEST_ASSERT_EQUAL_UINT32(500 + (i + 1) * CLOCK_ONLY_MS, d.cardStartMs());
+  }
+}
+
+void test_idle_card_cut_when_phase_changes() {
+  KeptBoard k;
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
+  PhaseTracker p;
+  uint32_t ms = 1000;
+  p.update(k, sat(7, 59), ms);
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(7, 59), ms);
+  assertCard(CardKind::Next, Team::Sabres, IDLE_NEXT_MS, c, "sabres next");
+  ms = 5000;   // 08:00: the Sabres card no longer fits and ends at once
+  p.update(k, sat(8), ms);
+  c = d.tick(p, DEF_ORDER, sat(8), ms);
+  assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, c, "cut to game day");
+  TEST_ASSERT_EQUAL_UINT32(5000, d.cardStartMs());
+  // a card that still fits is not cut: Bills next runs its full 12 s, then the list goes on after it
+  c = nextCard(d, p, k, sat(8), ms);
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next");
+  TEST_ASSERT_EQUAL_UINT32(20000, d.cardStartMs());
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19, 1));   // still today: no cut
+  c = nextCard(d, p, k, sat(8), ms);
+  TEST_ASSERT_EQUAL_UINT32(32000, d.cardStartMs());
+  assertCard(CardKind::Next, Team::Amerks, IDLE_NEXT_MS, c, "amerks next");
+}
+
+void test_idle_no_clock_shows_next_and_clock_cards() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Sabres, GameState::None, true, 0);
+  setHockey(k, Team::Amerks, GameState::Pre, false, sat(19));
+  PhaseTracker p;
+  p.update(k, 0, 1000);
+  Card out[8];
+  TEST_ASSERT_EQUAL(3, buildIdlePlaylist(p, 0, Team::Bills, out));
+  assertCard(CardKind::Next, Team::Amerks, IDLE_NEXT_MS, out[0], "next soonest");
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, out[1], "next");
+  assertCard(CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, out[2], "clock");
+  Director d;
+  assertCard(CardKind::Next, Team::Amerks, IDLE_NEXT_MS, d.tick(p, DEF_ORDER, 0, 1000), "first");
+}
+
+void test_director_restart_and_mode_change_at_boundary() {
+  KeptBoard k;
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Sabres, GameState::Pre, true, sat(19));
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
+  PhaseTracker p;
+  uint32_t ms = 1000;
+  p.update(k, sat(18), ms);   // 60 min before: [Today S, Next B, Next A, Clock]
+  Director d;
+  d.tick(p, DEF_ORDER, sat(18), ms);
+  Card c = nextCard(d, p, k, sat(18), ms);
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next");
+  // restartAtFeatured: the next tick is a boundary at index 0
+  d.restartAtFeatured();
+  ms += 100;
+  c = d.tick(p, DEF_ORDER, sat(18), ms);
+  assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, c, "restart");
+  TEST_ASSERT_EQUAL_UINT32(ms, d.cardStartMs());
+  c = nextCard(d, p, k, sat(18), ms);
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next 2");
+  // Amerks (not on screen) goes live: the mode changes at the boundary, not before
+  setHockey(k, Team::Amerks, GameState::In, true, 0);
+  k.freshMs[(int)Team::Amerks] = ms;
+  const uint32_t billsStart = d.cardStartMs();
+  ms += 100;
+  p.update(k, sat(18), ms);
+  d.tick(p, DEF_ORDER, sat(18), ms);
+  TEST_ASSERT_FALSE(d.liveMode());
+  TEST_ASSERT_EQUAL_UINT32(billsStart, d.cardStartMs());
+  nextCard(d, p, k, sat(18), ms);
+  TEST_ASSERT_EQUAL_UINT32(billsStart + IDLE_NEXT_MS, d.cardStartMs());
+  TEST_ASSERT_TRUE(d.liveMode());
+  // the Sabres game day card on screen when Sabres go live is cut at once
+  d.restartAtFeatured();
+  ms += 100;
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
+  p.update(k, sat(18), ms);
+  c = d.tick(p, DEF_ORDER, sat(18), ms);
+  assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, c, "sabres today");
+  TEST_ASSERT_FALSE(d.liveMode());
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  k.freshMs[(int)Team::Sabres] = ms;
+  ms += 100;
+  p.update(k, sat(19), ms);
+  d.tick(p, DEF_ORDER, sat(19), ms);
+  TEST_ASSERT_EQUAL_UINT32(ms, d.cardStartMs());
+  TEST_ASSERT_TRUE(d.liveMode());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -3983,5 +4312,14 @@ int main() {
   RUN_TEST(test_phase_web_final_without_scores_skips_final);
   RUN_TEST(test_phase_no_clock_next_or_none);
   RUN_TEST(test_phase_live_early_rules);
+  RUN_TEST(test_phase_fresh_left_ms);
+  RUN_TEST(test_idle_quiet_day_cycle_46s);
+  RUN_TEST(test_idle_order_finals_today_atgame_next_clock);
+  RUN_TEST(test_idle_pregame_focus_30min);
+  RUN_TEST(test_idle_fresh_final_holds_alone_3min);
+  RUN_TEST(test_idle_clock_only_60s_slogan_advances);
+  RUN_TEST(test_idle_card_cut_when_phase_changes);
+  RUN_TEST(test_idle_no_clock_shows_next_and_clock_cards);
+  RUN_TEST(test_director_restart_and_mode_change_at_boundary);
   return UNITY_END();
 }

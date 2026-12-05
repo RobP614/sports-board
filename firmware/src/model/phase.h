@@ -14,6 +14,7 @@ struct TeamView {
   bool brk = false;       // LIVE in a break: hockey intermission (brk) or Bills q == "HALF"
   bool stale = false;     // LIVE and no fresh block for more than LIVE_STALE_MS (or never fresh)
   bool fresh = false;     // FINAL, R3: this boot saw the change to post, under FINAL_FRESH_MS ago (by nowMs)
+  uint32_t freshLeftMs = 0;   // while fresh: ms of the fresh window left at this update's nowMs (else 0)
   int64_t start = 0;      // Next/Today/None/Final: the next game's start; Live/AtGame: the current game's start
                           // (R4); 0 = unknown
   int64_t postSince = 0;  // epoch when this boot first saw the team "post" (0 while not post)

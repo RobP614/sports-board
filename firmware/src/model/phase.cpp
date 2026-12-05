@@ -83,7 +83,9 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
     v.start = next;
     if (st == GameState::Post && !noFinalCard && finalShownAt(tr.postSince, now)) {
       v.phase = Phase::Final;
-      v.fresh = tr.freshAtMs != 0 && (uint32_t)(nowMs - tr.freshAtMs) < FINAL_FRESH_MS;
+      const uint32_t age = (uint32_t)(nowMs - tr.freshAtMs);
+      v.fresh = tr.freshAtMs != 0 && age < FINAL_FRESH_MS;
+      v.freshLeftMs = v.fresh ? FINAL_FRESH_MS - age : 0;
       continue;
     }
     v.phase = nextPhase(next, now);
