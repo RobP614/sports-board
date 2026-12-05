@@ -26,10 +26,7 @@ static uint32_t parseHex(const char *s, uint32_t def) {
 
 static int clampTo(int v) { return v < 0 ? 0 : (v > 3 ? 3 : v); }
 
-bool parseBills(const char *json, size_t len, BillsState &out) {
-  JsonDocument doc;
-  if (!json || deserializeJson(doc, json, len)) return false;
-  JsonObjectConst root = doc.as<JsonObjectConst>();
+bool parseBillsObject(JsonObjectConst root, BillsState &out) {
   if (root.isNull()) return false;
 
   BillsState s;
@@ -74,6 +71,26 @@ bool parseBills(const char *json, size_t len, BillsState &out) {
   s.ts = root["ts"] | (int64_t)0;
   s.stale = root["stale"] | false;
   s.valid = true;
+  out = s;
+  return true;
+}
+
+bool parseBills(const char *json, size_t len, BillsState &out) {
+  JsonDocument doc;
+  if (!json || deserializeJson(doc, json, len)) return false;
+  return parseBillsObject(doc.as<JsonObjectConst>(), out);
+}
+
+bool parseBoard(const char *json, size_t len, BillsState &out) {
+  JsonDocument doc;
+  if (!json || deserializeJson(doc, json, len)) return false;
+  JsonObjectConst root = doc.as<JsonObjectConst>();
+  if (root.isNull() || !root["bills"].is<JsonObjectConst>()) return false;
+  BillsState s;
+  if (!parseBillsObject(root["bills"].as<JsonObjectConst>(), s)) return false;
+  // The envelope's ts/poll win when present; otherwise the block's own values stay.
+  if (root["ts"].is<int64_t>()) s.ts = root["ts"].as<int64_t>();
+  if (root["poll"].is<int>()) s.poll = clampPollSeconds(root["poll"].as<int>());
   out = s;
   return true;
 }

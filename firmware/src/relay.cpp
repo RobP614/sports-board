@@ -2,12 +2,14 @@
 
 #include <Arduino.h>
 #include <HTTPClient.h>
+#include <ArduinoJson.h>
 #include <NetworkClientSecure.h>
 #include <string.h>
 
 #include "config.h"
 #include "net.h"
 #include "model/ota_policy.h"
+#include "model/relay_url.h"
 #include "ota.h"
 #include "watchdog.h"
 
@@ -26,8 +28,9 @@ struct Lock {
   ~Lock() { xSemaphoreGive(mtx); }
 };
 
-// One HTTPS GET. Returns the HTTP status (200 = ok) or a negative HTTPClient error.
-static int fetch(const String &url, bool insecure, String &body) {
+// One HTTPS GET. Returns the HTTP status (200 = ok) or a negative HTTPClient error. The body is kept for 200, and
+// for 400 when `keep400` is set (the relay answers an unknown mock name with 400 and the valid names).
+static int fetch(const char *url, bool insecure, String &body, bool keep400 = false) {
   WdtBlocking blocking(WDT_SLOT_POLL);   // DNS + TLS + HTTP can outlast the 30 s feed interval: supervised instead
   NetworkClientSecure client;
   if (insecure) {
@@ -45,19 +48,16 @@ static int fetch(const String &url, bool insecure, String &body) {
   http.setUserAgent("SportsBoard/" FW_VERSION);
   if (!http.begin(client, url)) return -100;
   int code = http.GET();
-  if (code == HTTP_CODE_OK) {
-    if (http.getSize() > 8192) code = -101;   // contract bodies are ~0.5 KB
+  if (code == HTTP_CODE_OK || (keep400 && code == HTTP_CODE_BAD_REQUEST)) {
+    if (http.getSize() > 8192) code = -101;   // /board budget 2 KB
     else body = http.getString();
   }
   http.end();
   return code;
 }
 
-static String urlWith(const char *query) {
-  String u = RELAY_URL;
-  if (query && *query) u += query;
-  return u;
-}
+// GET /board (or its mock form when `mock` is a case name); the firmware reads only the "bills" block.
+static void boardUrlBuf(char *buf, size_t n, const char *mock) { boardUrl(buf, n, RELAY_BASE, mock); }
 
 static void logPoll(const char *what, int code, const BillsState *s, int backoffS) {
   if (s) {
@@ -72,9 +72,11 @@ static void logPoll(const char *what, int code, const BillsState *s, int backoff
 
 static void doPollInner() {
   String body;
-  int code = fetch(urlWith(nullptr), false, body);
+  char url[160];
+  boardUrlBuf(url, sizeof url, nullptr);
+  int code = fetch(url, false, body);
   BillsState s;
-  const bool ok = code == HTTP_CODE_OK && parseBills(body.c_str(), body.length(), s);
+  const bool ok = code == HTTP_CODE_OK && parseBoard(body.c_str(), body.length(), s);
   const uint32_t now = millis();
   if (ok) {
     netSetClockFromRelay(s.ts);
@@ -111,8 +113,8 @@ static void doPollInner() {
   if (code < 0 && !netClockPlausible()) {
     String b2;
     BillsState t;
-    int c2 = fetch(urlWith(nullptr), true, b2);
-    if (c2 == HTTP_CODE_OK && parseBills(b2.c_str(), b2.length(), t)) {
+    int c2 = fetch(url, true, b2);
+    if (c2 == HTTP_CODE_OK && parseBoard(b2.c_str(), b2.length(), t)) {
       netSetClockFromRelay(t.ts);
       nextPollAt = millis() + 2000;
       Serial.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
@@ -137,9 +139,11 @@ static bool validMockName(const char *n) {
 
 static void doMock(const char *name) {
   String body;
-  int code = fetch(urlWith((String("?mock=") + name).c_str()), false, body);
+  char url[160];
+  boardUrlBuf(url, sizeof url, name);
+  int code = fetch(url, false, body);
   BillsState s;
-  if (code == HTTP_CODE_OK && parseBills(body.c_str(), body.length(), s)) {
+  if (code == HTTP_CODE_OK && parseBoard(body.c_str(), body.length(), s)) {
     Lock l;
     latest = s;
     mockActive = status.mock = true;
@@ -152,9 +156,23 @@ static void doMock(const char *name) {
 
 static void doList() {
   String body;
-  int code = fetch(urlWith("?mock=list"), false, body);
-  if (code == HTTP_CODE_OK) Serial.println(body);
-  else Serial.printf("mock list: failed http=%d\n", code);
+  char url[160];
+  boardListUrl(url, sizeof url, RELAY_BASE);
+  int code = fetch(url, false, body, true);   // "list" is not a case name, so the relay answers 400 + the names
+  if (code == HTTP_CODE_OK || code == HTTP_CODE_BAD_REQUEST) {
+    JsonDocument doc;
+    JsonArrayConst names;
+    if (!deserializeJson(doc, body.c_str(), body.length())) names = doc["valid"]["bills"].as<JsonArrayConst>();
+    if (names.isNull()) {
+      Serial.printf("mock list: unexpected reply http=%d\n", code);
+      return;
+    }
+    Serial.print("mock cases:");
+    for (JsonVariantConst n : names) Serial.printf(" %s", n.as<const char *>() ? n.as<const char *>() : "?");
+    Serial.println();
+  } else {
+    Serial.printf("mock list: failed http=%d\n", code);
+  }
 }
 
 static void pollTask(void *) {

@@ -1,5 +1,6 @@
 #pragma once
 // Parsed relay contract (SPEC section 4) in fixed-size buffers: no heap, safe to copy.
+#include <ArduinoJson.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -44,7 +45,15 @@ struct BillsState {
   bool stale = false;
 };
 
-// Parses a relay /bills body. Returns false (and leaves `out` untouched) if the body is not a JSON
+// Reads one bills block (a JSON object). Same rules as parseBills; the field reads live here.
+bool parseBillsObject(JsonObjectConst o, BillsState &out);
+
+// Parses a relay /board body: requires root["bills"] to be an object and reads it with parseBillsObject. The
+// envelope's top-level ts/poll (poll clamped) replace the block's when present. Returns false and leaves `out`
+// untouched on any failure.
+bool parseBoard(const char *json, size_t len, BillsState &out);
+
+// Parses a bare bills block body. Returns false (and leaves `out` untouched) if the body is not a JSON
 // object with a recognised "state". Missing/null/wrongly-typed fields get defaults; unknown fields
 // are ignored.
 bool parseBills(const char *json, size_t len, BillsState &out);

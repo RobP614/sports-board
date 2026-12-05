@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unity.h>
 
+#include "../gen/board_cases.h"
 #include "../gen/expected_anims.h"
 #include "../gen/expected_frames.h"
 #include "../gen/relay_cases.h"
@@ -18,6 +19,7 @@
 #include "model/eastern.h"
 #include "model/event_player.h"
 #include "model/ota_policy.h"
+#include "model/relay_url.h"
 #include "model/semver.h"
 #include "model/soak_stats.h"
 #include "render/anim.h"
@@ -2141,6 +2143,119 @@ static void test_soak_stats() {
 }
 
 
+// ------------------------------------------------------------------ Phase 3.2: GET /board
+static const char *boardJson(const char *name) {
+  for (int i = 0; i < BOARD_CASE_COUNT; i++)
+    if (!strcmp(BOARD_CASES[i].name, name)) return BOARD_CASES[i].json;
+  TEST_FAIL_MESSAGE(name);
+  return nullptr;
+}
+
+void test_board_live_fixture_parses() {
+  const char *j = boardJson("board-live-20261205");
+  BillsState s;
+  TEST_ASSERT_TRUE(parseBoard(j, strlen(j), s));
+  TEST_ASSERT_TRUE(s.valid);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)s.state);
+  TEST_ASSERT_EQUAL_STRING("NE", s.oppAbbr);
+  TEST_ASSERT_EQUAL_STRING("SUN 12/6", s.nextDay);
+  TEST_ASSERT_EQUAL_STRING("4:25 PM", s.nextTime);
+  TEST_ASSERT_EQUAL_INT64(1796488916, s.ts);
+  TEST_ASSERT_EQUAL(900, s.poll);
+}
+
+void test_board_mock_td_live_parses() {
+  const char *j = boardJson("board-mock-td-live");
+  TEST_ASSERT_EQUAL(1084, (int)strlen(j));
+  BillsState s;
+  TEST_ASSERT_TRUE(parseBoard(j, strlen(j), s));
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
+  TEST_ASSERT_EQUAL_STRING("401873105640", s.eventId);
+  TEST_ASSERT_EQUAL_STRING("TD", s.eventType);
+}
+
+void test_board_uses_top_level_poll_and_ts() {
+  const char *j =
+      R"({"v":1,"ts":1796500000,"poll":10,"bills":{"v":1,"state":"pre","buf":{"score":0,"to":3,"rec":"10-1"},)"
+      R"("opp":{"abbr":"NE","name":"PATRIOTS","score":0,"to":3,"bg":"C60C30","fg":"FFFFFF"},"home":false,)"
+      R"("q":"","clock":"","poss":null,"dd":"","spot":"","redzone":false,"event":null,)"
+      R"("next":{"day":"SUN 12/6","time":"4:25 PM","opp":"AT PATRIOTS","tv":"CBS","kickoff":1796592300},)"
+      R"("poll":900,"ts":1796488916}})";
+  BillsState s;
+  TEST_ASSERT_TRUE(parseBoard(j, strlen(j), s));
+  TEST_ASSERT_EQUAL(10, s.poll);
+  TEST_ASSERT_EQUAL_INT64(1796500000, s.ts);
+  // top-level poll goes through the clamp
+  const char *k = R"({"ts":5,"poll":1,"bills":{"state":"none","poll":900,"ts":7}})";
+  TEST_ASSERT_TRUE(parseBoard(k, strlen(k), s));
+  TEST_ASSERT_EQUAL(5, s.poll);
+  TEST_ASSERT_EQUAL_INT64(5, s.ts);
+  // no top-level values: the block's stay
+  const char *m = R"({"bills":{"state":"none","poll":900,"ts":7,"stale":true}})";
+  TEST_ASSERT_TRUE(parseBoard(m, strlen(m), s));
+  TEST_ASSERT_EQUAL(900, s.poll);
+  TEST_ASSERT_EQUAL_INT64(7, s.ts);
+  TEST_ASSERT_TRUE(s.stale);
+}
+
+void test_board_without_bills_is_failure() {
+  const char *bad[] = {R"({"v":1,"ts":1,"poll":60})", R"({"bills":null})", R"({"bills":[]})",
+                       R"({"bills":{"state":"weird"}})", "\"garbage\""};
+  for (const char *j : bad) {
+    BillsState s;
+    s.bufScore = 42;
+    strcpy(s.oppAbbr, "ZZ");
+    s.ts = 99;
+    s.poll = 77;
+    s.valid = true;
+    TEST_ASSERT_FALSE_MESSAGE(parseBoard(j, strlen(j), s), j);
+    TEST_ASSERT_EQUAL(42, s.bufScore);
+    TEST_ASSERT_EQUAL_STRING("ZZ", s.oppAbbr);
+    TEST_ASSERT_EQUAL_INT64(99, s.ts);
+    TEST_ASSERT_EQUAL(77, s.poll);
+    TEST_ASSERT_TRUE(s.valid);
+  }
+}
+
+void test_every_relay_case_as_board() {
+  for (int i = 0; i < RELAY_CASE_COUNT; i++) {
+    const char *name = RELAY_CASES[i].name;
+    BillsState a = parseCase(name);
+    static char wrapped[8192];
+    snprintf(wrapped, sizeof wrapped, R"({"v":1,"ts":%lld,"poll":%d,"bills":%s})", (long long)a.ts, a.poll,
+             RELAY_CASES[i].json);
+    BillsState b;
+    TEST_ASSERT_TRUE_MESSAGE(parseBoard(wrapped, strlen(wrapped), b), name);
+    TEST_ASSERT_EQUAL_MESSAGE((int)a.state, (int)b.state, name);
+    TEST_ASSERT_EQUAL_MESSAGE(a.bufScore, b.bufScore, name);
+    TEST_ASSERT_EQUAL_MESSAGE(a.oppScore, b.oppScore, name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.q, b.q, name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.clock, b.clock, name);
+    TEST_ASSERT_EQUAL_MESSAGE((int)a.poss, (int)b.poss, name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.eventId, b.eventId, name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextDay, b.nextDay, name);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextTime, b.nextTime, name);
+    TEST_ASSERT_EQUAL_MESSAGE(a.poll, b.poll, name);
+    TEST_ASSERT_EQUAL_INT64_MESSAGE(a.ts, b.ts, name);
+  }
+}
+
+void test_mock_query_shape() {
+  char buf[96];
+  boardUrl(buf, sizeof buf, "https://x", "bills-td");
+  TEST_ASSERT_EQUAL_STRING("https://x/board?mock=1&bills=bills-td", buf);
+  boardUrl(buf, sizeof buf, "https://x", nullptr);
+  TEST_ASSERT_EQUAL_STRING("https://x/board", buf);
+  boardUrl(buf, sizeof buf, "https://x", "");
+  TEST_ASSERT_EQUAL_STRING("https://x/board", buf);
+  boardListUrl(buf, sizeof buf, "https://x");
+  TEST_ASSERT_EQUAL_STRING("https://x/board?mock=1&bills=list", buf);
+  char tiny[8];   // truncates, stays terminated
+  boardUrl(tiny, sizeof tiny, "https://x", "bills-td");
+  TEST_ASSERT_EQUAL(7, (int)strlen(tiny));
+}
+
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -2218,5 +2333,11 @@ int main() {
   RUN_TEST(test_crash_keeps_only_the_newest_crashes);
   RUN_TEST(test_block_guard);
   RUN_TEST(test_soak_stats);
+  RUN_TEST(test_board_live_fixture_parses);
+  RUN_TEST(test_board_mock_td_live_parses);
+  RUN_TEST(test_board_uses_top_level_poll_and_ts);
+  RUN_TEST(test_board_without_bills_is_failure);
+  RUN_TEST(test_every_relay_case_as_board);
+  RUN_TEST(test_mock_query_shape);
   return UNITY_END();
 }

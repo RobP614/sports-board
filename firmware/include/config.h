@@ -42,7 +42,7 @@ constexpr uint8_t CAL_MAX   = BRIGHTNESS_CAP;
 
 // ---- Network / relay (Phase 3) ----
 #define RELAY_BASE "https://sports-board-relay.robp614.workers.dev"
-constexpr const char *RELAY_URL = RELAY_BASE "/bills";
+constexpr const char *RELAY_URL = RELAY_BASE "/board";
 // OTA manifest for this build's channel: {version,url,sha256} (SPEC section 4).
 constexpr const char *OTA_MANIFEST_URL = RELAY_BASE "/firmware/" BB_CHANNEL ".json";
 constexpr const char *WIFI_AP_SSID = "SPORTS-BOARD";   // captive-portal AP, open (no password)
