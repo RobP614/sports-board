@@ -326,7 +326,8 @@ describe("GET /board sabres block", () => {
     expect(body.roc).toBeDefined();
     expect(body.bills.stale).toBe(true);
     expect(body.sabres.stale).toBe(true);
-    expect(body.sabres).toEqual({ ...emptyHockey("nhl"), stale: true });
+    expect(body.sabres).toEqual({ ...emptyHockey("nhl"), poll: 60, stale: true });
+    expect(body.poll).toBe(60); // a failure fallback must not tell the board to wait 6 h
     // In Phase 1 the roc block is a fresh emptyHockey placeholder (never stale), so the top-level stale (all three
     // blocks last-good, SPEC §7.4) cannot fire until the Amerks block is built in Phase 2.
     expect(body.roc.stale).toBeUndefined();
@@ -406,7 +407,39 @@ describe("GET /board sabres block", () => {
   it("NHL down with no last-good -> empty sabres block, stale:true", async () => {
     up.nhl = {};
     const body = (await (await get("/board")).json()) as BoardResponse;
-    expect(body.sabres).toMatchObject({ state: "none", src: "nhl", stale: true, poll: 21600 });
+    expect(body.sabres).toMatchObject({ state: "none", src: "nhl", stale: true, poll: 60 });
+  });
+
+  it("Sabres-only failure while Bills is offseason (poll 21600) -> top-level poll 60", async () => {
+    const sb = caseByName("pregame-week").scoreboard;
+    sb.events = sb.events.filter((e: { shortName: string }) => !/BUF/.test(e.shortName));
+    up.scoreboard = sb;
+    up.nhl = {}; // NHL down, ESPN NHL 404 -> sabres empty fallback
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.bills).toMatchObject({ state: "none", poll: 21600 });
+    expect(body.sabres).toMatchObject({ state: "none", stale: true, poll: 60 });
+    expect(body.poll).toBe(60);
+  });
+
+  it("a genuine none (upstream answered) keeps poll 21600", () => {
+    expect(emptyHockey("nhl").poll).toBe(21600);
+  });
+
+  it("upstream fetches cache successes only (NHL and ESPN cf options)", async () => {
+    up.espnNhl = espnNhlScoreboard;
+    await get("/board");
+    const fetchMock = fetch as unknown as { mock: { calls: [RequestInfo | URL, RequestInit?][] } };
+    const cfFor = (u: string) => {
+      const c = fetchMock.mock.calls.find(([i]) => (typeof i === "string" ? i : i instanceof URL ? i.href : i.url) === u);
+      return (c?.[1] as { cf?: Record<string, unknown> } | undefined)?.cf;
+    };
+    for (const u of [NHL.schedule, ESPN_URLS.scoreboard]) {
+      const cf = cfFor(u);
+      expect(cf, u).toBeDefined();
+      expect(cf).toMatchObject({ cacheEverything: true, cacheTtlByStatus: { "300-599": -1 } });
+      expect(cf).not.toHaveProperty("cacheTtl");
+    }
+    expect(cfFor(NHL.schedule)?.cacheTtlByStatus).toMatchObject({ "200-299": expect.any(Number) });
   });
 });
 
@@ -481,7 +514,7 @@ describe("GET /firmware/:channel.json", () => {
     expect(await res.json()).toEqual(manifest());
     expect(calls).toHaveLength(1);
     expect(calls[0].init?.redirect).toBe("follow");
-    expect((calls[0].init as { cf?: { cacheTtl?: number } }).cf?.cacheTtl).toBe(300);
+    expect((calls[0].init as { cf?: unknown }).cf).toEqual({ cacheTtlByStatus: { "200-299": 300, "300-599": -1 }, cacheEverything: true });
   });
 
   it("stable reads stable.json; the channels repo comes from FW_REPO; sha is lowercased; extra fields dropped", async () => {

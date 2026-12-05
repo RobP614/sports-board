@@ -42,7 +42,7 @@ async function handleBoard(url: URL, env: Env): Promise<Response> {
       async () => buildBills(await fetchInputs(), nowMs),
       () => ({ ...emptyResponse(nowMs), poll: 60 }),
     ),
-    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => buildSabres(Math.floor(nowMs / 1000)), () => emptyHockey("nhl")),
+    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => buildSabres(Math.floor(nowMs / 1000)), () => ({ ...emptyHockey("nhl"), poll: 60 })), // failure fallback: retry soon (a genuine none keeps 21600)
   ]);
   return json(composeBoard({ bills, sabres, roc: emptyHockey("web") }, nowMs)); // always 200 for the board
 }
@@ -89,7 +89,7 @@ async function fetchChannelManifest(channel: "beta" | "stable", env: Env): Promi
       signal: ctrl.signal,
       redirect: "follow", // release assets 302 to a CDN host
       headers: { accept: "application/json" },
-      cf: { cacheTtl: 300, cacheEverything: true },
+      cf: { cacheTtlByStatus: { "200-299": 300, "300-599": -1 }, cacheEverything: true },
     });
     if (!res.ok) return null;
     return validManifest(JSON.parse(await res.text()));

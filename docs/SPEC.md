@@ -238,6 +238,10 @@ amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 - Each block is fetched in parallel with its own 3 s deadline (board HTTP timeout 5 s) and has its own last-good copy (7 days).
 - One upstream failing affects one block: served from last-good with `"stale": true`; the other two stay fresh. Never a 5xx if any
   body can be built. Top-level `stale` only when all three are last-good.
+- Caveat: on workers.dev the Cache API is a no-op, so per-block last-good lives in isolate memory only (lost on a cold isolate).
+  The board therefore keeps its own last good data per team, and a stale or empty block never replaces good data on the board
+  (§9 "keep last good data per team"). A block served as the empty failure fallback carries `poll: 60`, not 21600. KV or a
+  custom-domain route is a later option and needs Rob's OK.
 - Amerks ladder: HockeyTech (Worker secret) -> amerks.com HTML (`detail:false`, no record) -> last-good.
 - Board: keeps last good data per team; a live block stale for 3 minutes keeps its screen with the clock hidden; after 2 minutes fully
   offline, NO INTERNET.

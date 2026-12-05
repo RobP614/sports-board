@@ -22,7 +22,7 @@ async function getJson(url: string, cacheTtl: number): Promise<Json> {
     const res = await fetch(url, {
       signal: ctrl.signal,
       headers: { accept: "application/json" },
-      cf: { cacheTtl, cacheEverything: true },
+      cf: { cacheTtlByStatus: { "200-299": cacheTtl, "300-599": -1 }, cacheEverything: true },
     });
     if (!res.ok) throw new Error(`ESPN ${res.status} for ${url}`);
     return await res.json(); // body read stays under the same timeout

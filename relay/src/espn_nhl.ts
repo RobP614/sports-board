@@ -180,7 +180,7 @@ export async function fetchSabresEspn(nowS: number): Promise<HockeyBlock> {
     const res = await fetch(ESPN_NHL.scoreboard, {
       signal: ctrl.signal,
       headers: UPSTREAM_HEADERS,
-      cf: { cacheTtl: SCOREBOARD_TTL_S, cacheEverything: true },
+      cf: { cacheTtlByStatus: { "200-299": SCOREBOARD_TTL_S, "300-599": -1 }, cacheEverything: true },
     });
     if (!res.ok) throw new Error(`ESPN NHL ${res.status}`);
     scoreboard = await res.json();

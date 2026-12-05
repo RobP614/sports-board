@@ -228,7 +228,7 @@ async function getJson(url: string, cacheTtl: number): Promise<Json> {
       signal: ctrl.signal,
       redirect: "follow", // several NHL endpoints 307 to a dated URL
       headers: UPSTREAM_HEADERS,
-      cf: { cacheTtl, cacheEverything: true },
+      cf: { cacheTtlByStatus: { "200-299": cacheTtl, "300-599": -1 }, cacheEverything: true },
     });
     if (!res.ok) throw new Error(`NHL ${res.status} for ${url}`);
     return await res.json();
