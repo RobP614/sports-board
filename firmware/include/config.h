@@ -125,3 +125,13 @@ constexpr uint32_t IDLE_NEXT_MS = 12000;     // 8.2 #4: NEXT cards, soonest firs
 constexpr uint32_t IDLE_CLOCK_MS = 10000;    // 8.2 #5: clock card (slogan advances one team per cycle)
 constexpr uint32_t CLOCK_ONLY_MS = 60000;    // 8.2 #5: the clock card when it is the only card
 constexpr int64_t PREGAME_FOCUS_S = 1800;    // 8.2 pre-game focus: inside 30 min before a start, only game-day cards
+
+// Live playlist (SPEC 8.3): featured game F + peeks; dwell per card.
+constexpr uint32_t LIVE_HOLD_MS = 1000;         // 8.3 one live game in play: F holds (the one-card list repeats)
+constexpr uint32_t LIVE_BREAK_F_MS = 12000;     // 8.3 one live game in a break: F break screen 12 s ...
+constexpr uint32_t LIVE_BREAK_OTHER_MS = 6000;  // ... then one other card (Final / Today / Next of other teams) 6 s
+constexpr uint32_t LIVE2_F_MS = 20000;          // 8.3 two live games: F 20 s
+constexpr uint32_t LIVE2_PEEK_MS = 8000;        // 8.3 two live games: the other 8 s (also every fresh-final card, 8.3/8.5)
+constexpr uint32_t LIVE3_F_MS = 16000;          // 8.3 three live games: F 16 s
+constexpr uint32_t LIVE3_SECOND_MS = 10000;     // 8.3 three live games: second 10 s
+constexpr uint32_t LIVE3_THIRD_MS = 8000;       // 8.3 three live games: third 8 s

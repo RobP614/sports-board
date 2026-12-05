@@ -4170,6 +4170,462 @@ void test_director_restart_and_mode_change_at_boundary() {
   TEST_ASSERT_TRUE(d.liveMode());
 }
 
+// ------------------------------------------------------------------ director: live playlist (SPEC 8.3, 8.5, 8.6)
+// A live hockey block (detail true) with a fresh poll at ms.
+static HockeyState &setLiveHockey(KeptBoard &k, Team t, bool brk, uint32_t ms) {
+  HockeyState &h = setHockey(k, t, GameState::In, true, 0);
+  h.brk = brk;
+  k.freshMs[(int)t] = ms;
+  return h;
+}
+
+// nextCard for live tests: every tick, teams in `freshMask` (bit = 1 << (int)Team) that are "in" get a fresh poll,
+// so they do not go stale over long runs.
+static Card nextLiveCard(Director &d, PhaseTracker &p, KeptBoard &k, int64_t now, uint32_t &ms,
+                         const Team order[3] = DEF_ORDER, int freshMask = 7) {
+  const uint32_t start = d.cardStartMs();
+  for (int i = 0; i < 100000; i++) {
+    ms += 100;
+    for (int t = 0; t < 3; t++) {
+      const GameState st = t == 0 ? k.b.bills.state : hockeyOf(k.b, (Team)t).state;
+      if ((freshMask & (1 << t)) && st == GameState::In) k.freshMs[t] = ms;
+    }
+    p.update(k, now, ms);
+    const Card c = d.tick(p, order, now, ms);
+    if (d.cardStartMs() != start) return c;
+  }
+  TEST_FAIL_MESSAGE("no new card");
+  return Card();
+}
+
+void test_live_single_in_play_holds() {
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setBills(k, GameState::Pre, sun(13));
+  setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
+  PhaseTracker p;
+  p.update(k, sat(19), ms);
+  Card out[8];
+  int cursor = 0;
+  Team f = Team::Bills;
+  TEST_ASSERT_EQUAL(1, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Live, Team::Sabres, LIVE_HOLD_MS, out[0], "hold");
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)f);
+
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(19), ms);
+  assertCard(CardKind::Live, Team::Sabres, LIVE_HOLD_MS, c, "first");
+  TEST_ASSERT_TRUE(d.liveMode());
+  for (int i = 1; i <= 30; i++) {
+    c = nextLiveCard(d, p, k, sat(19), ms);
+    assertCard(CardKind::Live, Team::Sabres, LIVE_HOLD_MS, c, "still holding");
+    TEST_ASSERT_EQUAL_UINT32(1000 + i * LIVE_HOLD_MS, d.cardStartMs());
+  }
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)d.featured());
+  TEST_ASSERT_TRUE(d.isFeatured(Team::Sabres));
+  TEST_ASSERT_FALSE(d.isFeatured(Team::Bills));
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)d.clockTeam());   // the clock team does not advance in live mode
+}
+
+void test_live_single_break_rotates_others_no_clock() {
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Sabres, true, ms);
+  setBills(k, GameState::Pre, sun(13));                                    // Next
+  setHockey(k, Team::Amerks, GameState::Post, true, sun(15)).usScore = 3;   // Final (not fresh: first seen post)
+  PhaseTracker p;
+  p.update(k, sat(20), ms);
+  Card out[8];
+  Team f = Team::Bills;
+  int cursor = 0;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)f);
+  assertCard(CardKind::Live, Team::Sabres, LIVE_BREAK_F_MS, out[0], "F break");
+  assertCard(CardKind::Final, Team::Amerks, LIVE_BREAK_OTHER_MS, out[1], "other 0: final");
+  cursor = 1;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Next, Team::Bills, LIVE_BREAK_OTHER_MS, out[1], "other 1: next");
+  cursor = 2;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Final, Team::Amerks, LIVE_BREAK_OTHER_MS, out[1], "other wraps");
+  TEST_ASSERT_EQUAL(0, cursor);   // written back in range
+
+  // director: F 12 s, other 6 s, the other card advancing one per cycle; never a clock card
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(20), ms);
+  assertCard(CardKind::Live, Team::Sabres, LIVE_BREAK_F_MS, c, "F");
+  const CardKind kinds[4] = {CardKind::Final, CardKind::Next, CardKind::Final, CardKind::Next};
+  const Team teams[4] = {Team::Amerks, Team::Bills, Team::Amerks, Team::Bills};
+  uint32_t t = 1000;
+  for (int i = 0; i < 4; i++) {
+    c = nextLiveCard(d, p, k, sat(20), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE_BREAK_F_MS, d.cardStartMs());
+    assertCard(kinds[i], teams[i], LIVE_BREAK_OTHER_MS, c, "other card");
+    TEST_ASSERT_TRUE(d.isFeatured(Team::Sabres));   // F stays featured while another card shows
+    TEST_ASSERT_FALSE(d.isFeatured(teams[i]));
+    c = nextLiveCard(d, p, k, sat(20), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE_BREAK_OTHER_MS, d.cardStartMs());
+    assertCard(CardKind::Live, Team::Sabres, LIVE_BREAK_F_MS, c, "F again");
+  }
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)d.clockTeam());
+
+  // Today counts; an AtGame team never does
+  setBills(k, GameState::Pre, sat(22));   // game day
+  setHockey(k, Team::Amerks, GameState::In, false, 0);
+  p.update(k, sat(20), ms);
+  cursor = 0;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Today, Team::Bills, LIVE_BREAK_OTHER_MS, out[1], "today");
+  cursor = 1;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Today, Team::Bills, LIVE_BREAK_OTHER_MS, out[1], "only today, no atgame");
+
+  // no other card at all: F holds as in play
+  setBills(k, GameState::None, 0);
+  p.update(k, sat(20), ms);
+  TEST_ASSERT_EQUAL(1, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Live, Team::Sabres, LIVE_HOLD_MS, out[0], "nothing else: hold");
+}
+
+void test_live_two_featured_by_order() {
+  // SPEC 8.8 7:05 PM: Amerks (away, detail) and Sabres both in play -> Amerks featured 20 s, Sabres peek 8 s.
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setLiveHockey(k, Team::Amerks, false, ms);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(19, 5), ms);
+  Card out[8];
+  Team f = Team::Bills;
+  int cursor = 0;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)f);
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, out[0], "F");
+  assertCard(CardKind::Peek, Team::Sabres, LIVE2_PEEK_MS, out[1], "peek");
+  const Team sabresFirst[3] = {Team::Sabres, Team::Bills, Team::Amerks};
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, sabresFirst, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)f);
+  assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, out[0], "order decides F");
+  assertCard(CardKind::Peek, Team::Amerks, LIVE2_PEEK_MS, out[1], "order decides peek");
+
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(19, 5), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "first");
+  uint32_t t = 1000;
+  for (int i = 0; i < 3; i++) {
+    c = nextLiveCard(d, p, k, sat(19, 5), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE2_F_MS, d.cardStartMs());
+    assertCard(CardKind::Peek, Team::Sabres, LIVE2_PEEK_MS, c, "peek");
+    TEST_ASSERT_TRUE(d.isFeatured(Team::Amerks));    // featured() is F, not the team on screen
+    TEST_ASSERT_FALSE(d.isFeatured(Team::Sabres));
+    TEST_ASSERT_EQUAL((int)Team::Amerks, (int)d.featured());
+    c = nextLiveCard(d, p, k, sat(19, 5), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE2_PEEK_MS, d.cardStartMs());
+    assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "F again");
+  }
+}
+
+void test_live_break_handover_and_takeback() {
+  // SPEC 8.8 7:45 PM: Amerks intermission, Sabres in play -> Sabres 20 s, Amerks END 1ST 8 s; back at the next
+  // boundary after play resumes.
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setLiveHockey(k, Team::Amerks, false, ms);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(19, 45), ms);
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(19, 45), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "amerks F");
+  hockeyOf(k.b, Team::Amerks).brk = true;   // intermission starts during the Amerks card
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  uint32_t t = 1000 + LIVE2_F_MS;   // the Amerks card is not cut: F changes at the boundary
+  TEST_ASSERT_EQUAL_UINT32(t, d.cardStartMs());
+  assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, c, "handover: sabres 20");
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)d.featured());
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += LIVE2_F_MS, d.cardStartMs());
+  assertCard(CardKind::Peek, Team::Amerks, LIVE2_PEEK_MS, c, "amerks peek 8");
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += LIVE2_PEEK_MS, d.cardStartMs());
+  assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, c, "sabres 20 again");
+  hockeyOf(k.b, Team::Amerks).brk = false;   // play resumes during the Sabres card
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += LIVE2_F_MS, d.cardStartMs());
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "takeback: amerks 20");
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)d.featured());
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += LIVE2_F_MS, d.cardStartMs());
+  assertCard(CardKind::Peek, Team::Sabres, LIVE2_PEEK_MS, c, "sabres peek");
+
+  // takeback when play resumes during the Amerks peek: at the end of the peek, Amerks 20
+  hockeyOf(k.b, Team::Amerks).brk = true;
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, c, "handover 2");
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  assertCard(CardKind::Peek, Team::Amerks, LIVE2_PEEK_MS, c, "amerks peek 2");
+  t = d.cardStartMs();
+  hockeyOf(k.b, Team::Amerks).brk = false;
+  c = nextLiveCard(d, p, k, sat(19, 45), ms);
+  TEST_ASSERT_EQUAL_UINT32(t + LIVE2_PEEK_MS, d.cardStartMs());
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "takeback after the peek");
+}
+
+void test_live_three_games_16_10_8() {
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setLiveHockey(k, Team::Amerks, false, ms);
+  setBills(k, GameState::In, 0, "Q2");
+  k.freshMs[(int)Team::Bills] = ms;
+  PhaseTracker p;
+  p.update(k, sat(19, 30), ms);
+  Card out[8];
+  Team f = Team::Bills;
+  int cursor = 0;
+  TEST_ASSERT_EQUAL(3, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)f);
+  assertCard(CardKind::Live, Team::Amerks, LIVE3_F_MS, out[0], "F 16");
+  assertCard(CardKind::Peek, Team::Bills, LIVE3_SECOND_MS, out[1], "second 10");
+  assertCard(CardKind::Peek, Team::Sabres, LIVE3_THIRD_MS, out[2], "third 8");
+
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(19, 30), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE3_F_MS, c, "first");
+  uint32_t t = 1000;
+  for (int i = 0; i < 2; i++) {
+    c = nextLiveCard(d, p, k, sat(19, 30), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE3_F_MS, d.cardStartMs());
+    assertCard(CardKind::Peek, Team::Bills, LIVE3_SECOND_MS, c, "bills peek");
+    c = nextLiveCard(d, p, k, sat(19, 30), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE3_SECOND_MS, d.cardStartMs());
+    assertCard(CardKind::Peek, Team::Sabres, LIVE3_THIRD_MS, c, "sabres peek");
+    c = nextLiveCard(d, p, k, sat(19, 30), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE3_THIRD_MS, d.cardStartMs());   // 34 s cycle
+    assertCard(CardKind::Live, Team::Amerks, LIVE3_F_MS, c, "F again");
+  }
+
+  // Amerks in a break: F = Bills (next in order in play); second and third keep `order`
+  hockeyOf(k.b, Team::Amerks).brk = true;
+  p.update(k, sat(19, 30), ms);
+  TEST_ASSERT_EQUAL(3, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)f);
+  assertCard(CardKind::Live, Team::Bills, LIVE3_F_MS, out[0], "F bills");
+  assertCard(CardKind::Peek, Team::Amerks, LIVE3_SECOND_MS, out[1], "amerks second");
+  assertCard(CardKind::Peek, Team::Sabres, LIVE3_THIRD_MS, out[2], "sabres third");
+
+  // two live + a fresh final: the final is last (even when first in order), 8 s
+  KeptBoard j;
+  setLiveHockey(j, Team::Amerks, false, ms);
+  setLiveHockey(j, Team::Sabres, false, ms);
+  setBills(j, GameState::In, 0, "Q3");
+  j.freshMs[(int)Team::Bills] = ms;
+  PhaseTracker q;
+  q.update(j, sat(21, 30), ms);
+  setHockey(j, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;
+  q.update(j, sat(21, 40), ms + 100);
+  TEST_ASSERT_TRUE(q.view(Team::Sabres).fresh);
+  const Team sabresFirst[3] = {Team::Sabres, Team::Bills, Team::Amerks};
+  TEST_ASSERT_EQUAL(3, buildLivePlaylist(q, sabresFirst, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)f);
+  assertCard(CardKind::Live, Team::Bills, LIVE3_F_MS, out[0], "F bills 16");
+  assertCard(CardKind::Peek, Team::Amerks, LIVE3_SECOND_MS, out[1], "amerks peek 10");
+  assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, out[2], "fresh final last, 8");
+  // one live + two fresh finals: each final 8 s
+  setBills(j, GameState::Post, sun(13));
+  q.update(j, sat(21, 41), ms + 200);
+  TEST_ASSERT_TRUE(q.view(Team::Bills).fresh);
+  TEST_ASSERT_EQUAL(3, buildLivePlaylist(q, sabresFirst, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)f);
+  assertCard(CardKind::Live, Team::Amerks, LIVE3_F_MS, out[0], "F amerks 16");
+  assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, out[1], "final 8 (order)");
+  assertCard(CardKind::Final, Team::Bills, LIVE2_PEEK_MS, out[2], "final 8");
+}
+
+void test_live_stale_counts_as_break_for_featuring() {
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Amerks, false, 0);   // never fresh -> stale
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(19, 30), ms);
+  TEST_ASSERT_TRUE(p.view(Team::Amerks).stale);
+  Card out[8];
+  Team f = Team::Bills;
+  int cursor = 0;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)f);
+  assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, out[0], "in-play sabres featured");
+  assertCard(CardKind::Peek, Team::Amerks, LIVE2_PEEK_MS, out[1], "stale amerks peeks");
+
+  // the director: Amerks goes stale after LIVE_STALE_MS without a fresh poll -> handover at the boundary
+  KeptBoard j;
+  ms = 1000;
+  setLiveHockey(j, Team::Amerks, false, ms);
+  setLiveHockey(j, Team::Sabres, false, ms);
+  setBills(j, GameState::Pre, sun(13));
+  PhaseTracker q;
+  q.update(j, sat(19, 30), ms);
+  Director d;
+  Card c = d.tick(q, DEF_ORDER, sat(19, 30), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "amerks F while fresh");
+  const int sabresOnly = 1 << (int)Team::Sabres;
+  for (int i = 0; i < 40 && d.featured() == Team::Amerks; i++)
+    c = nextLiveCard(d, q, j, sat(19, 30), ms, DEF_ORDER, sabresOnly);
+  TEST_ASSERT_TRUE(q.view(Team::Amerks).stale);
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)d.featured());
+  assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, c, "sabres F once amerks is stale");
+  TEST_ASSERT_TRUE(ms - 1000 >= LIVE_STALE_MS);
+
+  // all live games stale: the first live team in order
+  KeptBoard s;
+  setLiveHockey(s, Team::Amerks, false, 0);
+  setLiveHockey(s, Team::Sabres, false, 0);
+  PhaseTracker r;
+  r.update(s, sat(19, 30), 5000);
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(r, DEF_ORDER, 5000, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)f);
+  // a single stale game counts as in a break: F break screen and other cards
+  setBills(s, GameState::Pre, sun(13));
+  setHockey(s, Team::Amerks, GameState::Pre, false, sun(15));
+  r.update(s, sat(19, 30), 5000);
+  cursor = 0;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(r, DEF_ORDER, 5000, cursor, f, out));
+  assertCard(CardKind::Live, Team::Sabres, LIVE_BREAK_F_MS, out[0], "stale single: break screen");
+  assertCard(CardKind::Next, Team::Bills, LIVE_BREAK_OTHER_MS, out[1], "stale single: other card");
+}
+
+void test_live_fresh_final_takes_peek_slot_3min_then_leaves() {
+  // SPEC 8.8 9:40 PM: Sabres win while Amerks is live -> the final takes the peek slot for 3 min, then Amerks alone.
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setLiveHockey(k, Team::Amerks, false, ms);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(21, 40), ms);
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(21, 40), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "amerks F");
+  c = nextLiveCard(d, p, k, sat(21, 40), ms);
+  assertCard(CardKind::Peek, Team::Sabres, LIVE2_PEEK_MS, c, "sabres peek");
+  // the Sabres game ends during its peek: the peek no longer fits and is cut at once
+  setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;
+  const uint32_t postMs = ms + 100;
+  c = nextLiveCard(d, p, k, sat(21, 40), ms);
+  TEST_ASSERT_EQUAL_UINT32(postMs, d.cardStartMs());
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).fresh);
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "cut back to F");
+  int finals = 0;
+  uint32_t t = postMs;
+  for (;;) {
+    c = nextLiveCard(d, p, k, sat(21, 40), ms);
+    if (c.dwellMs == LIVE_HOLD_MS) break;
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE2_F_MS, d.cardStartMs());
+    assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, c, "final in the peek slot, 8 s");
+    TEST_ASSERT_TRUE(p.view(Team::Sabres).fresh);
+    finals++;
+    c = nextLiveCard(d, p, k, sat(21, 40), ms);
+    TEST_ASSERT_EQUAL_UINT32(t += LIVE2_PEEK_MS, d.cardStartMs());
+    assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "F 20");
+  }
+  // 28 s cycles from postMs: finals at +20 s, +48 s, ..., +160 s (6); the F card started at +168 s ends at +188 s,
+  // after the fresh window: from then on Amerks holds alone
+  TEST_ASSERT_EQUAL(6, finals);
+  TEST_ASSERT_EQUAL_UINT32(postMs + 188000, d.cardStartMs());
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).fresh);
+  assertCard(CardKind::Live, Team::Amerks, LIVE_HOLD_MS, c, "amerks alone holds");
+  for (int i = 0; i < 20; i++) {
+    c = nextLiveCard(d, p, k, sat(21, 40), ms);
+    assertCard(CardKind::Live, Team::Amerks, LIVE_HOLD_MS, c, "still alone");
+  }
+  // ... until F is in a break: then the (no longer fresh) final is an "other" card
+  hockeyOf(k.b, Team::Amerks).brk = true;
+  c = nextLiveCard(d, p, k, sat(21, 40), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE_BREAK_F_MS, c, "F break");
+  c = nextLiveCard(d, p, k, sat(21, 40), ms);
+  assertCard(CardKind::Final, Team::Sabres, LIVE_BREAK_OTHER_MS, c, "final as other card");
+}
+
+void test_live_amerks_home_atgame_never_slotted() {
+  // Review Focus 5 / SPEC 8.6, R5: Amerks home (detail:false) with a score, Sabres in play -> Sabres alone holds.
+  KeptBoard k;
+  uint32_t ms = 1000;
+  HockeyState &a = setHockey(k, Team::Amerks, GameState::In, false, 0);
+  a.usScore = 2;
+  a.oppScore = 1;
+  k.freshMs[(int)Team::Amerks] = ms;
+  setLiveHockey(k, Team::Sabres, false, ms);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(19, 30), ms);
+  TEST_ASSERT_EQUAL((int)Phase::AtGame, (int)p.view(Team::Amerks).phase);
+  Card out[8];
+  Team f = Team::Amerks;
+  int cursor = 0;
+  TEST_ASSERT_EQUAL(1, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)f);
+  assertCard(CardKind::Live, Team::Sabres, LIVE_HOLD_MS, out[0], "sabres alone");
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(19, 30), ms);
+  for (int i = 0; i < 10; i++) {
+    assertCard(CardKind::Live, Team::Sabres, LIVE_HOLD_MS, c, "sabres holds");
+    TEST_ASSERT_FALSE(d.isFeatured(Team::Amerks));
+    c = nextLiveCard(d, p, k, sat(19, 30), ms);
+  }
+  // Sabres intermission: other cards exclude the at-game card
+  hockeyOf(k.b, Team::Sabres).brk = true;
+  for (int i = 0; i < 6; i++) {
+    c = nextLiveCard(d, p, k, sat(19, 30), ms);
+    TEST_ASSERT_TRUE(c.team != Team::Amerks);
+    TEST_ASSERT_TRUE(c.kind != CardKind::AtGame && c.kind != CardKind::Clock);
+  }
+  // with no live game the at-game card is in the idle rotation (8.2 #3)
+  setHockey(k, Team::Sabres, GameState::Pre, true, sun(19));
+  p.update(k, sat(19, 30), ms);
+  TEST_ASSERT_FALSE(p.anyLive());
+  TEST_ASSERT_EQUAL(0, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+}
+
+void test_live_to_idle_when_last_game_ends() {
+  // SPEC 8.8 9:50 PM: the last live game goes final -> that final alone 3 min, then the idle rotation.
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Amerks, false, ms);
+  setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;   // seen post at 21:40: not fresh
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, sat(21, 40), ms);
+  Director d;
+  Card c = d.tick(p, DEF_ORDER, sat(21, 40), ms);
+  assertCard(CardKind::Live, Team::Amerks, LIVE_HOLD_MS, c, "amerks alone");
+  for (int i = 0; i < 5; i++) c = nextLiveCard(d, p, k, sat(21, 40), ms);
+  HockeyState &a = setHockey(k, Team::Amerks, GameState::Post, true, sun(15));
+  a.usScore = 3;
+  a.oppScore = 2;
+  ms += 50;   // mid-card: the live card no longer fits, so the cut is immediate
+  p.update(k, sat(21, 50), ms);
+  c = d.tick(p, DEF_ORDER, sat(21, 50), ms);
+  TEST_ASSERT_EQUAL_UINT32(ms, d.cardStartMs());
+  TEST_ASSERT_FALSE(d.liveMode());
+  assertCard(CardKind::Final, Team::Amerks, FINAL_FRESH_MS, c, "fresh final alone 3 min");
+  uint32_t t = ms;
+  c = nextCard(d, p, k, sat(21, 50), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += FINAL_FRESH_MS, d.cardStartMs());
+  assertCard(CardKind::Final, Team::Amerks, IDLE_FINAL_MS, c, "amerks final 10");
+  c = nextCard(d, p, k, sat(21, 50), ms);
+  TEST_ASSERT_EQUAL_UINT32(t += IDLE_FINAL_MS, d.cardStartMs());
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, c, "sabres final 10");
+  c = nextCard(d, p, k, sat(21, 50), ms);
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next");
+  c = nextCard(d, p, k, sat(21, 50), ms);
+  assertCard(CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, c, "clock: slogan not advanced by live mode");
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -4335,5 +4791,14 @@ int main() {
   RUN_TEST(test_idle_card_cut_when_phase_changes);
   RUN_TEST(test_idle_no_clock_shows_next_and_clock_cards);
   RUN_TEST(test_director_restart_and_mode_change_at_boundary);
+  RUN_TEST(test_live_single_in_play_holds);
+  RUN_TEST(test_live_single_break_rotates_others_no_clock);
+  RUN_TEST(test_live_two_featured_by_order);
+  RUN_TEST(test_live_break_handover_and_takeback);
+  RUN_TEST(test_live_three_games_16_10_8);
+  RUN_TEST(test_live_stale_counts_as_break_for_featuring);
+  RUN_TEST(test_live_fresh_final_takes_peek_slot_3min_then_leaves);
+  RUN_TEST(test_live_amerks_home_atgame_never_slotted);
+  RUN_TEST(test_live_to_idle_when_last_game_ends);
   return UNITY_END();
 }

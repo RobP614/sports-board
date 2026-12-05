@@ -1,7 +1,6 @@
 #pragma once
 // Director (SPEC 8.2, 8.3): which card is on screen. Portable: time injected, fixed arrays, no heap.
-// Task 5.3 = cards, the idle playlist and card boundaries. The live playlist (8.3) plugs into Director's
-// buildPlaylist seam in Task 5.4; until then live mode shows the idle playlist.
+// Task 5.3 = cards, the idle playlist and card boundaries; Task 5.4 = the live playlist (8.3, 8.5 finals while live).
 #include <stdint.h>
 
 #include "phase.h"
@@ -26,6 +25,24 @@ inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && 
 //      teams' Today cards, soonest first, IDLE_TODAY_MS each.
 int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[8]);
 
+// Live playlist, SPEC 8.3 / 8.5 / 8.6, into out[] (at most 8); returns the count, 0 when no team is LIVE.
+// `order` = the relay's team order (a missing or repeated team is filled in Team order).
+//   F (featured, written to `featured`): the first team in `order` that is LIVE and in play (not brk, not stale);
+//   if none is in play, the first LIVE team in `order`. Stale counts as a break (8.1).
+//   Participants: LIVE teams, then teams whose final is fresh (R3) - always after the live ones. ATGAME teams never
+//   take a slot (8.6, R5).
+//   1 participant, F in play:  [Live F LIVE_HOLD_MS] (the list repeats, so F holds the screen).
+//   1 participant, F in break: [Live F LIVE_BREAK_F_MS, other LIVE_BREAK_OTHER_MS]; "other" = othersCursor-th
+//                              (modulo, written back in range) of the other teams' Final (newest first), Today and
+//                              Next (soonest first) cards. No clock, no AtGame. No other card: F holds as in play.
+//   2 participants:            [Live F LIVE2_F_MS, Peek LIVE2_PEEK_MS or fresh Final LIVE2_PEEK_MS].
+//   3 participants:            [Live F LIVE3_F_MS, second LIVE3_SECOND_MS, third LIVE3_THIRD_MS], second and third in
+//                              `order` with Final cards last; a fresh Final card is always LIVE2_PEEK_MS (8 s).
+// The Director advances othersCursor once per cycle (at the wrap of a break list). nowMs is unused (the fresh
+// window comes from the tracker); kept for the interface.
+int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs, int &othersCursor, Team &featured,
+                      Card out[8]);
+
 // Does the card still fit its team's phase? Live/Peek need Live, Final needs Final, Today needs Today, AtGame needs
 // AtGame, Next needs Next, Clock always fits, None never.
 bool cardFits(const Card &c, const PhaseTracker &p);
@@ -43,10 +60,14 @@ class Director {
   //   6. The mode changes only at a boundary (so at once if the current card no longer fits).
   //   7. After a fresh-final hold (SPEC 8.2 #1 / 8.8 9:50 PM) the rebuilt list starts at index 0, so the held final
   //      gets its normal 10 s Final card; this is not a cycle wrap (clockTeam does not advance).
+  //   8. Live mode: F comes from buildLivePlaylist and changes only at a boundary; clockTeam never advances. After a
+  //      live hold card (LIVE_HOLD_MS) the rebuilt list starts at index 0 (not a wrap). In a break list
+  //      [F, other], wrapping from the other card back to F advances the other-card cursor (one other per cycle).
   const Card &tick(const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs);
   void restartAtFeatured() { restart_ = true; }
   bool liveMode() const { return live_; }
-  // Live mode: the featured game (Task 5.4). Idle mode: the team of the card on screen (clockTeam for the clock).
+  // Live mode: the featured game F (buildLivePlaylist). Idle mode: the team of the card on screen (clockTeam for
+  // the clock).
   Team featured() const { return featured_; }
   // Live mode: t == featured(). Idle mode: the team whose card is on screen; the clock card features no team.
   bool isFeatured(Team t) const;
@@ -54,7 +75,7 @@ class Director {
   uint32_t cardStartMs() const { return cardStartMs_; }
 
  private:
-  // The one mode seam: Task 5.4 replaces the live branch with buildLivePlaylist(...).
+  // The one mode seam: live -> buildLivePlaylist (idle as a fallback if it finds no LIVE team), else idle.
   int buildPlaylist(bool live, const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs,
                     Card out[8]);
 
@@ -68,4 +89,5 @@ class Director {
   bool live_ = false;
   Team featured_ = Team::Bills;
   Team clockTeam_ = Team::Bills;
+  int othersCursor_ = 0;   // live break list: which other team card is shown this cycle
 };
