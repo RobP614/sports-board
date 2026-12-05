@@ -14,8 +14,8 @@
 #include "watchdog.h"
 
 static SemaphoreHandle_t mtx = nullptr;
-static BillsState latest;           // guarded by mtx
-static BillsState realLatest;       // guarded by mtx: real data kept aside while a mock is shown
+static KeptBoard latest;            // guarded by mtx
+static KeptBoard realLatest;        // guarded by mtx: real data kept aside while a mock is shown
 static RelayStatus status;          // guarded by mtx
 static uint32_t nextPollAt = 0;     // task-private
 static bool mockActive = false;     // guarded by mtx
@@ -57,12 +57,16 @@ static int fetch(const char *url, bool insecure, String &body, bool keep400 = fa
   return code;
 }
 
-// GET /board (or its mock form when `mock` is a case name); the firmware reads only the "bills" block.
+// GET /board (or its mock form when `mock` is a case name).
 static void boardUrlBuf(char *buf, size_t n, const char *mock) { boardUrl(buf, n, RELAY_BASE, mock); }
 
-static void logPoll(const char *what, int code, const BillsState *s, int backoffS) {
+static const char *blockName(const BillsState &b) { return b.valid ? gameStateName(b.state) : "-"; }
+static const char *blockName(const HockeyState &b) { return b.valid ? gameStateName(b.state) : "-"; }
+
+static void logPoll(const char *what, int code, const BoardState *s, int backoffS) {
   if (s) {
-    Serial.printf("%s ok http=%d state=%s q=%s poll=%ds heap=%u\n", what, code, gameStateName(s->state), s->q, s->poll,
+    Serial.printf("%s ok http=%d bills=%s sabres=%s roc=%s poll=%ds stale=%d heap=%u\n", what, code,
+                  blockName(s->bills), blockName(s->sabres), blockName(s->roc), s->poll, (int)s->stale,
                   (unsigned)ESP.getFreeHeap());
   } else {
     Serial.printf("%s FAIL http=%d (%s) retry=%ds heap=%u\n", what, code,
@@ -71,19 +75,22 @@ static void logPoll(const char *what, int code, const BillsState *s, int backoff
   }
 }
 
+// Epoch seconds for the merge's "over" test; 0 (unknown) until the clock is plausible.
+static int64_t nowEpoch() { return netClockPlausible() ? (int64_t)time(nullptr) : 0; }
+
 static void doPollInner() {
   String body;
   char url[160];
   boardUrlBuf(url, sizeof url, nullptr);
   int code = fetch(url, false, body);
-  BillsState s;
-  const bool ok = code == HTTP_CODE_OK && parseBoard(body.c_str(), body.length(), s);
+  BoardState s;
+  const bool ok = code == HTTP_CODE_OK && parseBoardAll(body.c_str(), body.length(), s);
   const uint32_t now = millis();
   if (ok) {
     netSetClockFromRelay(s.ts);
     {
       Lock l;
-      latest = s;
+      mergeBoard(latest, s, now, nowEpoch());
       status.everOk = status.lastOk = true;
       status.lastHttp = code;
       status.fails = 0;
@@ -91,7 +98,7 @@ static void doPollInner() {
       status.lastGoodMs = now ? now : 1;
     }
     nextPollAt = now + (uint32_t)s.poll * 1000UL;
-    otaNoteGoodPoll();   // rollback gate: HTTP 200 and the body parsed
+    otaNoteGoodPoll();   // rollback gate: HTTP 200 and the body parsed (any valid block)
     logPoll("poll", code, &s, 0);
     return;
   }
@@ -113,9 +120,9 @@ static void doPollInner() {
   // from the relay (SPEC section 7) over an unverified connection, then retry normally.
   if (code < 0 && !netClockPlausible()) {
     String b2;
-    BillsState t;
+    BoardState t;
     int c2 = fetch(url, true, b2);
-    if (c2 == HTTP_CODE_OK && parseBoard(b2.c_str(), b2.length(), t)) {
+    if (c2 == HTTP_CODE_OK && parseBoardAll(b2.c_str(), b2.length(), t)) {
       netSetClockFromRelay(t.ts);
       nextPollAt = millis() + 2000;
       Serial.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
@@ -143,14 +150,19 @@ static void doMock(const char *name) {
   char url[160];
   boardUrlBuf(url, sizeof url, name);
   int code = fetch(url, false, body);
-  BillsState s;
-  if (code == HTTP_CODE_OK && parseBoard(body.c_str(), body.length(), s)) {
+  BoardState s;
+  if (code == HTTP_CODE_OK && parseBoardAll(body.c_str(), body.length(), s)) {
+    // R7: a mock replaces the whole board as is. No merge, never persisted, never primes.
+    KeptBoard m;
+    m.b = s;
+    const uint32_t now = millis();
+    for (int i = 0; i < 3; i++) m.freshMs[i] = now ? now : 1;
     Lock l;
     if (!mockActive) realLatest = latest;   // restored by "m live"
-    latest = s;
+    latest = m;
     mockActive = status.mock = true;
-    Serial.printf("mock \"%s\": showing it (state=%s q=%s). \"m live\" or reboot to go back\n", name,
-                  gameStateName(s.state), s.q);
+    Serial.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\" or reboot to go back\n", name,
+                  blockName(s.bills), blockName(s.sabres), blockName(s.roc));
   } else {
     Serial.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", name, code);
   }
@@ -163,15 +175,17 @@ static void doList() {
   int code = fetch(url, false, body, true);   // "list" is not a case name, so the relay answers 400 + the names
   if (code == HTTP_CODE_OK || code == HTTP_CODE_BAD_REQUEST) {
     JsonDocument doc;
-    JsonArrayConst names;
-    if (!deserializeJson(doc, body.c_str(), body.length())) names = doc["valid"]["bills"].as<JsonArrayConst>();
-    if (names.isNull()) {
+    if (deserializeJson(doc, body.c_str(), body.length()) || doc["valid"]["bills"].isNull()) {
       Serial.printf("mock list: unexpected reply http=%d\n", code);
       return;
     }
-    Serial.print("mock cases:");
-    for (JsonVariantConst n : names) Serial.printf(" %s", n.as<const char *>() ? n.as<const char *>() : "?");
-    Serial.println();
+    static const char *const keys[3] = {"bills", "sabres", "roc"};
+    for (const char *key : keys) {
+      Serial.printf("mock cases (%s):", key);
+      for (JsonVariantConst n : doc["valid"][key].as<JsonArrayConst>())
+        Serial.printf(" %s", n.as<const char *>() ? n.as<const char *>() : "?");
+      Serial.println();
+    }
   } else {
     Serial.printf("mock list: failed http=%d\n", code);
   }
@@ -229,11 +243,19 @@ void relayBegin() {
   xTaskCreatePinnedToCore(pollTask, "relay", 16384, nullptr, 1, nullptr, 0);
 }
 
+bool relayGetBoard(KeptBoard &out, bool *mock) {
+  Lock l;
+  if (mock) *mock = status.mock;
+  if (!latest.b.bills.valid && !latest.b.sabres.valid && !latest.b.roc.valid) return false;
+  out = latest;
+  return true;
+}
+
 bool relayGet(BillsState &out, bool *mock) {
   Lock l;
   if (mock) *mock = status.mock;
-  if (!latest.valid) return false;
-  out = latest;
+  if (!latest.b.billsOk) return false;
+  out = latest.b.bills;
   return true;
 }
 

@@ -1,9 +1,10 @@
 #pragma once
 // Background poller for the relay's /bills endpoint (own FreeRTOS task, so the display loop never
-// blocks on TLS). The latest good BillsState is kept; errors never clear it.
+// blocks on TLS). The board keeps the last good block of each team (KeptBoard, SPEC 7.5); errors never clear it.
 #include <stdint.h>
 
 #include "model/bills_state.h"
+#include "model/board_merge.h"
 
 struct RelayStatus {
   bool everOk = false;
@@ -19,8 +20,11 @@ struct RelayStatus {
 };
 
 void relayBegin();
-// Copy of the latest good state; false if none yet. `mock` (optional) says, atomically with the copy,
-// whether that state came from a ?mock= fixture.
+// Copy of the kept board; false until any block was ever valid. `mock` (optional) says, atomically with the copy,
+// whether it came from a ?mock= fixture (a mock replaces the whole board as is: no merge, never persisted).
+bool relayGetBoard(KeptBoard &out, bool *mock = nullptr);
+// Shim for the Bills-only callers (main.cpp, ota.cpp until Task 5.7): out = the kept bills block; false (out
+// untouched) unless that block is valid.
 bool relayGet(BillsState &out, bool *mock = nullptr);
 RelayStatus relayStatus();
 void relayForcePoll();                   // poll as soon as possible (serial 'r')

@@ -102,3 +102,11 @@ constexpr uint32_t SAFE_EXIT_S = 30 * 60;
 constexpr uint32_t LIVE_STALE_MS = 3UL * 60 * 1000;
 // Soak test: compact stats line on serial every 10 minutes (serial `S` prints the full summary).
 constexpr uint32_t STATS_LINE_MS = 10UL * 60 * 1000;
+
+// ---- Director (Phase 5, SPEC section 7.1-7.5) ----
+// Event ids are ESPN play ids / the relay's event.id: at most 40 characters (SPEC 7.1 hockey "event.id"), so
+// every id buffer is EVENT_ID_LEN + 1.
+constexpr int EVENT_ID_LEN = 40;
+// An "empty" block (state none, no next game: the relay's failure fallback) replaces kept data only after empties
+// have arrived on every good poll for this long (unless the kept block is already over). SPEC 7.5.
+constexpr uint32_t EMPTY_ACCEPT_MS = 6UL * 3600 * 1000;

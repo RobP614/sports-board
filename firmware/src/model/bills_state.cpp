@@ -88,6 +88,26 @@ bool parseBoardAll(const char *json, size_t len, BoardState &out) {
   if (root["ts"].is<int64_t>()) b.ts = root["ts"].as<int64_t>();
   if (root["poll"].is<int>()) b.poll = clampPollSeconds(root["poll"].as<int>());
 
+  b.stale = root["stale"] | false;
+  {
+    const Team def[3] = {Team::Amerks, Team::Bills, Team::Sabres};
+    bool seen[3] = {false, false, false};
+    int n = 0;
+    JsonArrayConst ord = root["order"].as<JsonArrayConst>();
+    for (JsonVariantConst v : ord) {
+      const char *k = v.as<const char *>();
+      if (!k) continue;
+      int t = !strcmp(k, "bills") ? (int)Team::Bills
+            : !strcmp(k, "sabres") ? (int)Team::Sabres
+            : !strcmp(k, "roc") ? (int)Team::Amerks : -1;
+      if (t < 0 || seen[t] || n >= 3) continue;
+      seen[t] = true;
+      b.order[n++] = (Team)t;
+    }
+    for (int i = 0; i < 3 && n < 3; i++)
+      if (!seen[(int)def[i]]) b.order[n++] = def[i];
+  }
+
   bool any = false;
   if (root["bills"].is<JsonObjectConst>()) {
     BillsState bs;

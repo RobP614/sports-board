@@ -62,12 +62,17 @@ struct BoardState {
   bool billsOk = false;      // the bills block parsed
   BillsState bills;
   HockeyState sabres, roc;   // valid=false when the block is missing or bad
+  // Display order from the relay's "order" (keys "roc", "bills", "sabres"). Unknown entries and duplicates are
+  // skipped, missing teams are appended in the default order; a missing or non-array "order" gives the default.
+  Team order[3] = {Team::Amerks, Team::Bills, Team::Sabres};
+  bool stale = false;        // top-level "stale": the whole body is last-good (SPEC 7.1)
 };
 
 // Parses a relay /board body: true when it is a JSON object with at least one valid block (bills, sabres or
 // roc). A bad or missing block leaves that block invalid and never affects the others. Top-level ts/poll
-// (poll clamped) are used when present; they also replace the bills block's own. Returns false and leaves `out`
-// untouched otherwise.
+// (poll clamped) are used when present; they also replace the bills block's own (the same envelope rule as
+// parseBoard, so parseBoardAll(x).bills equals parseBoard(x)). Also reads top-level "order" and "stale".
+// Returns false and leaves `out` untouched otherwise.
 bool parseBoardAll(const char *json, size_t len, BoardState &out);
 
 // Parses a bare bills block body. Returns false (and leaves `out` untouched) if the body is not a JSON

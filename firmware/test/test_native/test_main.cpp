@@ -13,6 +13,7 @@
 #include "gen/anims_gen.h"
 #include "model/bills_state.h"
 #include "model/block_guard.h"
+#include "model/board_merge.h"
 #include "model/brightness.h"
 #include "model/crash_guard.h"
 #include "model/demo.h"
@@ -3357,6 +3358,217 @@ static void test_render_anim_pos_hockey_vs_bills() {
   TEST_ASSERT_EQUAL_UINT8(0, f.rgb[0]);
 }
 
+// ------------------------------------------------------------------ Phase 5.1: order/stale and per-team merge
+static BoardState parseLit(const char *json) {
+  BoardState b;
+  TEST_ASSERT_TRUE_MESSAGE(parseBoardAll(json, strlen(json), b), json);
+  return b;
+}
+
+void test_board_order_parsed_and_defaulted() {
+  BoardState b = parseLit(R"({"order":["sabres","roc","bills"],"sabres":{"state":"none"}})");
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.order[0]);
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[1]);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.order[2]);
+  TEST_ASSERT_FALSE(b.stale);
+  b = parseLit(R"({"order":["roc","roc","x"],"sabres":{"state":"none"}})");
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[0]);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.order[1]);
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.order[2]);
+  b = parseLit(R"({"sabres":{"state":"none"}})");
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[0]);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.order[1]);
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.order[2]);
+  b = parseLit(R"({"order":"bills","sabres":{"state":"none"}})");
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[0]);
+  b = parseLit(R"({"stale":true,"sabres":{"state":"none"}})");
+  TEST_ASSERT_TRUE(b.stale);
+}
+
+void test_board_all_equals_parse_board_for_every_fixture() {
+  int n = 0;
+  for (int i = 0; i < BOARD_CASE_COUNT; i++) {
+    const char *j = BOARD_CASES[i].json;
+    if (strncmp(BOARD_CASES[i].name, "board-", 6)) continue;
+    n++;
+    BillsState a;
+    BoardState all;
+    TEST_ASSERT_TRUE_MESSAGE(parseBoard(j, strlen(j), a), BOARD_CASES[i].name);
+    TEST_ASSERT_TRUE_MESSAGE(parseBoardAll(j, strlen(j), all), BOARD_CASES[i].name);
+    const BillsState &c = all.bills;
+    const char *m = BOARD_CASES[i].name;
+    TEST_ASSERT_EQUAL_MESSAGE(a.valid, c.valid, m);
+    TEST_ASSERT_EQUAL_MESSAGE((int)a.state, (int)c.state, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.bufScore, c.bufScore, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.bufTo, c.bufTo, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.bufRec, c.bufRec, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.oppAbbr, c.oppAbbr, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.oppName, c.oppName, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.oppScore, c.oppScore, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.oppTo, c.oppTo, m);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(a.oppBg, c.oppBg, m);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(a.oppFg, c.oppFg, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.home, c.home, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.q, c.q, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.clock, c.clock, m);
+    TEST_ASSERT_EQUAL_MESSAGE((int)a.poss, (int)c.poss, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.dd, c.dd, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.spot, c.spot, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.redzone, c.redzone, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.eventId, c.eventId, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.eventType, c.eventType, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.eventKind, c.eventKind, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextDay, c.nextDay, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextTime, c.nextTime, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextOpp, c.nextOpp, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextTv, c.nextTv, m);
+    TEST_ASSERT_EQUAL_INT64_MESSAGE(a.nextKickoff, c.nextKickoff, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.poll, c.poll, m);
+    TEST_ASSERT_EQUAL_INT64_MESSAGE(a.ts, c.ts, m);
+    TEST_ASSERT_EQUAL_MESSAGE(a.stale, c.stale, m);
+  }
+  TEST_ASSERT_EQUAL(BOARD_CASE_COUNT, n);
+}
+
+static const char *SABRES_LIVE = R"({"state":"in","detail":true,"home":true,"us":{"score":2},"opp":{"abbr":"BOS","score":1},"per":"2ND","clock":"8:00"})";
+static const char *SABRES_EMPTY = R"({"state":"none","poll":60})";
+static const char *SABRES_PRE_7H_AGO = R"({"state":"pre","next":{"start":1000000,"day":"X","time":"1","home":true,"abbr":"BOS"}})";
+static const char *SABRES_PRE_FUTURE = R"({"state":"pre","next":{"start":2000000,"day":"X","time":"1","home":true,"abbr":"BOS"}})";
+
+static BoardState sabresBody(const char *block, const char *extra = "") {
+  char buf[900];
+  snprintf(buf, sizeof buf, R"({"ts":5,"poll":20,%s"sabres":%s})", extra, block);
+  return parseLit(buf);
+}
+
+static KeptBoard keptWithSabres(const char *block, uint32_t nowMs = 1000, int64_t now = 1500000) {
+  static KeptBoard k;
+  k = KeptBoard();
+  BoardState f = sabresBody(block);
+  TEST_ASSERT_TRUE(f.sabres.valid);
+  mergeBoard(k, f, nowMs, now);
+  return k;
+}
+
+void test_merge_empty_block_keeps_live_sabres() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 61000, 1500060);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL(2, k.b.sabres.usScore);
+  TEST_ASSERT_EQUAL(1, k.b.sabres.oppScore);
+  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(61000, (int)k.emptySinceMs[(int)Team::Sabres]);
+}
+
+void test_merge_empty_block_accepted_after_6h() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 61000, 1500060);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 61000 + EMPTY_ACCEPT_MS - 1, 1500060);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 61000 + EMPTY_ACCEPT_MS, 1500060);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)(61000 + EMPTY_ACCEPT_MS), (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(0, (int)k.emptySinceMs[(int)Team::Sabres]);
+}
+
+void test_merge_non_empty_block_resets_empty_run() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 61000, 1500060);
+  mergeBoard(k, sabresBody(SABRES_LIVE), 121000, 1500120);
+  TEST_ASSERT_EQUAL(0, (int)k.emptySinceMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(121000, (int)k.freshMs[(int)Team::Sabres]);
+}
+
+void test_merge_empty_block_accepted_when_kept_is_over() {
+  // kept pre, next start 1000000; now = 1000000 + 7 h
+  KeptBoard k = keptWithSabres(SABRES_PRE_7H_AGO, 1000, 1000000 - 100);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)k.b.sabres.state);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 2000, 1000000 + 7 * 3600);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)k.b.sabres.state);
+  // not yet over: only 1 h past the start
+  k = keptWithSabres(SABRES_PRE_7H_AGO, 1000, 1000000 - 100);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 2000, 1000000 + 3600);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)k.b.sabres.state);
+  // kept pre with a future game is not over
+  k = keptWithSabres(SABRES_PRE_FUTURE, 1000, 1000000);
+  mergeBoard(k, sabresBody(SABRES_EMPTY), 2000, 1000000);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)k.b.sabres.state);
+}
+
+void test_merge_stale_block_only_fills_empty_slot() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  char stale[300];
+  snprintf(stale, sizeof stale, R"({"state":"post","detail":true,"stale":true,"us":{"score":9}})");
+  mergeBoard(k, sabresBody(stale), 5000, 1500100);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  // empty slot: filled, but freshness stays 0
+  KeptBoard e;
+  mergeBoard(e, sabresBody(stale), 5000, 1500100);
+  TEST_ASSERT_EQUAL((int)GameState::Post, (int)e.b.sabres.state);
+  TEST_ASSERT_EQUAL(9, e.b.sabres.usScore);
+  TEST_ASSERT_EQUAL(0, (int)e.freshMs[(int)Team::Sabres]);
+  // top-level stale flag always follows the fresh body
+  mergeBoard(e, sabresBody(SABRES_LIVE, R"("stale":true,)"), 6000, 1500100);
+  TEST_ASSERT_TRUE(e.b.stale);
+  TEST_ASSERT_EQUAL((int)GameState::Post, (int)e.b.sabres.state);
+}
+
+void test_merge_missing_block_leaves_team() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  BoardState f = parseLit(R"({"ts":9,"poll":15,"order":["bills","roc","sabres"],"bills":{"state":"none"}})");
+  mergeBoard(k, f, 9000, 1500200);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(9, (int)k.b.ts);
+  TEST_ASSERT_EQUAL(15, k.b.poll);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)k.b.order[0]);
+  TEST_ASSERT_TRUE(k.b.billsOk);
+}
+
+void test_merge_one_bad_block_others_fresh() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  BoardState f = parseLit(R"({"bills":{"state":"pre","buf":{"score":0,"to":3,"rec":"10-1"},"opp":{"abbr":"NE"},"next":{"kickoff":2000000}},"sabres":{"state":"bogus"}})");
+  TEST_ASSERT_FALSE(f.sabres.valid);
+  mergeBoard(k, f, 7000, 1500300);
+  TEST_ASSERT_TRUE(k.b.bills.valid);
+  TEST_ASSERT_EQUAL_STRING("NE", k.b.bills.oppAbbr);
+  TEST_ASSERT_EQUAL(7000, (int)k.freshMs[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+}
+
+void test_merge_fresh_block_replaces_and_marks_fresh() {
+  KeptBoard k = keptWithSabres(SABRES_LIVE);
+  BoardState f = sabresBody(R"({"state":"in","detail":true,"us":{"score":3},"opp":{"abbr":"BOS","score":1}})");
+  mergeBoard(k, f, 0, 1500400);   // nowMs 0 is stamped as 1
+  TEST_ASSERT_EQUAL(3, k.b.sabres.usScore);
+  TEST_ASSERT_EQUAL(1, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(0, (int)k.freshMs[(int)Team::Bills]);
+  TEST_ASSERT_FALSE(k.b.billsOk);
+  TEST_ASSERT_TRUE(&hockeyOf(k.b, Team::Sabres) == &k.b.sabres);
+  TEST_ASSERT_TRUE(&hockeyOf(k.b, Team::Amerks) == &k.b.roc);
+  const KeptBoard &ck = k;
+  TEST_ASSERT_TRUE(&hockeyOf(ck.b, Team::Amerks) == &ck.b.roc);
+}
+
+void test_block_empty_definitions() {
+  BillsState b;
+  b.valid = true;
+  TEST_ASSERT_TRUE(blockEmpty(b));
+  b.nextKickoff = 5;
+  TEST_ASSERT_FALSE(blockEmpty(b));
+  b.nextKickoff = 0;
+  b.state = GameState::Post;
+  TEST_ASSERT_FALSE(blockEmpty(b));
+  HockeyState h;
+  h.valid = true;
+  TEST_ASSERT_TRUE(blockEmpty(h));
+  h.hasNext = true;
+  TEST_ASSERT_FALSE(blockEmpty(h));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -3491,5 +3703,16 @@ int main() {
   RUN_TEST(test_demo_find_step_and_teams);
   RUN_TEST(test_render_anim_tail_ignores_hockey_tails);
   RUN_TEST(test_render_anim_pos_hockey_vs_bills);
+  RUN_TEST(test_board_order_parsed_and_defaulted);
+  RUN_TEST(test_board_all_equals_parse_board_for_every_fixture);
+  RUN_TEST(test_merge_empty_block_keeps_live_sabres);
+  RUN_TEST(test_merge_empty_block_accepted_after_6h);
+  RUN_TEST(test_merge_non_empty_block_resets_empty_run);
+  RUN_TEST(test_merge_empty_block_accepted_when_kept_is_over);
+  RUN_TEST(test_merge_stale_block_only_fills_empty_slot);
+  RUN_TEST(test_merge_missing_block_leaves_team);
+  RUN_TEST(test_merge_one_bad_block_others_fresh);
+  RUN_TEST(test_merge_fresh_block_replaces_and_marks_fresh);
+  RUN_TEST(test_block_empty_definitions);
   return UNITY_END();
 }
