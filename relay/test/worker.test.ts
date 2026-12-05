@@ -410,45 +410,32 @@ describe("GET /board sabres block", () => {
   });
 });
 
-describe("GET /board?mock=", () => {
+describe("GET /board?mock=1 (bills cases)", () => {
   it("bills-td returns a TD event", async () => {
-    const res = await get("/board?mock=bills-td");
+    const res = await get("/board?mock=1&bills=bills-td");
     expect(res.status).toBe(200);
     const body = ((await res.json()) as BoardResponse).bills;
     expectValidContract(body);
     expect(body.event).toEqual({ id: "401873105640", type: "TD" });
-    expect(up.calls).toHaveLength(0); // no ESPN traffic
+    expect(up.calls).toHaveLength(0); // no upstream traffic
   });
 
-  it("every advertised mock builds a valid body", async () => {
+  it("every advertised bills mock builds a valid body", async () => {
     for (const name of MOCK_NAMES) {
-      const res = await get(`/board?mock=${name}`);
+      const res = await get(`/board?mock=1&bills=${name}`);
       expect(res.status, name).toBe(200);
       expectValidContract(((await res.json()) as BoardResponse).bills);
     }
-  });
-
-  it("?mock=list returns the names", async () => {
-    const body = (await (await get("/board?mock=list")).json()) as { mocks: string[] };
-    expect(body.mocks).toContain("bills-td");
-    expect(body.mocks).toHaveLength(20);
-  });
-
-  it("unknown mock -> 404 JSON listing available names", async () => {
-    const res = await get("/board?mock=nope");
-    expect(res.status).toBe(404);
-    expect(res.headers.get("content-type")).toBe("application/json");
-    const body = (await res.json()) as { available: string[] };
-    expect(body.available).toContain("redzone");
+    expect(MOCK_NAMES).toHaveLength(20);
   });
 
   it("prototype-ish names are not in the allow-list", async () => {
-    expect((await get("/board?mock=constructor")).status).toBe(404);
-    expect((await get("/board?mock=__proto__")).status).toBe(404);
+    expect((await get("/board?mock=1&bills=constructor")).status).toBe(400);
+    expect((await get("/board?mock=1&sabres=__proto__")).status).toBe(400);
   });
 
   it("ALLOW_MOCK=false disables the endpoint", async () => {
-    const res = await get("/board?mock=bills-td", { ...env, ALLOW_MOCK: "false" });
+    const res = await get("/board?mock=1&bills=bills-td", { ...env, ALLOW_MOCK: "false" });
     expect(res.status).toBe(404);
   });
 });

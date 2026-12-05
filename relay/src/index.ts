@@ -1,6 +1,6 @@
 import { fetchInputs } from "./espn";
 import { buildBills, emptyResponse } from "./map";
-import { MOCKS, MOCK_NAMES } from "./mocks";
+import { composeMock } from "./mocks_board";
 import type { BillsResponse } from "./types";
 import { composeBoard, emptyHockey, type HockeyBlock } from "./board";
 import { getBlock } from "./blocks";
@@ -31,8 +31,7 @@ async function buildSabres(nowS: number): Promise<HockeyBlock> {
 }
 
 async function handleBoard(url: URL, env: Env): Promise<Response> {
-  const mock = url.searchParams.get("mock");
-  if (mock !== null) return handleMock(mock, env);
+  if (url.searchParams.has("mock")) return handleMock(url, env);
 
   const nowMs = Date.now();
   // Blocks are fetched in parallel, each with its own deadline and last-good copy. The Amerks block is a placeholder.
@@ -48,13 +47,10 @@ async function handleBoard(url: URL, env: Env): Promise<Response> {
   return json(composeBoard({ bills, sabres, roc: emptyHockey("web") }, nowMs)); // always 200 for the board
 }
 
-function handleMock(name: string, env: Env): Response {
+function handleMock(url: URL, env: Env): Response {
   if (env.ALLOW_MOCK !== "true") return json({ error: "mock disabled" }, 404);
-  if (name === "list") return json({ mocks: MOCK_NAMES }, 200, "no-store");
-  if (!Object.hasOwn(MOCKS, name)) return json({ error: "unknown mock", available: MOCK_NAMES }, 404, "no-store");
-  const m = MOCKS[name];
-  const nowMs = Date.parse(m.now);
-  return json(composeBoard({ bills: buildBills(m, nowMs), sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, nowMs), 200, "no-store");
+  const { status, body } = composeMock(url.searchParams);
+  return json(body, status, "no-store"); // never touches the last-good cache
 }
 
 interface FirmwareManifest {
@@ -136,7 +132,7 @@ export default {
 
     if (path === "/") {
       return json(
-        { name: "sports-board-relay", endpoints: ["/board", "/board?mock=list", "/firmware/beta.json", "/firmware/stable.json"] },
+        { name: "sports-board-relay", endpoints: ["/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/firmware/beta.json", "/firmware/stable.json"] },
         200,
         "max-age=300",
       );

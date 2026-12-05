@@ -12,6 +12,6 @@ FW_REPO = "RobP614/sports-board"
 FW_BETA_SHA256 = ""
 FW_STABLE_SHA256 = ""
 
-# Dev-only toggle for GET /bills?mock=<name>. Set to "false" (or remove) to disable the mock
+# Dev-only toggle for GET /board?mock=1&bills=..&sabres=..&roc=... Set to "false" (or remove) to disable the mock
 # endpoint once the firmware no longer needs it.
 ALLOW_MOCK = "true"
