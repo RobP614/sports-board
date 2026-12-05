@@ -29,6 +29,7 @@
 #include "model/soak_stats.h"
 #include "model/team_style.h"
 #include "render/anim.h"
+#include "render/cards.h"
 #include "render/frame.h"
 #include "render/hockey.h"
 #include "render/screens.h"
@@ -5081,6 +5082,421 @@ void test_live_to_idle_when_last_game_ends() {
   assertCard(CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, c, "clock: slogan not advanced by live mode");
 }
 
+// ------------------------------------------------------------------ card renderer (Task 5.6; SPEC 5.2-5.5, 8.3)
+static void assertSameFrame(const Frame &want, const Frame &got, const char *msg) {
+  TEST_ASSERT_EQUAL_MESSAGE(0, memcmp(want.rgb, got.rgb, sizeof want.rgb), msg);
+}
+
+static Card mkCard(CardKind kind, Team t) {
+  Card c;
+  c.kind = kind;
+  c.team = t;
+  c.dwellMs = 1000;
+  return c;
+}
+
+static EventEnd goalEnd(Team t, uint32_t endMs) {
+  EventEnd e;
+  e.valid = true;
+  e.team = t;
+  e.anim = t == Team::Sabres ? AnimId::GoalSabres : AnimId::GoalAmerks;
+  e.featured = true;
+  e.endMs = endMs;
+  return e;
+}
+
+// A live Sabres board (SEA, 3-2, 2ND 8:42) updated into a tracker at `ms` with a fresh poll.
+struct CardRig {
+  KeptBoard k;
+  PhaseTracker p;
+  AltTracker alt;
+  Frame got, want;
+  HockeyState &s;
+  CardRig() : s(setLiveHockey(k, Team::Sabres, false, 1000)) {
+    HockeyState h = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+    h.brk = false;
+    s = h;
+    s.valid = true;
+    s.state = GameState::In;
+    s.detail = true;
+    p.update(k, sat(19), 1000);
+  }
+  void draw(CardKind kind, Team t, uint32_t ms) { renderCard(got, mkCard(kind, t), k, p, alt, sat(19), ms); }
+};
+
+void test_card_hockey_live_alternates_pp_then_clock() {
+  static CardRig r;
+  r.s.pp = PpSide::Us;
+  snprintf(r.s.ppClock, sizeof r.s.ppClock, "1:32");
+  // The tracker is not consulted for the alternation: only the global ms (a held card restarts every second).
+  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 6001, 10000, 12000 + 3999, 12000 + 4000};
+  for (uint32_t ms : msList) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    if (ms % 6000 < HK_ALT_CLOCK_MS) hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+    else hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "PP 1:32", COLOR_YELLOW);
+    char msg[40];
+    snprintf(msg, sizeof msg, "ms %u", (unsigned)ms);
+    assertSameFrame(r.want, r.got, msg);
+  }
+  // PK in red; no PP and no scorer: Clock stays on.
+  r.s.pp = PpSide::Opp;
+  r.draw(CardKind::Live, Team::Sabres, 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "PK 1:32", COLOR_RED);
+  assertSameFrame(r.want, r.got, "pk");
+  r.s.pp = PpSide::None;
+  r.draw(CardKind::Live, Team::Sabres, 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "no alternate");
+}
+
+void test_card_hockey_live_scorer_window_60s() {
+  static CardRig r;
+  snprintf(r.s.who, sizeof r.s.who, "Thompson");
+  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 10000);
+  TEST_ASSERT_TRUE(r.alt.scorer(Team::Sabres, 10000));
+  TEST_ASSERT_TRUE(r.alt.scorer(Team::Sabres, 10000 + HK_SCORER_WINDOW_MS - 1));
+  TEST_ASSERT_FALSE(r.alt.scorer(Team::Sabres, 10000 + HK_SCORER_WINDOW_MS));
+  TEST_ASSERT_FALSE(r.alt.scorer(Team::Amerks, 10000));
+  TEST_ASSERT_FALSE(r.alt.scorer(Team::Bills, 10000));
+  r.draw(CardKind::Live, Team::Sabres, 10000);   // 10000 % 6000 = 4000: the alt half
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  assertSameFrame(r.want, r.got, "scorer in the alt half");
+  r.draw(CardKind::Live, Team::Sabres, 12000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "clock half");
+  // Window over: the scorer line is gone.
+  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 70000);
+  r.draw(CardKind::Live, Team::Sabres, 70000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "after the window");
+  // PP text wins over the scorer; a WIN end does not open the window.
+  r.s.pp = PpSide::Us;
+  r.alt.update(r.k, goalEnd(Team::Sabres, 200000), 200000);
+  r.draw(CardKind::Live, Team::Sabres, 202000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "POWER PLAY", COLOR_YELLOW);
+  assertSameFrame(r.want, r.got, "pp before scorer");
+  EventEnd win = goalEnd(Team::Amerks, 300000);
+  win.anim = AnimId::WinAmerks;
+  r.alt.update(r.k, win, 300000);
+  TEST_ASSERT_FALSE(r.alt.scorer(Team::Amerks, 300000));
+}
+
+void test_card_hockey_opp_goal_line_5s_featured_only() {
+  static CardRig r;
+  r.alt.update(r.k, EventEnd(), 5000);   // first observation: nothing
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 5000));
+  r.s.oppScore = 3;
+  r.alt.update(r.k, EventEnd(), 6000);
+  TEST_ASSERT_TRUE(r.alt.oppGoal(Team::Sabres, 6000));
+  TEST_ASSERT_TRUE(r.alt.oppGoal(Team::Sabres, 6000 + HK_OPP_GOAL_MS - 1));
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 6000 + HK_OPP_GOAL_MS));
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Amerks, 6000));
+  // Featured card: "SEA GOAL" GRAY replaces the status line in both halves.
+  for (uint32_t ms : {6000u, 10500u}) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SEA GOAL", COLOR_GRAY);
+    assertSameFrame(r.want, r.got, "opp goal line");
+  }
+  // A peek never shows it.
+  r.draw(CardKind::Peek, Team::Sabres, 6000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "peek is still the clock");
+  // Our own score rising, a new opponent, and a shootout never count; later updates keep the expiry.
+  r.s.usScore = 4;
+  r.alt.update(r.k, EventEnd(), 20000);
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 20000));
+  snprintf(r.s.oppAbbr, sizeof r.s.oppAbbr, "BOS");
+  r.s.oppScore = 9;
+  r.alt.update(r.k, EventEnd(), 21000);
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 21000));
+  snprintf(r.s.per, sizeof r.s.per, "SO");
+  r.s.so = true;
+  r.s.oppScore = 10;
+  r.alt.update(r.k, EventEnd(), 22000);
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 22000));
+}
+
+void test_alt_tracker_first_observation_never_opp_goal() {
+  static CardRig r;
+  r.s.oppScore = 4;
+  r.alt.update(r.k, EventEnd(), 1000);
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 1000));
+  r.alt.update(r.k, EventEnd(), 2000);   // same score again
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 2000));
+  // The game leaves "in", then a new game starts with a higher opponent score: a first observation again.
+  r.s.state = GameState::Post;
+  r.alt.update(r.k, EventEnd(), 3000);
+  r.s.state = GameState::In;
+  r.s.oppScore = 6;
+  r.alt.update(r.k, EventEnd(), 4000);
+  TEST_ASSERT_FALSE(r.alt.oppGoal(Team::Sabres, 4000));
+  r.s.oppScore = 7;
+  r.alt.update(r.k, EventEnd(), 5000);
+  TEST_ASSERT_TRUE(r.alt.oppGoal(Team::Sabres, 5000));
+}
+
+void test_card_hockey_peek_is_still_clock() {
+  static CardRig r;
+  r.s.pp = PpSide::Opp;
+  snprintf(r.s.ppClock, sizeof r.s.ppClock, "0:48");
+  snprintf(r.s.who, sizeof r.s.who, "Thompson");
+  r.alt.update(r.k, goalEnd(Team::Sabres, 1000), 1000);
+  for (uint32_t ms : {0u, 4000u, 5999u}) {
+    r.draw(CardKind::Peek, Team::Sabres, ms);
+    hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);   // the rail is drawn by hkLive itself
+    assertSameFrame(r.want, r.got, "peek");
+  }
+  // In a break the peek is End.
+  r.s.brk = true;
+  r.p.update(r.k, sat(19), 1000);
+  r.draw(CardKind::Peek, Team::Sabres, 4500);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+  assertSameFrame(r.want, r.got, "peek in a break");
+}
+
+void test_card_hockey_break_end_then_int_clock() {
+  static CardRig r;
+  snprintf(r.s.clock, sizeof r.s.clock, "14:20");
+  r.s.brk = true;
+  r.p.update(r.k, sat(19), 1000);
+  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 9999, 10000};
+  for (uint32_t ms : msList) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    hkLive(r.want, Team::Sabres, r.s, ms % 6000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
+    assertSameFrame(r.want, r.got, "break");
+  }
+  TEST_ASSERT_EQUAL_UINT32(4000, HK_INT_END_MS);
+  TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_CLOCK_MS);
+  // No intermission clock: IntClock falls back to End.
+  r.s.clock[0] = 0;
+  r.draw(CardKind::Live, Team::Sabres, 4500);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+  assertSameFrame(r.want, r.got, "no clock");
+}
+
+void test_card_hockey_stale_hides_clock() {
+  static CardRig r;
+  r.s.pp = PpSide::Us;
+  snprintf(r.s.ppClock, sizeof r.s.ppClock, "1:32");
+  r.p.update(r.k, sat(19), 1000 + LIVE_STALE_MS + 1);
+  TEST_ASSERT_TRUE(r.p.view(Team::Sabres).stale);
+  HockeyState blank = r.s;
+  blank.clock[0] = 0;
+  for (uint32_t ms : {0u, 4500u}) {   // stale: Clock only, never the PP alternate
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    hkLive(r.want, Team::Sabres, blank, HkLine::Clock, "", 0);
+    assertSameFrame(r.want, r.got, "stale live");
+  }
+  r.draw(CardKind::Peek, Team::Sabres, 0);
+  hkLive(r.want, Team::Sabres, blank, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "stale peek");
+  Frame live;
+  hkLive(live, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  TEST_ASSERT_TRUE(memcmp(live.rgb, r.got.rgb, sizeof live.rgb) != 0);
+  // The shootout group has no clock: unchanged by staleness.
+  snprintf(r.s.per, sizeof r.s.per, "SO");
+  r.s.so = true;
+  r.s.soUs = 1;
+  r.s.soOpp = 2;
+  r.draw(CardKind::Live, Team::Sabres, 4500);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "shootout");
+}
+
+void test_card_hockey_final_status_record_cycle() {
+  static CardRig r;
+  r.s = hkFinalState(4, 3, "SEA", HK_SEA, "15-9-3", "OT");
+  r.p.update(r.k, sat(23), 2000);
+  const uint32_t msList[] = {0, 3999, 4000, 6999, 7000, 10999, 11000};
+  for (uint32_t ms : msList) {
+    r.draw(CardKind::Final, Team::Sabres, ms);
+    hkFinal(r.want, Team::Sabres, r.s, ms % 7000 < HK_FINAL_STATUS_MS ? HkFinalLine::Status : HkFinalLine::Record);
+    assertSameFrame(r.want, r.got, "final");
+  }
+  TEST_ASSERT_EQUAL_UINT32(4000, HK_FINAL_STATUS_MS);
+  TEST_ASSERT_EQUAL_UINT32(3000, HK_FINAL_RECORD_MS);
+}
+
+void test_card_hockey_next_amerks_three_steps() {
+  static CardRig r;
+  hockeyOf(r.k.b, Team::Amerks) = hkNextState("HFD", HK_HFD, false, 6 * 86400 + 5000, "FRI 12/11", "7:00 PM");
+  const HockeyState &a = hockeyOf(r.k.b, Team::Amerks);
+  const HkNextLine steps[3] = {HkNextLine::Day, HkNextLine::Time, HkNextLine::HomeAway};
+  for (int i = 0; i < 7; i++) {
+    const uint32_t ms = i * NEXT_LINE_MS + 17;
+    renderCard(r.got, mkCard(CardKind::Next, Team::Amerks), r.k, r.p, r.alt, HK_NOW, ms);
+    hkNext(r.want, Team::Amerks, a, HK_NOW, steps[i % 3]);
+    assertSameFrame(r.want, r.got, "amerks next");
+  }
+  // The Sabres have no HOME/AWAY step: two steps.
+  hockeyOf(r.k.b, Team::Sabres) = hkNextState("MTL", HK_MTL, true, 2 * 86400, "TUE 12/8", "7:30 PM");
+  const HockeyState &sb = hockeyOf(r.k.b, Team::Sabres);
+  for (int i = 0; i < 5; i++) {
+    renderCard(r.got, mkCard(CardKind::Next, Team::Sabres), r.k, r.p, r.alt, HK_NOW, i * NEXT_LINE_MS);
+    hkNext(r.want, Team::Sabres, sb, HK_NOW, i % 2 ? HkNextLine::Time : HkNextLine::Day);
+    assertSameFrame(r.want, r.got, "sabres next");
+  }
+}
+
+void test_card_hockey_today_gameday_step() {
+  static CardRig r;
+  hockeyOf(r.k.b, Team::Sabres) = hkNextState("MTL", HK_MTL, true, 5 * 3600, "TUE 12/8", "7:30 PM");
+  hockeyOf(r.k.b, Team::Amerks) = hkNextState("HFD", HK_HFD, false, 3 * 3600, "TUE 12/8", "7:00 PM");
+  const HockeyState &sb = hockeyOf(r.k.b, Team::Sabres);
+  const HockeyState &am = hockeyOf(r.k.b, Team::Amerks);
+  for (int i = 0; i < 4; i++) {
+    renderCard(r.got, mkCard(CardKind::Today, Team::Sabres), r.k, r.p, r.alt, HK_NOW, i * NEXT_LINE_MS);
+    hkNext(r.want, Team::Sabres, sb, HK_NOW, i % 2 ? HkNextLine::Time : HkNextLine::GameDay);
+    assertSameFrame(r.want, r.got, "sabres today");
+  }
+  const HkNextLine steps[3] = {HkNextLine::GameDay, HkNextLine::Time, HkNextLine::HomeAway};
+  for (int i = 0; i < 6; i++) {
+    renderCard(r.got, mkCard(CardKind::Today, Team::Amerks), r.k, r.p, r.alt, HK_NOW, i * NEXT_LINE_MS + 5);
+    hkNext(r.want, Team::Amerks, am, HK_NOW, steps[i % 3]);
+    assertSameFrame(r.want, r.got, "amerks today");
+  }
+  // AtGame.
+  hockeyOf(r.k.b, Team::Amerks) = hkState(0, 0, "HFD", HK_HFD, "", "");
+  hockeyOf(r.k.b, Team::Amerks).detail = false;
+  renderCard(r.got, mkCard(CardKind::AtGame, Team::Amerks), r.k, r.p, r.alt, HK_NOW, 123);
+  hkAtGame(r.want, Team::Amerks, hockeyOf(r.k.b, Team::Amerks));
+  assertSameFrame(r.want, r.got, "at game");
+}
+
+void test_card_bills_peek_no_down_line_rails_on() {
+  static CardRig r;
+  setBills(r.k, GameState::In, 0);
+  r.k.b.bills = redzoneState();
+  r.k.freshMs[0] = 1000;
+  r.p.update(r.k, sat(19), 1000);
+  const BillsState &s = r.k.b.bills;
+  for (uint32_t ms : {0u, 700u, 3000u, 4500u, 5900u}) {
+    r.draw(CardKind::Peek, Team::Bills, ms);
+    screenLive(r.want, s, false);
+    assertSameFrame(r.want, r.got, "bills peek");
+  }
+  // Rails are on (the red-zone rails are lit at x0/x63).
+  TEST_ASSERT_TRUE(r.got.get(0, 15) != 0);
+  // Break: halftime. Stale: screenLiveStale.
+  strcpy(r.k.b.bills.q, "HALF");
+  r.p.update(r.k, sat(19), 1000);
+  r.draw(CardKind::Peek, Team::Bills, 0);
+  screenHalftime(r.want, r.k.b.bills);
+  assertSameFrame(r.want, r.got, "halftime peek");
+  strcpy(r.k.b.bills.q, "Q3");
+  r.p.update(r.k, sat(19), 1000 + LIVE_STALE_MS + 1);
+  r.draw(CardKind::Peek, Team::Bills, 0);
+  screenLiveStale(r.want, r.k.b.bills);
+  assertSameFrame(r.want, r.got, "stale peek");
+}
+
+void test_card_bills_live_matches_choose_screen() {
+  static CardRig r;
+  const BillsState states[2] = {mockState(), redzoneState()};
+  for (const BillsState &st : states) {
+    setBills(r.k, GameState::In, 0);
+    r.k.b.bills = st;
+    r.k.freshMs[0] = 1000;
+    r.p.update(r.k, sat(19), 1000);
+    for (uint32_t ms = 0; ms < 13000; ms += 350) {
+      SelectInput in;
+      in.now = sat(19);
+      in.phaseMs = ms;
+      in.downPhase = ms % (LIVE_CLOCK_MS + LIVE_DOWN_MS) >= LIVE_CLOCK_MS;
+      renderScreen(r.want, chooseScreen(st, in), st, in);
+      r.draw(CardKind::Live, Team::Bills, ms);
+      assertSameFrame(r.want, r.got, "bills live");
+    }
+  }
+  // Stale and halftime follow the selector too.
+  r.k.b.bills = mockState();
+  strcpy(r.k.b.bills.q, "HALF");
+  r.p.update(r.k, sat(19), 1000);
+  r.draw(CardKind::Live, Team::Bills, 0);
+  screenHalftime(r.want, r.k.b.bills);
+  assertSameFrame(r.want, r.got, "halftime");
+  strcpy(r.k.b.bills.q, "Q3");
+  r.p.update(r.k, sat(19), 1000 + LIVE_STALE_MS + 1);
+  r.draw(CardKind::Live, Team::Bills, 0);
+  screenLiveStale(r.want, r.k.b.bills);
+  assertSameFrame(r.want, r.got, "stale");
+}
+
+void test_card_bills_final_today_next() {
+  static CardRig r;
+  BillsState s = mockState();
+  s.state = GameState::Post;
+  r.k.b.bills = s;
+  r.draw(CardKind::Final, Team::Bills, 0);
+  screenFinal(r.want, s);
+  assertSameFrame(r.want, r.got, "final");
+
+  s = idleMock();
+  r.k.b.bills = s;
+  const int64_t now = s.nextKickoff - 3 * 3600 - 17;
+  renderCard(r.got, mkCard(CardKind::Today, Team::Bills), r.k, r.p, r.alt, now, 0);
+  screenGameDay(r.want, s, 3 * 3600 + 17);
+  assertSameFrame(r.want, r.got, "today");
+
+  const int64_t rem = 4 * 86400 + 5 * 3600 + 6 * 60 + 7;
+  for (uint32_t ms : {0u, 3000u, 6000u, 9100u}) {
+    renderCard(r.got, mkCard(CardKind::Next, Team::Bills), r.k, r.p, r.alt, s.nextKickoff - rem, ms);
+    screenNextGame(r.want, s, 4, 5, 6, 7, nextLineAt(s, ms));
+    assertSameFrame(r.want, r.got, "next");
+  }
+  renderCard(r.got, mkCard(CardKind::Next, Team::Bills), r.k, r.p, r.alt, 0, 3000);
+  screenNextGameStatic(r.want, s);
+  assertSameFrame(r.want, r.got, "next, no clock");
+}
+
+void test_card_clock_slogans_three_teams() {
+  static CardRig r;
+  Frame prev[3];
+  const Team teams[3] = {Team::Bills, Team::Sabres, Team::Amerks};
+  const int64_t now = easternToEpoch(2026, 12, 12, 19, 5, 0);
+  for (int i = 0; i < 3; i++) {
+    renderCard(r.got, mkCard(CardKind::Clock, teams[i]), r.k, r.p, r.alt, now, 777);
+    hkClockCard(r.want, teams[i], 19, 5);
+    assertSameFrame(r.want, r.got, "clock");
+    prev[i] = r.got;
+  }
+  Frame off;
+  screenOffseason(off, 19, 5);
+  assertSameFrame(off, prev[0], "bills clock is the off-season screen");
+  TEST_ASSERT_TRUE(memcmp(prev[0].rgb, prev[1].rgb, sizeof off.rgb) != 0);
+  TEST_ASSERT_TRUE(memcmp(prev[1].rgb, prev[2].rgb, sizeof off.rgb) != 0);
+}
+
+void test_scorer_line_rule_shared() {
+  char a[24], b[24];
+  uint32_t color = 0;
+  HockeyState s = hkGoalTailState(Team::Sabres);
+  TEST_ASSERT_TRUE(hkScorerLine(Team::Sabres, s, a, sizeof a, color));
+  TEST_ASSERT_EQUAL_STRING("THOMPSON", a);
+  TEST_ASSERT_EQUAL_UINT32(teamStyle(Team::Sabres).lettering, color);
+  TEST_ASSERT_TRUE(hkScorerText(s.who, b, sizeof b));
+  TEST_ASSERT_EQUAL_STRING(b, a);
+  // Hyphen fallback and the no-fit / empty cases match hkScorerText.
+  snprintf(s.who, sizeof s.who, "Smith-Pelly-Bo");
+  TEST_ASSERT_EQUAL((int)hkScorerText(s.who, b, sizeof b), (int)hkScorerLine(Team::Amerks, s, a, sizeof a, color));
+  TEST_ASSERT_EQUAL_STRING(b, a);
+  TEST_ASSERT_EQUAL_UINT32(teamStyle(Team::Amerks).lettering, color);
+  s.who[0] = 0;
+  TEST_ASSERT_FALSE(hkScorerLine(Team::Sabres, s, a, sizeof a, color));
+  // The animation tail draws exactly that line (and the clock line when it is false).
+  static Frame tail, direct;
+  s = hkGoalTailState(Team::Sabres);
+  renderHockeyAnimTail(tail, AnimId::GoalSabres, Team::Sabres, s);
+  hkLive(direct, Team::Sabres, s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  assertSameFrame(direct, tail, "tail");
+  // The alternate uses it too: the Alt half of a live card equals the tail frame.
+  static CardRig r;
+  r.s = s;
+  r.alt.update(r.k, goalEnd(Team::Sabres, 100), 100);
+  r.draw(CardKind::Live, Team::Sabres, 4000);
+  assertSameFrame(tail, r.got, "alternate");
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -5267,5 +5683,20 @@ int main() {
   RUN_TEST(test_live_fresh_final_takes_peek_slot_3min_then_leaves);
   RUN_TEST(test_live_amerks_home_atgame_never_slotted);
   RUN_TEST(test_live_to_idle_when_last_game_ends);
+  RUN_TEST(test_card_hockey_live_alternates_pp_then_clock);
+  RUN_TEST(test_card_hockey_live_scorer_window_60s);
+  RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
+  RUN_TEST(test_card_hockey_peek_is_still_clock);
+  RUN_TEST(test_card_hockey_break_end_then_int_clock);
+  RUN_TEST(test_card_hockey_stale_hides_clock);
+  RUN_TEST(test_card_hockey_final_status_record_cycle);
+  RUN_TEST(test_card_hockey_next_amerks_three_steps);
+  RUN_TEST(test_card_hockey_today_gameday_step);
+  RUN_TEST(test_card_bills_peek_no_down_line_rails_on);
+  RUN_TEST(test_card_bills_live_matches_choose_screen);
+  RUN_TEST(test_card_bills_final_today_next);
+  RUN_TEST(test_card_clock_slogans_three_teams);
+  RUN_TEST(test_alt_tracker_first_observation_never_opp_goal);
+  RUN_TEST(test_scorer_line_rule_shared);
   return UNITY_END();
 }

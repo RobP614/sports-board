@@ -1,0 +1,173 @@
+#include "cards.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "../model/eastern.h"
+#include "../model/team_style.h"
+#include "colors.h"
+#include "config.h"
+#include "hockey.h"
+#include "screens.h"
+
+namespace {
+
+bool isHockey(Team t) { return t == Team::Sabres || t == Team::Amerks; }
+
+// Bills Live / Peek / Final / Today / Next. The selector is given inputs that never pick a system screen.
+void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, int64_t now, uint32_t ms) {
+  const BillsState &s = k.b.bills;
+  SelectInput in;
+  in.now = now;
+  in.phaseMs = ms;
+  in.liveStale = v.stale;
+  in.downPhase = ms % (LIVE_CLOCK_MS + LIVE_DOWN_MS) >= LIVE_CLOCK_MS;
+  int64_t remaining = s.nextKickoff - now;
+  if (remaining < 0) remaining = 0;
+  switch (c.kind) {
+    case CardKind::Live:
+      renderScreen(f, chooseScreen(s, in), s, in);
+      break;
+    case CardKind::Peek:
+      if (v.brk) screenHalftime(f, s);
+      else if (v.stale) screenLiveStale(f, s);
+      else screenLive(f, s, false);   // rails on, no red-zone bar, no down line
+      break;
+    case CardKind::Final: screenFinal(f, s); break;
+    case CardKind::Today: screenGameDay(f, s, remaining); break;
+    case CardKind::Next:
+      if (now == 0) {
+        screenNextGameStatic(f, s);
+      } else {
+        screenNextGame(f, s, (int)(remaining / 86400), (int)(remaining % 86400 / 3600), (int)(remaining % 3600 / 60),
+                       (int)(remaining % 60), nextLineAt(s, ms));
+      }
+      break;
+    default: f.clear(); break;   // the Bills have no AtGame card
+  }
+}
+
+void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const AltTracker &alt, uint32_t ms) {
+  if (v.brk) {
+    HockeyState h = s;
+    if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
+    const bool end = ms % (HK_INT_END_MS + HK_INT_CLOCK_MS) < HK_INT_END_MS;
+    hkLive(f, t, h, end ? HkLine::End : HkLine::IntClock, "", 0);
+    return;
+  }
+  if (!strcmp(s.per, "SO")) {
+    hkLive(f, t, s, HkLine::Clock, "", 0);
+    return;
+  }
+  if (v.stale) {
+    HockeyState h = s;
+    h.clock[0] = 0;
+    hkLive(f, t, h, HkLine::Clock, "", 0);
+    return;
+  }
+  const uint32_t now = ms;
+  if (alt.oppGoal(t, now)) {
+    char line[16];
+    snprintf(line, sizeof line, "%s GOAL", s.oppAbbr);
+    hkLive(f, t, s, HkLine::Alt, line, COLOR_GRAY);
+    return;
+  }
+  char text[24];
+  uint32_t color = 0;
+  hkPpText(s, text, sizeof text, color);
+  bool haveAlt = text[0] != 0;
+  if (!haveAlt && alt.scorer(t, now)) haveAlt = hkScorerLine(t, s, text, sizeof text, color);
+  if (haveAlt && ms % (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS) >= HK_ALT_CLOCK_MS) hkLive(f, t, s, HkLine::Alt, text, color);
+  else hkLive(f, t, s, HkLine::Clock, "", 0);
+}
+
+void hockeyPeek(Frame &f, Team t, const HockeyState &s, const TeamView &v) {
+  if (v.brk) {
+    hkLive(f, t, s, HkLine::End, "", 0);
+  } else if (v.stale) {
+    HockeyState h = s;
+    h.clock[0] = 0;
+    hkLive(f, t, h, HkLine::Clock, "", 0);
+  } else {
+    hkLive(f, t, s, HkLine::Clock, "", 0);
+  }
+}
+
+void hockeyNext(Frame &f, Team t, const HockeyState &s, int64_t now, uint32_t ms, bool today) {
+  HkNextLine steps[3];
+  int n = 0;
+  steps[n++] = today ? HkNextLine::GameDay : HkNextLine::Day;
+  steps[n++] = HkNextLine::Time;
+  if (t == Team::Amerks) steps[n++] = HkNextLine::HomeAway;
+  hkNext(f, t, s, now, steps[(ms / NEXT_LINE_MS) % (uint32_t)n]);
+}
+
+}  // namespace
+
+void AltTracker::update(const KeptBoard &k, const EventEnd &e, uint32_t nowMs) {
+  for (int i = 1; i < 3; i++) {
+    const Team t = (Team)i;
+    Track &tr = t_[i];
+    const HockeyState &s = hockeyOf(k.b, t);
+    if (!s.valid || s.state != GameState::In) {
+      tr.seen = false;
+      continue;
+    }
+    const bool shootout = s.so || !strcmp(s.per, "SO");
+    if (tr.seen && !shootout && !strcmp(tr.prevAbbr, s.oppAbbr) && s.oppScore > tr.prevOpp) {
+      tr.goalOn = true;
+      tr.goalStartMs = nowMs;
+    }
+    tr.seen = true;
+    snprintf(tr.prevAbbr, sizeof tr.prevAbbr, "%s", s.oppAbbr);
+    tr.prevOpp = s.oppScore;
+  }
+  if (e.valid && isHockey(e.team) && (e.anim == AnimId::GoalSabres || e.anim == AnimId::GoalAmerks)) {
+    Track &tr = t_[(int)e.team];
+    tr.scorerOn = true;
+    tr.scorerEndMs = e.endMs;
+  }
+}
+
+bool AltTracker::oppGoal(Team t, uint32_t nowMs) const {
+  if (!isHockey(t)) return false;
+  const Track &tr = t_[(int)t];
+  return tr.goalOn && (uint32_t)(nowMs - tr.goalStartMs) < HK_OPP_GOAL_MS;
+}
+
+bool AltTracker::scorer(Team t, uint32_t nowMs) const {
+  if (!isHockey(t)) return false;
+  const Track &tr = t_[(int)t];
+  return tr.scorerOn && (uint32_t)(nowMs - tr.scorerEndMs) < HK_SCORER_WINDOW_MS;
+}
+
+void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
+                uint32_t ms) {
+  if (c.kind == CardKind::None) {
+    f.clear();
+    return;
+  }
+  if (c.kind == CardKind::Clock) {
+    const LocalTime lt = toEastern(now);
+    hkClockCard(f, c.team, lt.hour, lt.minute);
+    return;
+  }
+  const TeamView &v = p.view(c.team);
+  if (c.team == Team::Bills) {
+    billsCard(f, c, k, v, now, ms);
+    return;
+  }
+  const HockeyState &s = hockeyOf(k.b, c.team);
+  switch (c.kind) {
+    case CardKind::Live: hockeyLive(f, c.team, s, v, alt, ms); break;
+    case CardKind::Peek: hockeyPeek(f, c.team, s, v); break;
+    case CardKind::Final:
+      hkFinal(f, c.team, s, ms % (HK_FINAL_STATUS_MS + HK_FINAL_RECORD_MS) < HK_FINAL_STATUS_MS ? HkFinalLine::Status
+                                                                                                : HkFinalLine::Record);
+      break;
+    case CardKind::Today: hockeyNext(f, c.team, s, now, ms, true); break;
+    case CardKind::Next: hockeyNext(f, c.team, s, now, ms, false); break;
+    case CardKind::AtGame: hkAtGame(f, c.team, s); break;
+    default: f.clear(); break;
+  }
+}

@@ -32,6 +32,10 @@ void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color);
 // that fits; else false (the caller shows the period + clock line). buf receives the upper-cased text.
 bool hkScorerText(const char *who, char *buf, size_t n);
 
+// The shared scorer line (SPEC 5.2/5.3), used by the goal animation tail and the live alternation: hkScorerText of
+// s.who, drawn in the team's lettering color. False (buf empty) when there is no scorer or it does not fit.
+bool hkScorerLine(Team t, const HockeyState &s, char *buf, size_t n, uint32_t &color);
+
 // --- Final, next-game, at-game and clock cards (SPEC 5.4-5.5) -----------------------------------------------
 // Final status line (y24-31), 4 s / 3 s alternation:
 //   Status   "FINAL" / "FINAL OT" / "FINAL SO" (from s.fin) WHITE

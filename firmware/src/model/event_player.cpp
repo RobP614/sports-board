@@ -77,7 +77,8 @@ void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s) {
   if (!a) return;
   if (a->tail == AnimTail::HockeyGoal) {
     char who[24];
-    if (hkScorerText(s.who, who, sizeof who)) hkLive(f, t, s, HkLine::Alt, who, teamStyle(t).lettering);
+    uint32_t color = 0;
+    if (hkScorerLine(t, s, who, sizeof who, color)) hkLive(f, t, s, HkLine::Alt, who, color);
     else hkLive(f, t, s, HkLine::Clock, "", 0);
   } else if (a->tail == AnimTail::HockeyWin) {
     hkFinal(f, t, s, HkFinalLine::Record);   // win_*.gif ends on the record line ("W 15-9-3")

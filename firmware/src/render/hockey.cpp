@@ -148,6 +148,12 @@ bool hkScorerText(const char *who, char *buf, size_t n) {
   return true;
 }
 
+bool hkScorerLine(Team t, const HockeyState &s, char *buf, size_t n, uint32_t &color) {
+  if (!hkScorerText(s.who, buf, n)) return false;
+  color = teamStyle(t).lettering;
+  return true;
+}
+
 void hkFinal(Frame &f, Team t, const HockeyState &s, HkFinalLine line) {
   const bool win = s.usScore > s.oppScore;
   f.clear();
