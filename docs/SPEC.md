@@ -1,0 +1,387 @@
+# Sports Board — Specification
+
+Source of truth. Status: design only (no firmware or relay code yet). Decisions by Rob on 2026-12-05 are
+folded in; rejected options are not listed. Draft pixel mockups: `assets/mockups/` (see §5).
+Source material: `docs/data-sources.md`, `fixtures/`. Reference for everything not restated here: the Bills repo
+(`/Users/robphillips/Documents/Bills`, read-only) and its `docs/SPEC.md`.
+
+## 1. Goal
+A 64x32 LED board for Rob and his wife that follows three teams: **Buffalo Bills (NFL)**, **Buffalo Sabres (NHL)**
+and **Rochester Americans (AHL)**. Shows live score, period/quarter, clock and key state; celebrates our scores;
+shows the next game when idle. One game on screen at a time, full size. Plug in, join WiFi once, no maintenance.
+
+## 2. Architecture
+```
+ESPN NFL ──┐
+NHL api-web ┼─► Cloudflare Worker "relay" (free plan) ─► GET /board (~1.1 KB JSON) ─► board
+ESPN NHL (fallback)                              └──► GET /firmware/:channel.json (OTA manifest)
+HockeyTech (AHL, key = Worker secret) / amerks.com HTML (fallback)
+GitHub Releases ─► firmware .bin (GitHub Actions on tag) ─► board OTA (nightly)
+```
+- **Separate project.** New git repo, new Cloudflare Worker, new GitHub repo, all distinct from Bills. Names TBD
+  (placeholders `sports-board`, `sports-board-relay`); **Rob must approve creating any of them.** Never reuse
+  `bills-board-relay`, Bills GitHub releases, or Bills `beta`/`stable` channels. The Bills board keeps running untouched.
+- The relay normalizes, ranks and sets the poll rate. The board owns pixels, timing and rotation.
+- One TLS handshake per poll (the expensive part on an ESP32), one atomic snapshot, one `poll` value.
+- Reuse map: relay (routing, CORS, never-5xx, firmware manifest, `colors.ts` tuner, ESPN NFL fetch + `map.ts` as the
+  `bills` block, vitest fixture pattern); firmware platform (HUB75, WiFiManager, NTP, brightness, OTA, rollback, watchdog,
+  safe mode, soak stats, partitions, CI) and renderer (`Frame`, fonts, RLE animation player, Bills screens) are copied from
+  Bills. New: composer, hockey sources, `HockeyState`, `TeamStyle`, and the **Director** (phases -> playlist -> card), pure
+  C++ with injected time so §4 becomes host unit tests that replay scripted evenings.
+
+## 3. Hardware
+Same as the Bills board; Rob has the parts.
+- Controller: Waveshare ESP32-S3-RGB-Matrix (ESP32-S3-WROOM-2, N32R16: 32 MB flash, 16 MB PSRAM), on the panel's HUB75 IN header.
+- Panel: Waveshare RGB-Matrix-P4-64x32, 1/16 scan. Text upright with panel power cables at the bottom.
+- Power: 5 V 3 A USB-C into POWER. **Brightness cap 90/255** (Waveshare demo value; no USB meter yet, so do not raise
+  without measuring). Day = 90, night = 38.
+- Pin map: copy from Bills `firmware/include/pins.h` (source recorded there: Waveshare official demo, repo
+  `waveshareteam/ESP32-S3-RGB-Matrix`, commit `6e92fbe4f982d078150fa901fcc48e3f19b59313`,
+  `example/arduino_v3.3.7/01_SimpleTestShapes/platforms/esp32s3/esp32s3-default-pins.hpp`; FM6126A driver, E = GPIO 9,
+  clkphase false). Keep that citation in the new `pins.h`.
+- Dev unit = beta channel. Reflashing the Bills dev board ends Bills beta testing, so use a separate unit when available.
+
+## 4. Data sources
+Details, endpoints and field notes: `docs/data-sources.md`. Fixtures: `fixtures/`.
+
+**Bills:** ESPN NFL exactly as Bills SPEC §3/§4; the output is the `bills` block, byte-for-byte the Bills `/bills` v1 object.
+
+**Sabres:** primary `api-web.nhle.com` (follow redirects, gzip): `club-schedule-season/BUF/now` (schedule, next game),
+`gamecenter/{id}/landing` (score, clock, period, goals, scorer names, `clock.inIntermission`), play-by-play only if
+`landing.situation` does not give the power play (it is ~125 KB; avoid on the free plan). Fallback: ESPN NHL scoreboard
+for score, period, clock, break and final only (no `pp`, no `who`). Team and opponent colors come from **static tables in
+the relay** (32 NHL, 32 AHL), each run through the Bills `opponentColors()` tuner; the NHL API has none and ESPN is not relied on.
+
+**Amerks (AHL):** ESPN does not cover the AHL. Primary: the **HockeyTech / LeagueStat** feed behind theahl.com, using a
+key supplied by Rob. The key is stored **only as a Cloudflare Worker secret** (`wrangler secret put`), never in the repo,
+fixtures, docs, logs, CI or firmware. Poll rate is low (§7.3).
+- **Data licensing note.** theahl.com Terms of Use bar automated access ("page-scrape", "robot", "spider", automatic
+  devices) without written consent; HockeyTech has no public developer program and the site key can be rotated without
+  notice. Rob accepted this for personal, two-person use on 2026-12-05. Do not widen use (no third-party users, no public
+  endpoint promotion, no commercial use). If asked to stop, switch to the fallback.
+- Fallback: the amerks.com `/games` page (server-rendered last game + next 5; opponent, Home/Away, date, time ET). Gives
+  next/last game and final only: `detail:false`, no record, no live score. Fragile HTML; strict parse, last-good on any surprise.
+- If both fail, the block is served from last-good and the board still shows the last-good next game.
+
+## 5. Screens
+Pixel-exact drafts: `assets/mockups/raw/*.png|gif` (1 px = 1 LED); `led/` has 10x previews and `sheet.png` the overview.
+Bills screens are reused unchanged and live in `assets/mockups/raw/bills/` (reference copies). Regenerate with
+`python3 -B tools/mockups/hockey.py` (uses Pillow, `/usr/bin/python3` on Rob's Mac); verify with `check_bold.py`.
+Drafts for deciding, not final art; colors have not been seen on the real panel.
+
+**Bold style (carried over):** nothing is a single pixel; lit strokes >= 2 px; B8 (5x8) and B12 (7x12); no `&` (write AND).
+Coordinates: inclusive pixel ranges, origin top-left. B8 widths: I 4, M/W 7, N/Q/T/Y 6, `:` 2, `-` 4, space 3, 1 px
+spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
+
+| Screen | File(s) in `assets/mockups/raw/` |
+|---|---|
+| Hockey live, Sabres / Amerks | `hk_live_sabres.png`, `hk_live_amerks.png` (Bills ref: `bills_live_ref.png`) |
+| Power play (us) clock / alternate / no time | `hk_pp_us_clock.png`, `hk_pp_us_alt.png`, `hk_pp_noclock.png` |
+| Penalty kill | `hk_pk_alt.png` |
+| Intermission | `hk_int_end.png`, `hk_int_clock.png` |
+| Overtime / shootout | `hk_ot.png`, `hk_shootout.png` |
+| Scorer tail (normal / long) | `hk_scorer.png`, `hk_scorer_long.png` |
+| Opponent goal line | `hk_opp_goal.png` |
+| Final: status A / W / L / OTL | `hk_final_a.png`, `hk_final_w.png`, `hk_final_l.png`, `hk_final_otl.png` |
+| Next game: Sabres, worst-case width, Amerks away / home | `hk_next_sabres.png`, `hk_next_sabres_worst.png`, `hk_next_amerks_away.png`, `hk_next_amerks_home.png` |
+| Game day (hockey) | `hk_gameday_sabres.png` |
+| Amerks at-game card; away with no live feed | `roc_at_game.png`, `roc_away_nofeed.png` |
+| Clock cards | `clock_sabres.png`, `clock_amerks.png`, `clock_bills_ref.png` |
+| Goal animations | `goal_sabres.gif`, `goal_amerks.gif` |
+| Win animations | `win_sabres.gif`, `win_amerks.gif` |
+| System | `sys_wifi.png` (`JOIN WIFI`, SSID `SPORTS-BOARD`), `sys_safe.png`; NO INTERNET and UPDATING as Bills |
+| Deferred, not in v1 | `card_lineup.png`, `card_scores.png` |
+
+### 5.1 Team identity
+| Team | Label | Bar base (at 35%) | Lettering | Live-header piping | Animation colors |
+|---|---|---|---|---|---|
+| Bills | `BUF` | BLUE 0,72,235 -> 0,25,82 | WHITE | timeout dots (existing) | RED / BLUE |
+| Sabres | `BUF` | **SNAVY 0,45,200** -> 0,16,70 | **SGOLD 255,180,0** | one gold 2-px stripe x28-29, y0-9 | SGOLD / BLUE |
+| Amerks | `ROC` | RED 235,20,45 -> 82,7,16 | WHITE | white stripe x25-26, blue stripe x28-29, y0-9 | RED / WHITE / BLUE |
+
+- Sabres = **gold `BUF` on navy**. Two blues at 35% will not reliably differ on LEDs, so identity rests on the gold
+  lettering and stripe. SGOLD must be told apart from YELLOW (255,205,0) and AMBER (255,130,0) on the panel; fallback SGOLD = YELLOW.
+- Blue lettering on black uses BLUE 0,72,235; SNAVY is for bars only. We are always on the left. Opponent lettering white. No logos.
+
+### 5.2 Hockey live (`hk_live_*`)
+```
+y0-9    header   left bar x0-31 (team 35%), right bar x32-63 (opp.bg 35%)
+                 our label B8 at (2,1) in team lettering; opponent abbr B8 at (34,1) WHITE; piping per 5.1
+y11-22  scores   B12 WHITE centered on x16 (us) and x48 (opp)
+y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62
+```
+Period text `1ST 2ND 3RD OT 2OT SO`. Status alternation on the featured screen: period + clock 4 s, then an alternate line
+2 s; the alternate is the first that applies: power-play line, else the scorer of our last goal for 60 s after its animation,
+else none. The clock is the relay's string, refreshed each poll (no local ticking in v1).
+
+**Power play / penalty kill:**
+| | Rail (2 px, y11-22) | Alternate line (centered, y24) |
+|---|---|---|
+| We are on the PP | x0-1 YELLOW | `PP 1:32` YELLOW |
+| Opponent on the PP | x62-63 RED | `PK 0:48` RED |
+| Time unknown | same rails | `POWER PLAY` YELLOW / `PEN KILL` RED |
+4-on-4 and pulled-goalie situations show nothing. No infraction names in v1.
+
+**Intermission, OT, shootout:** `END 1ST` YELLOW centered 4 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
+if the feed gives intermission time. OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
+big scores stay tied until the final; no goal animations in a shootout.
+
+**Opponent goal:** no animation; status line `SEA GOAL` GRAY for 5 s, derived by the board from the opponent score rising.
+
+### 5.3 Animations
+Goal, ~6 s: (1) 8 x 70 ms diagonal 4-px team-color stripes; (2) 8 x 110 ms goal lamp: full-screen RED with `GOAL!` WHITE,
+alternating with black and `GOAL!` in the team accent (B8 at 2x, 52 px, y8-23); (3) 12 x 130 ms team word B8 1x at y2
+(`SABRES` / `AMERKS`) over `GOAL!` B8 2x at y13-28, colors swapping every 2 frames, 2x2 confetti; (4) tail 3 s (5 s if not
+featured): live screen with the new score, status line = scorer's last name centered in team lettering color.
+- **Scorer fit rule (board):** last name if <= 62 px; else the part after the last hyphen; else the normal period + clock line.
+- **Relay strips characters B8 lacks** (apostrophes, periods) from `who` (`OCONNOR`).
+Win, ~4.5 s: fireworks in team colors (12 x 80 ms), team word over `WIN!` B8 2x (12 x 130 ms), tail = final screen 2 s.
+
+### 5.4 Hockey final (`hk_final_*`)
+Header as live; opponent bar dimmed to 30% after our win (Bills `WIN_OPP_DIM`); loser's score GRAY. Status A (4 s):
+`FINAL` / `FINAL OT` / `FINAL SO` WHITE. Status B (3 s): `W 15-9-3` GREEN / `L 14-10-3` GRAY / `OTL 14-10-4` AMBER. Records
+are W-L-OTL for both teams (AHL OT and SO losses combined). If line B is wider than 62 px, drop the prefix and show the record
+alone in the same color. No record (amerks.com fallback): `WIN` / `LOSS` / `OT LOSS`.
+
+### 5.5 Idle and shared cards
+**Next game, hockey** (`hk_next_*`, `hk_gameday_sabres`): header split **x0-20 team / x21-63 opponent** (every NHL/AHL
+abbreviation is 3 letters; `AT MTL` is 37 px), label at (2,1), `AT SEA` / `VS SEA` WHITE centered on x42; if a label is wider than
+41 px drop `AT `/`VS `. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
+3 s per step: Sabres `SUN 12/6` WHITE -> `8:00 PM` YELLOW; Amerks `FRI 12/11` -> `7:00 PM` -> `HOME`/`AWAY` WHITE; from 08:00 on
+game day the day step becomes `GAME DAY` YELLOW. Bills next/GAME DAY screens are unchanged.
+
+**Amerks at the game** (`roc_at_game`, `roc_away_nofeed`): header as next card (`ROC` | `VS BEL`), `HOME GAME` (or `AWAY GAME`)
+WHITE y12-19, `UNDERWAY` YELLOW y22-29.
+
+**Clock card:** the Bills off-season screen with a per-team top half: `GO BILLS` (existing); `GO SABRES` (GO SGOLD at x7, SABRES BLUE at
+x23; divider x0-31 blue, x32-63 SGOLD); `GO AMERKS` (GO WHITE at x6, AMERKS RED at x22; divider x0-20 red, x21-42 white, x43-63 blue).
+Time B12 white + B8 yellow AM/PM, bottom y29.
+
+**System:** WiFi setup `JOIN WIFI` / `SPORTS-` / `BOARD`; safe mode `SPORTS` / tri-color divider / `BOARD`; splash, NO INTERNET, UPDATING as Bills.
+
+## 6. Colors
+Bills palette unchanged: BLUE 0,72,235 · RED 235,20,45 · WHITE 235,235,235 · YELLOW 255,205,0 · AMBER 255,130,0 · GRAY 150,150,150 ·
+DGRAY 45,45,45 · GREEN 0,200,60 · BROWN 190,85,15. New: **SGOLD 255,180,0**, **SNAVY 0,45,200**. Opponent bars from the relay's
+static tables (LED-tuned hex); header bars drawn at 35%; abbreviations full-brightness white. No logos.
+
+## 7. Relay contract — `GET /board`
+### 7.1 Body
+Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
+```jsonc
+{
+  "v": 1,
+  "ts": 1796590000,                       // relay time (clock fallback)
+  "poll": 10,                             // seconds; min over the three blocks
+  "order": ["roc", "bills", "sabres"],    // live-detail priority, highest first (relay policy)
+  "stale": true,                          // optional: whole body is last-good
+
+  "bills": { /* the Bills /bills v1 object, unchanged, built by the copied map.ts */ },
+
+  "sabres": {
+    "state": "in",                        // none | pre | in | post
+    "detail": true,                       // false = no live detail: the board never shows a live screen
+    "home": true,
+    "us":  { "score": 3, "rec": "15-9-3" },          // rec "" if unknown
+    "opp": { "abbr": "SEA", "score": 2, "bg": "99D9D9" },   // current game (in / post)
+    "per": "2ND",                         // 1ST 2ND 3RD OT 2OT SO, "" otherwise
+    "clock": "8:42",                      // time left in period; in a break: intermission time left or ""
+    "brk": false,                         // intermission
+    "pp": { "side": "us", "clock": "1:32" },         // null at even strength; side us|opp; clock "" if unknown
+    "so": null,                           // shootout only: { "us": 1, "opp": 0 }
+    "event": { "id": "2026020481-512", "type": "GOAL", "who": "THOMPSON" },   // GOAL | WIN | null (our team only)
+    "fin": "",                            // post only: "" | "OT" | "SO"
+    "next": { "start": 1796605200, "day": "SUN 12/6", "time": "8:00 PM",
+              "home": false, "abbr": "SEA", "bg": "99D9D9" },   // next not-started game, or null
+    "poll": 10,
+    "src": "nhl",                         // nhl | espn | ht | web
+    "stale": true                         // optional: this block is last-good
+  },
+
+  "roc": { /* same shape as sabres; detail:false for home games */ }
+}
+```
+- Missing or wrongly typed fields get defaults; unknown fields are ignored (Bills parser rule).
+- The hockey next card renders from `next`, so it is correct in `post` too (then `next` is the following game).
+- The relay reports `post` for a finished game until 06:00 ET the next day, then `pre` for the next one.
+
+### 7.2 Event rules (stateless)
+| Event | Rule | `id` |
+|---|---|---|
+| `GOAL` | latest goal by our team in the current game; never a shootout attempt. `who` = scorer last name, upper case, accents folded to ASCII, only B8 chars (A-Z, 0-9, hyphen, space), max 16, "" if unknown | NHL: `{gameId}-{eventId}` (order by `sortOrder`; eventIds are not monotonic). AHL: `{gameId}-{goal event id}` |
+| `WIN` | `state: post` and our score higher | `{gameId}-final` |
+| none | opponent goals, penalties, period changes, anything in a `detail:false` game | — |
+
+- `event` keeps the latest goal for the rest of the game, hence the board's boot-priming rule (§8).
+- Power play is **state** (`pp`), not an event. NHL: skater counts from `situationCode` after discounting an extra attacker for a
+  pulled goalie; prefer `landing.situation` if the live capture confirms it. Amerks `pp` is best-effort in v1 and omitted when unsure.
+- ESPN fallback for the Sabres: goal id synthesized as `{espnEventId}-g{ourScore}`. **When a block's `src` changes between polls the
+  board records the event id without animating**, so a source flip never replays a goal.
+- Overturned goals may be celebrated, then waved off; accepted.
+
+### 7.3 Poll schedule
+Each block computes its own `poll`; the top-level `poll` is the minimum (board clamps 5..21600).
+| Block state | `poll` |
+|---|---|
+| `in`, Bills or Sabres | 10 s |
+| `in`, Amerks away (`detail:true`) | 20 s |
+| `in`, Amerks home (`detail:false`) | 300 s; 120 s once 2 h 15 min past the start |
+| `pre`, start within 3 h | 60 s |
+| `pre` otherwise, and `post` | 900 s |
+| `none` | 21600 s |
+
+Upstream cache TTL per source: ESPN NFL 5 s; NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
+20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 40 for a home game, under 10 on an idle day);
+amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
+
+### 7.4 Failure behavior
+- Each block is fetched in parallel with its own 3 s deadline (board HTTP timeout 5 s) and has its own last-good copy (7 days).
+- One upstream failing affects one block: served from last-good with `"stale": true`; the other two stay fresh. Never a 5xx if any
+  body can be built. Top-level `stale` only when all three are last-good.
+- Amerks ladder: HockeyTech (Worker secret) -> amerks.com HTML (`detail:false`, no record) -> last-good.
+- Board: keeps last good data per team; a live block stale for 3 minutes keeps its screen with the clock hidden; after 2 minutes fully
+  offline, NO INTERNET.
+
+### 7.5 Who decides what
+| Relay | Board |
+|---|---|
+| Current game per team; state mapping; `detail` | Phases (TODAY, FRESH, ATGAME), countdowns, 06:00 cutoff |
+| Priority `order` | Featured game from `order` + play/break, dwell times, rotation |
+| Period/clock/break/PP/shootout normalization | All pixels and fit rules (scorer, record, header label) |
+| Events and ids | Whether to animate (id change, boot priming, source flip), queueing |
+| Opponent abbr and bar color | Our teams' labels, colors, piping |
+| `poll` | Clamp, backoff, staleness |
+
+The relay ranks, the board rotates; the relay never names a single featured game.
+
+### 7.6 Dev endpoints and OTA
+`GET /board?mock=1&bills=<case>&sabres=<case>&roc=<case>` composes per-team fixture cases so every overlap is testable.
+`GET /firmware/:channel.json` as Bills (manifest written by CI, `beta`/`stable`), pointed at the new firmware repo.
+
+## 8. Rotation and priority rules (Director)
+### 8.1 Per-team phase (computed on the board)
+| Phase | Condition |
+|---|---|
+| `NONE` | no next game, or next game > 21 days away (`NEXT_GAME_HORIZON_DAYS`) |
+| `NEXT` | next game not today (or before 08:00 on game day) |
+| `TODAY` | game today and 08:00 or later (`GAMEDAY_START_HOUR`) |
+| `LIVE` | `state:in` and `detail:true`; sub-phase `PLAY` or `BREAK` (intermission / halftime) |
+| `ATGAME` | `state:in` and `detail:false` (Amerks home; Amerks away with no live feed) |
+| `FINAL` | `state:post` until 06:00 next morning (`FINAL_UNTIL_HOUR`); `FRESH` for the first 3 minutes |
+
+A `LIVE` block stale > 3 minutes keeps its screen, hides the clock, and counts as `BREAK` for featuring (`LIVE_STALE_MS`).
+Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (8.4) interrupt either.
+
+### 8.2 Idle playlist (rebuilt each cycle)
+| # | Card | Dwell | Notes |
+|---|---|---|---|
+| 1 | `FINAL` cards, newest first | 10 s each | a `FRESH` final first holds the screen alone for 3 min (if nothing is live) |
+| 2 | `TODAY` cards, soonest first | 15 s each | Bills = existing red GAME DAY screen; hockey = next card in game-day form |
+| 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
+| 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
+| 5 | Clock card | 10 s | slogan advances one team per cycle (GO BILLS / GO SABRES / GO AMERKS); if it is the only card, every 60 s |
+- A team with a `FINAL` card shows no next card until 06:00.
+- **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each).
+- Typical quiet in-season day: 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
+- Deliberate departures from the Bills board, forced by sharing the screen: Bills next card 12 s (not 20 s); Bills GAME DAY shares the rotation until 30 min before kickoff.
+
+### 8.3 Live playlist — featured + peeks
+Featured `F` = first team in the relay `order` among `LIVE` teams in `PLAY`; if all live games are in a break, the first in `order`
+among them. `F` is re-evaluated at card boundaries only (events excepted).
+| Live games | Playlist |
+|---|---|
+| 1, in play | `F` holds the screen; no rotation |
+| 1, in a break | `F` break screen 12 s, then one other card 6 s (finals, TODAY, NEXT of other teams in turn; no clock card), repeat |
+| 2 | `F` 20 s, other 8 s |
+| 3 | `F` 16 s, second 10 s, third 8 s |
+- Break handover: an intermission/halftime in the top-priority game hands the 20 s slot to a game in play, and takes it back at the next card boundary after play resumes.
+- **Peeks are stills:** period + clock only (Bills peek: quarter + clock, red-zone rails on, no blinking bar, no down line); the featured screen keeps its alternation.
+- A final arriving while others are live: WIN animation if we won, then the final card takes that game's peek slot (8 s per cycle) for 3 min, then leaves until `F` is in a break or the board goes idle.
+- Hard cuts, no transition effects.
+
+### 8.4 Events
+| Event | Game featured | Game not featured |
+|---|---|---|
+| Our score / takeaway (`GOAL`, `TD`, `FG`, `SAFETY`, `TAKEAWAY`) | full animation, tail = that game's live screen 3 s | same animation, tail 5 s, then the playlist restarts at `F` |
+| Our win (`WIN`) | full animation, tail = final screen | same |
+| Opponent goal (hockey) | no animation; `SEA GOAL` gray line 5 s | nothing; seen at the next peek |
+| PP starts/ends | status alternation and rail start/stop | nothing |
+- Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: last played event id per team in NVS (three keys).
+- **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
+- No events for `detail:false` games.
+
+### 8.5 Finals
+Hockey final alternates status A / B (4 s / 3 s). Linger: 3 min alone when fresh and nothing is live, then a 10 s idle card until
+06:00 next day; several finals each get a card, newest first. Bills final = existing still (`W 10-3`).
+
+### 8.6 Amerks home games (`detail:false`)
+At-game card, final only: game day shows the Amerks next card in game-day form (`GAME DAY` / `7:05 PM` / `HOME`); from the scheduled
+start until the final is known the phase is `ATGAME` (`roc_at_game`, 8 s in the idle rotation, never a live slot, so a Sabres or Bills
+game that night behaves as a single live game); then the normal final card until 06:00. **No live screen, no animations, no WIN animation.**
+
+### 8.7 Night
+22:00-07:00 brightness 38, rotation continues, cap 90 unchanged. A live game keeps day brightness at night, with one exception: a game that
+starts at **21:30 ET or later** stays at night brightness after 22:00 (animations still play, dim).
+
+### 8.8 Worked example (Saturday: Sabres 7:00 PM home, Amerks 7:05 PM at Hartford, Bills Sunday)
+| Time | Screen |
+|---|---|
+| 2:00 PM | Sabres game-day 15 s -> Amerks game-day 15 s -> Bills next 12 s -> clock 10 s |
+| 6:35 PM | only the two game-day cards, 15 s each |
+| 7:00 PM | Sabres live, alone |
+| 7:05 PM | Amerks featured 20 s, Sabres peek 8 s |
+| 7:20 PM | Sabres score: SABRES GOAL! animation, Sabres screen with scorer 5 s, back to Amerks |
+| 7:45 PM | Amerks intermission, Sabres in play: Sabres 20 s, Amerks `END 1ST` 8 s |
+| 9:40 PM | Sabres win: WIN animation, final card in the peek slot 3 min, then Amerks alone |
+| 9:50 PM | Amerks final: 3 min alone, then idle: Amerks final 10 s -> Sabres final 10 s -> Bills game-day/next -> clock |
+| 10:00 PM | dims to 38 |
+| 6:00 AM | finals drop; Bills GAME DAY from 8:00 AM |
+
+## 9. Firmware behavior (carried over from Bills SPEC §7)
+- **Library:** ESP32-HUB75-MatrixPanel-DMA, double-buffered.
+- **WiFi:** WiFiManager captive portal, SSID **`SPORTS-BOARD`**, shows `sys_wifi`. Hold BOOT 5 s = clear WiFi + reboot to portal.
+- **Time:** NTP, TZ `EST5EDT,M3.2.0,M11.1.0`; fallback to relay `ts`.
+- **Brightness:** cap 90 (provisional, see §3); day = 90, night (22:00-07:00 ET) = 38, live-game and late-start rules per 8.7; ~2 s fades; never
+  above the cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
+- **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff; keep last good data per team.
+- **OTA:** nightly 03:00 ET + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and
+  update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
+  `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
+- **Channels:** dev unit = `beta`, Rob's unit = `stable`; releases go dev -> `beta` first, then `stable`.
+- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/board`; else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
+- **Partitions:** as Bills `partitions_32mb.csv` (nvs/otadata offsets kept, two 8 MB OTA slots, coredump).
+- **Watchdog:** 30 s task WDT over loop, poll and OTA tasks; long blocking calls leave the WDT and are supervised (abort after 75 s).
+- **Safe mode:** 3 abnormal resets in 10 min -> static `SPORTS` / `BOARD` screen, WiFi/poll/OTA still run; ends after 30 min of clean uptime.
+- **Offline:** last screen stays; after 2 min NO INTERNET; a live game with no good poll for 3 min hides its clock.
+- **Soak stats:** serial `S` plus a compact log line every 10 min.
+- **Demo mode:** compile flag/serial command cycles every screen and animation with fixture data, including scripted overlap evenings.
+- **Boot priming:** first good poll after boot records event ids only (8.4).
+
+## 10. Testing
+- Relay: vitest, every fixture -> expected `/board` JSON (per block, then composed); body-size assertion (<= 2 KB); `wrangler dev`; mock composer.
+- Director: host unit tests with injected time replaying scripted evenings (8.8, three-game overlap, break handover, boot priming, source flip).
+- Firmware: golden-frame tests against `assets/mockups/raw`; demo mode vs mockups on the panel; serial logs.
+- Mockups: `python3 -B tools/mockups/hockey.py && python3 -B tools/mockups/check_bold.py` must report 0 violations.
+- Real games: dev unit through one Sabres night, one Amerks away night and one overlap night before the `stable` unit is flashed.
+
+## 11. Open items to verify
+1. **Live NHL capture, Sun 12/6 Sabres at SEA, 8:00 PM ET** (`2026-12-07T01:00Z`): confirm `LIVE`/`CRIT`, intermission clock, `landing.situation`, goal fields; save as fixtures before writing the mapper.
+2. **Amerks away, Fri 12/11 7:00 PM at HFD:** first real test of the HockeyTech live path; save AHL fixtures as soon as Rob's key is available (no AHL JSON fixture exists; field names are unverified).
+3. **Panel look:** Sabres gold vs AMBER and YELLOW, navy vs Bills blue, and the three headers side by side on the real panel (phase 0).
+4. Free-plan Worker CPU (10 ms/request) with three upstream parses: measure; fallback is the $5 paid plan.
+5. Amerks power-play derivation from the penalty list (best-effort in v1).
+6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); the new board uses fit-or-shrink for the Bills next header. Bills repo is read-only here; tell Rob separately.
+7. Rob to approve names and creation of the new Cloudflare Worker and GitHub repo.
+
+## 12. Phases (stop after each; Rob sees something at the end)
+| Phase | Work | Rob sees |
+|---|---|---|
+| 0. Pixels | Mockups clean (done in this repo); demo build of stills on the panel; header side-by-side; confirm colors | Sheet + Sabres/Amerks/Bills headers on real LEDs |
+| 1. Relay: Bills + Sabres | New repo/Worker (after approval); `bills` block; NHL source with live fixtures; ESPN fallback; `/board`, composable mock, tests | `/board` live during a Sabres game |
+| 2. Relay: Amerks | HockeyTech source (secret), amerks.com fallback, AHL table, fixtures from an away game | `/board` with all three; a home game showing `detail:false` |
+| 3. Firmware base | Copy firmware; new names/pins/SSID; parse `/board`; Bills slot only | Board acting as a Bills board on the new relay (mock) |
+| 4. Hockey screens | `HockeyState`, `TeamStyle`, renderer, animations, golden-frame tests, demo mode | Demo loop of every hockey screen and animation |
+| 5. Director | Idle/live playlists, breaks, finals, event queue, night rule; scripted-evening tests | A mocked overlap evening on the panel |
+| 6. OTA + soak | Release CI and channels for the new repo; soak (Sabres night, Amerks away night, overlap night); beta -> stable | Beta board through real games, then `stable` |
+
+Deferred options, not in v1: **lineup card** (`card_lineup.png`, three B8 rows: who plays when), **scores card** (`card_scores.png`, live scores as rows),
+Amerks home score-only or dimming, shots-on-goal / empty-net lines, local clock ticking, "close and late" priority boost.
