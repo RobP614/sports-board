@@ -2,7 +2,8 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { FRESH_KEY, LAST_GOOD_KEY, _resetMemory, _expireMemoryFresh } from "../src/cache";
+import { freshKey, lastGoodKey, _resetBlockMemory, _expireBlockFresh } from "../src/blocks";
+import type { BoardResponse } from "../src/board";
 import { ESPN_URLS } from "../src/espn";
 import { MOCK_NAMES } from "../src/mocks";
 import { caseByName, expectValidContract } from "./helpers";
@@ -59,9 +60,9 @@ beforeEach(async () => {
   const pre = caseByName("pregame-week");
   up = { scoreboard: pre.scoreboard, team: pre.team, schedule: espnSchedule, mode: "ok", calls: [] };
   installFetchStub();
-  _resetMemory();
-  await caches.default.delete(FRESH_KEY);
-  await caches.default.delete(LAST_GOOD_KEY);
+  _resetBlockMemory();
+  await caches.default.delete(freshKey("bills"));
+  await caches.default.delete(lastGoodKey("bills"));
 });
 
 afterEach(() => {
@@ -76,13 +77,13 @@ describe("entry module", () => {
   });
 });
 
-describe("GET /bills", () => {
+describe("GET /board", () => {
   it("happy path: builds from mocked ESPN", async () => {
-    const res = await get("/bills");
+    const res = await get("/board");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json");
     expect(res.headers.get("cache-control")).toBe("max-age=5");
-    const body = (await res.json()) as BillsResponse;
+    const body = ((await res.json()) as BoardResponse).bills;
     expectValidContract(body);
     expect(body).toMatchObject({ v: 1, state: "pre", opp: { abbr: "NE", bg: "C60C30" }, next: { opp: "AT PATRIOTS", kickoff: 1796592300 } });
     expect(body.stale).toBeUndefined();
@@ -92,74 +93,71 @@ describe("GET /bills", () => {
   });
 
   it("second request within 5 s is served from cache (ESPN called once)", async () => {
-    const first = await (await get("/bills")).text();
-    const second = await (await get("/bills")).text();
+    const first = await (await get("/board")).text();
+    const second = await (await get("/board")).text();
     expect(second).toBe(first);
     expect(scoreboardCalls()).toBe(1);
   });
 
   it("ESPN 500 after a good response -> 200 stale:true with the previous data", async () => {
-    const good = (await (await get("/bills")).json()) as BillsResponse;
-    await caches.default.delete(FRESH_KEY); // simulate the 5 s freshness window elapsing
-    _expireMemoryFresh();
+    const good = ((await (await get("/board")).json()) as BoardResponse).bills;
+    await caches.default.delete(freshKey("bills")); // simulate the 5 s freshness window elapsing
+    _expireBlockFresh();
     up.mode = "500";
-    const res = await get("/bills");
+    const res = await get("/board");
     expect(res.status).toBe(200);
-    expect(res.headers.get("x-relay-cache")).toBe("stale");
-    const body = (await res.json()) as BillsResponse;
+    const body = ((await res.json()) as BoardResponse).bills;
     expect(body.stale).toBe(true);
     expect(body).toEqual({ ...good, stale: true });
   });
 
   it("workers.dev (Cache API no-op): memory layer serves fresh hits and stale fallback", async () => {
-    const good = (await (await get("/bills")).json()) as BillsResponse;
-    await caches.default.delete(FRESH_KEY);
-    await caches.default.delete(LAST_GOOD_KEY);
-    const hit = await get("/bills");
-    expect(hit.headers.get("x-relay-cache")).toBe("memory");
+    const good = ((await (await get("/board")).json()) as BoardResponse).bills;
+    await caches.default.delete(freshKey("bills"));
+    await caches.default.delete(lastGoodKey("bills"));
+    const hit = await get("/board");
     expect(scoreboardCalls()).toBe(1);
-    _expireMemoryFresh();
+    _expireBlockFresh();
     up.mode = "500";
-    const body = (await (await get("/bills")).json()) as BillsResponse;
+    const body = ((await (await get("/board")).json()) as BoardResponse).bills;
     expect(body).toEqual({ ...good, stale: true });
   });
 
   it("Cache API layer serves a fresh hit when the isolate memory is empty", async () => {
-    await get("/bills");
-    _resetMemory();
-    const res = await get("/bills");
-    expect(res.headers.get("x-relay-cache")).toBe("cache");
+    await get("/board");
+    _resetBlockMemory();
+    const res = await get("/board");
     expect(scoreboardCalls()).toBe(1);
   });
 
   it("ESPN 500 with an empty cache -> 200 minimal valid body, stale:true", async () => {
     up.mode = "500";
-    const res = await get("/bills");
+    const res = await get("/board");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as BillsResponse;
+    const body = ((await res.json()) as BoardResponse).bills;
     expectValidContract(body);
     expect(body).toMatchObject({ v: 1, state: "none", stale: true, poll: 60, event: null, next: null });
   });
 
   it("malformed JSON from ESPN -> stale", async () => {
-    await get("/bills");
-    await caches.default.delete(FRESH_KEY);
-    _expireMemoryFresh();
+    await get("/board");
+    await caches.default.delete(freshKey("bills"));
+    _expireBlockFresh();
     up.mode = "badjson";
-    const res = await get("/bills");
+    const res = await get("/board");
     expect(res.status).toBe(200);
-    expect(((await res.json()) as BillsResponse).stale).toBe(true);
+    expect((((await res.json()) as BoardResponse).bills).stale).toBe(true);
   });
 
   it("malformed JSON with an empty cache -> minimal stale body", async () => {
     up.mode = "badjson";
-    const body = (await (await get("/bills")).json()) as BillsResponse;
+    const body = ((await (await get("/board")).json()) as BoardResponse).bills;
     expect(body).toMatchObject({ state: "none", stale: true, poll: 60 });
   });
 
   it("scoreboard with unexpected shape counts as a failure", async () => {
     up.scoreboard = { nope: true };
-    const body = (await (await get("/bills")).json()) as BillsResponse;
+    const body = ((await (await get("/board")).json()) as BoardResponse).bills;
     expect(body.stale).toBe(true);
   });
 
@@ -167,12 +165,12 @@ describe("GET /bills", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     up.mode = "hang";
     const ctx = createExecutionContext();
-    const pending = worker.fetch(new Request("https://relay.test/bills"), env, ctx);
+    const pending = worker.fetch(new Request("https://relay.test/board"), env, ctx);
     await vi.advanceTimersByTimeAsync(5000);
     const res = await pending;
     await waitOnExecutionContext(ctx);
     expect(res.status).toBe(200);
-    expect(((await res.json()) as BillsResponse).stale).toBe(true);
+    expect((((await res.json()) as BoardResponse).bills).stale).toBe(true);
   });
 
   it("live game: fetches the summary; schedule only when the next game is unknown", async () => {
@@ -180,7 +178,7 @@ describe("GET /bills", () => {
     up.scoreboard = c.scoreboard;
     up.team = c.team;
     up.summary = c.summary;
-    const body = (await (await get("/bills")).json()) as BillsResponse;
+    const body = ((await (await get("/board")).json()) as BoardResponse).bills;
     expect(body.state).toBe("in");
     expect(up.calls.some((u) => u.includes("/summary?event=401873105"))).toBe(true);
     expect(up.calls).not.toContain(ESPN_URLS.schedule);
@@ -190,18 +188,18 @@ describe("GET /bills", () => {
     const c = caseByName("bye-week");
     up.scoreboard = c.scoreboard;
     up.team = undefined; // team 404
-    const body = (await (await get("/bills")).json()) as BillsResponse;
+    const body = ((await (await get("/board")).json()) as BoardResponse).bills;
     expect(body.state).toBe("none");
     expect(up.calls).toContain(ESPN_URLS.schedule);
     expect(body.next).toMatchObject({ opp: expect.stringMatching(/^(AT|VS) /), tv: expect.any(String) });
   });
 });
 
-describe("GET /bills?mock=", () => {
+describe("GET /board?mock=", () => {
   it("bills-td returns a TD event", async () => {
-    const res = await get("/bills?mock=bills-td");
+    const res = await get("/board?mock=bills-td");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as BillsResponse;
+    const body = ((await res.json()) as BoardResponse).bills;
     expectValidContract(body);
     expect(body.event).toEqual({ id: "401873105640", type: "TD" });
     expect(up.calls).toHaveLength(0); // no ESPN traffic
@@ -209,20 +207,20 @@ describe("GET /bills?mock=", () => {
 
   it("every advertised mock builds a valid body", async () => {
     for (const name of MOCK_NAMES) {
-      const res = await get(`/bills?mock=${name}`);
+      const res = await get(`/board?mock=${name}`);
       expect(res.status, name).toBe(200);
-      expectValidContract((await res.json()) as BillsResponse);
+      expectValidContract(((await res.json()) as BoardResponse).bills);
     }
   });
 
   it("?mock=list returns the names", async () => {
-    const body = (await (await get("/bills?mock=list")).json()) as { mocks: string[] };
+    const body = (await (await get("/board?mock=list")).json()) as { mocks: string[] };
     expect(body.mocks).toContain("bills-td");
     expect(body.mocks).toHaveLength(20);
   });
 
   it("unknown mock -> 404 JSON listing available names", async () => {
-    const res = await get("/bills?mock=nope");
+    const res = await get("/board?mock=nope");
     expect(res.status).toBe(404);
     expect(res.headers.get("content-type")).toBe("application/json");
     const body = (await res.json()) as { available: string[] };
@@ -230,12 +228,12 @@ describe("GET /bills?mock=", () => {
   });
 
   it("prototype-ish names are not in the allow-list", async () => {
-    expect((await get("/bills?mock=constructor")).status).toBe(404);
-    expect((await get("/bills?mock=__proto__")).status).toBe(404);
+    expect((await get("/board?mock=constructor")).status).toBe(404);
+    expect((await get("/board?mock=__proto__")).status).toBe(404);
   });
 
   it("ALLOW_MOCK=false disables the endpoint", async () => {
-    const res = await get("/bills?mock=bills-td", { ...env, ALLOW_MOCK: "false" });
+    const res = await get("/board?mock=bills-td", { ...env, ALLOW_MOCK: "false" });
     expect(res.status).toBe(404);
   });
 });
@@ -395,7 +393,7 @@ describe("misc routes", () => {
     const res = await get("/nope");
     expect(res.status).toBe(404);
     expect(res.headers.get("content-type")).toBe("application/json");
-    const post = await worker.fetch(new Request("https://relay.test/bills", { method: "POST" }), env, createExecutionContext());
+    const post = await worker.fetch(new Request("https://relay.test/board", { method: "POST" }), env, createExecutionContext());
     expect(post.status).toBe(405);
   });
 });

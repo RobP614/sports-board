@@ -1,4 +1,4 @@
-/** Relay contract for GET /bills — SPEC §4. Do not add/rename fields (except optional `stale` and `event.kind`). */
+/** Relay contract for the Bills block of GET /board — SPEC §4. Do not add/rename fields (except optional `stale` and `event.kind`). */
 
 export type GameState = "pre" | "in" | "post" | "none";
 export type EventType = "TD" | "FG" | "SAFETY" | "TAKEAWAY" | "WIN";

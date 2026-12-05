@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { composeBoard } from "../src/board";
+import { emptyHockey } from "../src/board";
+import { buildBills } from "../src/map";
+import { cases, expectValidContract } from "./helpers";
+import type { BillsResponse } from "../src/types";
+
+const NOW = Date.parse("2026-12-05T18:00:00Z");
+
+function billsOf(c: (typeof cases)[string]): BillsResponse {
+  return buildBills({ scoreboard: c.scoreboard, team: c.team, summary: c.summary }, Date.parse(c.now));
+}
+
+const mk = (b: number, s: number, r: number, stale: [boolean, boolean, boolean] = [false, false, false]) => {
+  const bills = { ...billsOf(Object.values(cases)[0]), poll: b, ...(stale[0] ? { stale: true } : {}) };
+  const sabres = { ...emptyHockey("nhl"), poll: s, ...(stale[1] ? { stale: true } : {}) };
+  const roc = { ...emptyHockey("web"), poll: r, ...(stale[2] ? { stale: true } : {}) };
+  return composeBoard({ bills, sabres, roc }, NOW);
+};
+
+describe("composeBoard", () => {
+  it("bills_block_matches_bills_contract", () => {
+    const entries = Object.entries(cases);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [name, c] of entries) {
+      const bills = billsOf(c);
+      const board = composeBoard({ bills, sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, NOW);
+      expect(board.bills, name).toEqual(bills);
+      expect(board.bills, name).toMatchObject(c.expected);
+      expectValidContract(board.bills);
+    }
+  });
+
+  it("order_is_fixed", () => {
+    expect(mk(900, 900, 900).order).toEqual(["roc", "bills", "sabres"]);
+  });
+
+  it("poll_is_min", () => {
+    expect(mk(900, 10, 21600).poll).toBe(10);
+    expect(mk(1, 2, 3).poll).toBe(5);
+    expect(mk(99999, 99999, 99999).poll).toBe(21600);
+  });
+
+  it("stale_only_when_all_stale", () => {
+    expect(mk(10, 10, 10, [true, false, false]).stale).toBeUndefined();
+    expect(mk(10, 10, 10, [true, true, false]).stale).toBeUndefined();
+    expect(mk(10, 10, 10, [true, true, true]).stale).toBe(true);
+  });
+
+  it("emptyHockey_shape", () => {
+    expect(emptyHockey("espn")).toEqual({
+      state: "none", detail: false, home: false,
+      us: { score: 0, rec: "" }, opp: { abbr: "", score: 0, bg: "" },
+      per: "", clock: "", brk: false, pp: null, so: null, event: null, fin: "", next: null,
+      poll: 21600, src: "espn",
+    });
+  });
+
+  it("ts is seconds, v is 1", () => {
+    const b = mk(900, 900, 900);
+    expect(b.v).toBe(1);
+    expect(b.ts).toBe(Math.floor(NOW / 1000));
+  });
+
+  it("size_budget", () => {
+    const largest = Object.values(cases)
+      .map(billsOf)
+      .sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0];
+    const board = composeBoard({ bills: largest, sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, NOW);
+    expect(JSON.stringify(board).length).toBeLessThanOrEqual(2048);
+  });
+});

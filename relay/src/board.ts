@@ -1,0 +1,75 @@
+/** GET /board body: SPEC §7.1. Pure composition; no I/O. */
+import type { BillsResponse } from "./types";
+
+export type TeamKey = "bills" | "sabres" | "roc";
+export type HockeySrc = "nhl" | "espn" | "ht" | "web";
+
+export interface HockeyBlock {
+  state: "none" | "pre" | "in" | "post";
+  detail: boolean;
+  home: boolean;
+  us: { score: number; rec: string };
+  opp: { abbr: string; score: number; bg: string };
+  per: string;
+  clock: string;
+  brk: boolean;
+  pp: { side: "us" | "opp"; clock: string } | null;
+  so: { us: number; opp: number } | null;
+  event: { id: string; type: "GOAL" | "WIN"; who: string } | null;
+  fin: "" | "OT" | "SO";
+  next: { start: number; day: string; time: string; home: boolean; abbr: string; bg: string } | null;
+  poll: number;
+  src: HockeySrc;
+  stale?: boolean;
+}
+
+export interface BoardResponse {
+  v: 1;
+  ts: number;
+  poll: number;
+  order: TeamKey[];
+  stale?: true;
+  bills: BillsResponse;
+  sabres: HockeyBlock;
+  roc: HockeyBlock;
+}
+
+export const MIN_POLL_S = 5;
+export const MAX_POLL_S = 21600;
+
+export function emptyHockey(src: HockeySrc): HockeyBlock {
+  return {
+    state: "none",
+    detail: false,
+    home: false,
+    us: { score: 0, rec: "" },
+    opp: { abbr: "", score: 0, bg: "" },
+    per: "",
+    clock: "",
+    brk: false,
+    pp: null,
+    so: null,
+    event: null,
+    fin: "",
+    next: null,
+    poll: MAX_POLL_S,
+    src,
+  };
+}
+
+export function composeBoard(blocks: { bills: BillsResponse; sabres: HockeyBlock; roc: HockeyBlock }, nowMs: number): BoardResponse {
+  const { bills, sabres, roc } = blocks;
+  const polls = [bills.poll, sabres.poll, roc.poll].filter((p) => Number.isFinite(p));
+  const min = polls.length ? Math.min(...polls) : MAX_POLL_S;
+  const board: BoardResponse = {
+    v: 1,
+    ts: Math.floor(nowMs / 1000),
+    poll: Math.min(MAX_POLL_S, Math.max(MIN_POLL_S, Math.round(min))),
+    order: ["roc", "bills", "sabres"],
+    bills,
+    sabres,
+    roc,
+  };
+  if (bills.stale && sabres.stale && roc.stale) board.stale = true;
+  return board;
+}

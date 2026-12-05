@@ -2,7 +2,8 @@ import { fetchInputs } from "./espn";
 import { buildBills, emptyResponse } from "./map";
 import { MOCKS, MOCK_NAMES } from "./mocks";
 import type { BillsResponse } from "./types";
-import { FRESH_KEY, LAST_GOOD_KEY, FRESH_TTL_S, LAST_GOOD_TTL_S, mem } from "./cache";
+import { composeBoard, emptyHockey } from "./board";
+import { getBlock } from "./blocks";
 
 type Env = Cloudflare.Env;
 
@@ -10,58 +11,25 @@ const CORS = { "access-control-allow-origin": "*" };
 
 function json(data: unknown | string, status = 200, cacheControl = "max-age=5", source?: string): Response {
   const headers: Record<string, string> = { "content-type": "application/json", "cache-control": cacheControl, ...CORS };
-  if (source) headers["x-relay-cache"] = source; // /bills: memory|cache|miss|stale; /firmware: channels|fallback
+  if (source) headers["x-relay-cache"] = source; // /firmware: channels|fallback
   return new Response(typeof data === "string" ? data : JSON.stringify(data), { status, headers });
 }
 
-function cacheable(body: string, ttlS: number): Response {
-  return new Response(body, {
-    headers: { "content-type": "application/json", "cache-control": `max-age=${ttlS}` },
-  });
-}
+const BILLS_FRESH_TTL_S = 5;
 
-/** Last good body marked stale, or a minimal valid body if we have never had one. */
-async function staleBody(cache: Cache, nowMs: number): Promise<string> {
-  if (mem.lastGood) return JSON.stringify({ ...(JSON.parse(mem.lastGood) as BillsResponse), stale: true });
-  try {
-    const hit = await cache.match(LAST_GOOD_KEY);
-    if (hit) {
-      const last = (await hit.json()) as BillsResponse;
-      if (last && typeof last === "object" && last.v === 1) return JSON.stringify({ ...last, stale: true });
-    }
-  } catch {
-    // fall through to the minimal body
-  }
-  return JSON.stringify({ ...emptyResponse(nowMs), poll: 60, stale: true });
-}
-
-async function handleBills(url: URL, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function handleBoard(url: URL, env: Env): Promise<Response> {
   const mock = url.searchParams.get("mock");
   if (mock !== null) return handleMock(mock, env);
 
   const nowMs = Date.now();
-  if (mem.fresh && mem.fresh.expiresMs > nowMs) return json(mem.fresh.body, 200, "max-age=5", "memory");
-
-  const cache = caches.default;
-  const fresh = await cache.match(FRESH_KEY);
-  if (fresh) return json(await fresh.text(), 200, "max-age=5", "cache");
-
-  try {
-    const body = JSON.stringify(buildBills(await fetchInputs(), nowMs));
-    mem.fresh = { body, expiresMs: nowMs + FRESH_TTL_S * 1000 };
-    mem.lastGood = body;
-    ctx.waitUntil(
-      Promise.all([cache.put(FRESH_KEY, cacheable(body, FRESH_TTL_S)), cache.put(LAST_GOOD_KEY, cacheable(body, LAST_GOOD_TTL_S))]),
-    );
-    return json(body, 200, "max-age=5", "miss");
-  } catch (err) {
-    console.warn("bills: ESPN fetch/build failed, serving stale:", err instanceof Error ? err.message : err);
-    const body = await staleBody(cache, nowMs);
-    // Hold the stale body briefly so a flapping upstream is not hammered by every board.
-    mem.fresh = { body, expiresMs: nowMs + FRESH_TTL_S * 1000 };
-    ctx.waitUntil(cache.put(FRESH_KEY, cacheable(body, FRESH_TTL_S)));
-    return json(body, 200, "max-age=5", "stale"); // always 200 for the board
-  }
+  // Sabres and Amerks blocks are placeholders until their sources land.
+  const bills = await getBlock<BillsResponse>(
+    "bills",
+    BILLS_FRESH_TTL_S,
+    async () => buildBills(await fetchInputs(), nowMs),
+    () => ({ ...emptyResponse(nowMs), poll: 60 }),
+  );
+  return json(composeBoard({ bills, sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, nowMs)); // always 200 for the board
 }
 
 function handleMock(name: string, env: Env): Response {
@@ -69,7 +37,8 @@ function handleMock(name: string, env: Env): Response {
   if (name === "list") return json({ mocks: MOCK_NAMES }, 200, "no-store");
   if (!Object.hasOwn(MOCKS, name)) return json({ error: "unknown mock", available: MOCK_NAMES }, 404, "no-store");
   const m = MOCKS[name];
-  return json(buildBills(m, Date.parse(m.now)), 200, "no-store");
+  const nowMs = Date.parse(m.now);
+  return json(composeBoard({ bills: buildBills(m, nowMs), sabres: emptyHockey("nhl"), roc: emptyHockey("web") }, nowMs), 200, "no-store");
 }
 
 interface FirmwareManifest {
@@ -135,7 +104,7 @@ async function handleFirmware(channel: "beta" | "stable", env: Env): Promise<Res
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...CORS, "access-control-allow-methods": "GET, HEAD, OPTIONS" } });
     }
@@ -144,14 +113,14 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
-    if (path === "/bills") return handleBills(url, env, ctx);
+    if (path === "/board") return handleBoard(url, env);
 
     const fw = /^\/firmware\/(beta|stable)\.json$/.exec(path);
     if (fw) return handleFirmware(fw[1] as "beta" | "stable", env);
 
     if (path === "/") {
       return json(
-        { name: "sports-board-relay", endpoints: ["/bills", "/bills?mock=list", "/firmware/beta.json", "/firmware/stable.json"] },
+        { name: "sports-board-relay", endpoints: ["/board", "/board?mock=list", "/firmware/beta.json", "/firmware/stable.json"] },
         200,
         "max-age=300",
       );
