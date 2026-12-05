@@ -221,6 +221,21 @@ describe("fetchSabres", () => {
     for (const c of calls) expect(c.init?.redirect).toBe("follow");
   });
 
+  it("nhl_requests_send_user_agent", async () => {
+    const calls = stub({
+      [NHL.schedule]: () => Response.json(scheduleRaw),
+      [NHL.landing(2026020462)]: () => Response.json(landing462Raw),
+      [NHL.standings]: () => Response.json(standingsRaw),
+    });
+    await fetchSabres(s("2026-12-05T06:00:00Z"));
+    expect(calls.length).toBe(3);
+    for (const c of calls) {
+      const h = new Headers(c.init?.headers);
+      expect(h.get("user-agent")).toBe("Mozilla/5.0 (compatible; sports-board-relay/0.1)");
+      expect(h.get("accept")).toBe("application/json");
+    }
+  });
+
   it("no current game: no landing fetch", async () => {
     const calls = stub({ [NHL.schedule]: () => Response.json(scheduleRaw), [NHL.standings]: () => Response.json(standingsRaw) });
     const b = await fetchSabres(s("2026-12-06T15:00:00Z"));

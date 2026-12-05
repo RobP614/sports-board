@@ -2,6 +2,7 @@
  * Sabres block from ESPN's unofficial NHL scoreboard: the fallback when the NHL API fails (SPEC §7.2, §7.4).
  * mapSabresEspn is pure; fetchSabresEspn does the I/O. Scoreboard only: no scorer names (who:""), no power play (pp:null).
  */
+import { UPSTREAM_HEADERS } from "./http";
 import { emptyHockey, type HockeyBlock } from "./board";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { pollOf } from "./nhl";
@@ -178,7 +179,7 @@ export async function fetchSabresEspn(nowS: number): Promise<HockeyBlock> {
   try {
     const res = await fetch(ESPN_NHL.scoreboard, {
       signal: ctrl.signal,
-      headers: { accept: "application/json" },
+      headers: UPSTREAM_HEADERS,
       cf: { cacheTtl: SCOREBOARD_TTL_S, cacheEverything: true },
     });
     if (!res.ok) throw new Error(`ESPN NHL ${res.status}`);

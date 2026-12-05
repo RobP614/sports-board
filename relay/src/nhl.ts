@@ -1,4 +1,5 @@
 /** Sabres block from the NHL public API (api-web.nhle.com) — SPEC §7. mapSabres is pure; fetchSabres does the I/O. */
+import { UPSTREAM_HEADERS } from "./http";
 import { emptyHockey, type HockeyBlock } from "./board";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { b8Name } from "./names";
@@ -226,7 +227,7 @@ async function getJson(url: string, cacheTtl: number): Promise<Json> {
     const res = await fetch(url, {
       signal: ctrl.signal,
       redirect: "follow", // several NHL endpoints 307 to a dated URL
-      headers: { accept: "application/json" },
+      headers: UPSTREAM_HEADERS,
       cf: { cacheTtl, cacheEverything: true },
     });
     if (!res.ok) throw new Error(`NHL ${res.status} for ${url}`);

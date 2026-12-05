@@ -123,6 +123,20 @@ describe("fetchSabresEspn", () => {
     expect(await fetchSabresEspn(AFTER_WIN)).toMatchObject({ state: "post", src: "espn" });
   });
 
+  it("espn_nhl_requests_send_user_agent", async () => {
+    const fn = vi.fn((input: RequestInfo | URL, _init?: RequestInit) =>
+      Promise.resolve(String(input) === ESPN_NHL.scoreboard ? Response.json(scoreboardRaw) : new Response("", { status: 404 })),
+    );
+    vi.stubGlobal("fetch", fn);
+    await fetchSabresEspn(AFTER_WIN);
+    expect(fn.mock.calls.length).toBeGreaterThan(0);
+    for (const [, init] of fn.mock.calls) {
+      const h = new Headers(init?.headers);
+      expect(h.get("user-agent")).toBe("Mozilla/5.0 (compatible; sports-board-relay/0.1)");
+      expect(h.get("accept")).toBe("application/json");
+    }
+  });
+
   it("throws on 500, HTML or an unexpected shape", async () => {
     stub(() => new Response("boom", { status: 500 }));
     await expect(fetchSabresEspn(AFTER_WIN)).rejects.toThrow();
