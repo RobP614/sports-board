@@ -3191,6 +3191,172 @@ static void test_hk_anim_tail_override_timeline() {
   }
 }
 
+// ------------------------------------------------------------------ hockey demo loop
+// Every golden-tested hockey still and animation appears in the demo step table exactly once, and the demo sample
+// draws the same pixels as the golden (the demo mirrors the golden-test inputs).
+static void test_demo_covers_every_hockey_screen() {
+  static Frame f;
+  struct Still { const char *name; const uint8_t *px; };
+  const Still stills[] = {
+      {"hk_live_sabres", EXPECTED_hk_live_sabres}, {"hk_live_amerks", EXPECTED_hk_live_amerks},
+      {"hk_pp_us_clock", EXPECTED_hk_pp_us_clock}, {"hk_pp_us_alt", EXPECTED_hk_pp_us_alt},
+      {"hk_pk_alt", EXPECTED_hk_pk_alt},           {"hk_pp_noclock", EXPECTED_hk_pp_noclock},
+      {"hk_int_end", EXPECTED_hk_int_end},         {"hk_int_clock", EXPECTED_hk_int_clock},
+      {"hk_shootout", EXPECTED_hk_shootout},       {"hk_ot", EXPECTED_hk_ot},
+      {"hk_scorer", EXPECTED_hk_scorer},           {"hk_scorer_long", EXPECTED_hk_scorer_long},
+      {"hk_opp_goal", EXPECTED_hk_opp_goal},       {"hk_final_a", EXPECTED_hk_final_a},
+      {"hk_final_w", EXPECTED_hk_final_w},         {"hk_final_l", EXPECTED_hk_final_l},
+      {"hk_final_otl", EXPECTED_hk_final_otl},     {"hk_next_sabres", EXPECTED_hk_next_sabres},
+      {"hk_next_sabres_worst", EXPECTED_hk_next_sabres_worst},
+      {"hk_next_amerks_away", EXPECTED_hk_next_amerks_away},
+      {"hk_next_amerks_home", EXPECTED_hk_next_amerks_home},
+      {"hk_gameday_sabres", EXPECTED_hk_gameday_sabres},
+      {"roc_at_game", EXPECTED_roc_at_game},       {"roc_away_nofeed", EXPECTED_roc_away_nofeed},
+      {"clock_sabres", EXPECTED_clock_sabres},     {"clock_amerks", EXPECTED_clock_amerks}};
+  struct Anim4 { const char *name; AnimId id; Team team; const uint8_t *last; };
+  const Anim4 anims[] = {
+      {"goal_sabres", AnimId::GoalSabres, Team::Sabres, EXPECTED_goal_sabres_last},
+      {"goal_amerks", AnimId::GoalAmerks, Team::Amerks, EXPECTED_goal_amerks_last},
+      {"win_sabres", AnimId::WinSabres, Team::Sabres, EXPECTED_win_sabres_last},
+      {"win_amerks", AnimId::WinAmerks, Team::Amerks, EXPECTED_win_amerks_last}};
+  const int nStills = (int)(sizeof stills / sizeof stills[0]);
+  const int nAnims = (int)(sizeof anims / sizeof anims[0]);
+
+  int hockeySteps = 0, firstHockey = -1;
+  for (int i = 0; i < demoStepCount(); i++) {
+    if (!demoStepIsHockey(demoStep(i))) {
+      TEST_ASSERT_EQUAL_MESSAGE(-1, firstHockey, "Bills steps all come before the hockey steps");
+      continue;
+    }
+    if (firstHockey < 0) firstHockey = i;
+    hockeySteps++;
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(nStills + nAnims, hockeySteps, "no hockey step beyond the golden-tested ones");
+  TEST_ASSERT_GREATER_THAN(0, firstHockey);   // the Bills steps are still there, unchanged, first
+
+  for (int k = 0; k < nStills; k++) {
+    int found = 0;
+    for (int i = 0; i < demoStepCount(); i++) {
+      const DemoStep &st = demoStep(i);
+      if (strcmp(st.name, stills[k].name)) continue;
+      found++;
+      TEST_ASSERT_EQUAL_MESSAGE(firstHockey + k, i, stills[k].name);   // hockey.py / sheet order
+      TEST_ASSERT_TRUE_MESSAGE(demoStepIsHockey(st), stills[k].name);
+      TEST_ASSERT_TRUE_MESSAGE(st.anim == AnimId::None, stills[k].name);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(4000, st.ms, stills[k].name);
+      f.clear(0xFF00FF);
+      demoRenderHockey(f, st, 0);
+      assertFrameEquals(stills[k].px, f, stills[k].name);
+      for (uint32_t t = 1000; t < 4000; t += 1000) demoRenderHockey(f, st, t);   // the ticking never crashes
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(1, found, stills[k].name);
+    TEST_ASSERT_EQUAL(firstHockey + k, demoFindStep(stills[k].name));
+  }
+  for (int k = 0; k < nAnims; k++) {
+    int found = 0;
+    for (int i = 0; i < demoStepCount(); i++) {
+      const DemoStep &st = demoStep(i);
+      if (strcmp(st.name, anims[k].name)) continue;
+      found++;
+      TEST_ASSERT_EQUAL_MESSAGE(firstHockey + nStills + k, i, anims[k].name);
+      TEST_ASSERT_TRUE_MESSAGE(demoStepIsHockey(st), anims[k].name);
+      TEST_ASSERT_TRUE_MESSAGE(st.anim == anims[k].id, anims[k].name);
+      TEST_ASSERT_TRUE_MESSAGE(demoStepTeam(st) == anims[k].team, anims[k].name);
+      TEST_ASSERT_TRUE_MESSAGE(teamForAnim(st.anim) == anims[k].team, anims[k].name);
+      HockeyState h;
+      demoPrepareHockey(st, h);
+      f.clear(0xFF00FF);
+      renderHockeyAnimTail(f, st.anim, demoStepTeam(st), h);
+      assertFrameEquals(anims[k].last, f, anims[k].name);
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(1, found, anims[k].name);
+  }
+}
+
+static void test_demo_find_step_and_teams() {
+  TEST_ASSERT_EQUAL(0, demoFindStep("live"));
+  TEST_ASSERT_EQUAL(0, demoFindStep("LIVE"));
+  TEST_ASSERT_GREATER_OR_EQUAL(0, demoFindStep("Next Game < 24 H"));
+  TEST_ASSERT_EQUAL(-1, demoFindStep("nope"));
+  TEST_ASSERT_EQUAL(-1, demoFindStep(""));
+  TEST_ASSERT_EQUAL(-1, demoFindStep(nullptr));
+  TEST_ASSERT_EQUAL(-1, demoFindStep("goal_sabre"));   // exact match only
+  for (int i = 0; i < demoStepCount(); i++) {          // names are unique, so a jump lands on one step
+    TEST_ASSERT_EQUAL_MESSAGE(i, demoFindStep(demoStep(i).name), demoStep(i).name);
+    if (!demoStepIsHockey(demoStep(i))) TEST_ASSERT_TRUE(demoStepTeam(demoStep(i)) == Team::Bills);
+  }
+  TEST_ASSERT_TRUE(demoStepTeam(demoStep(demoFindStep("hk_live_sabres"))) == Team::Sabres);
+  TEST_ASSERT_TRUE(demoStepTeam(demoStep(demoFindStep("hk_live_amerks"))) == Team::Amerks);
+  TEST_ASSERT_TRUE(teamForAnim(AnimId::Touchdown) == Team::Bills);
+  TEST_ASSERT_TRUE(teamForAnim(AnimId::None) == Team::Bills);
+}
+
+// Task 4.4 review: the Bills tail renderer must never draw a Bills screen for a hockey tail kind.
+static void test_render_anim_tail_ignores_hockey_tails() {
+  static Frame f;
+  const BillsState td = tdState();
+  SelectInput in;
+  in.now = 1796000000;
+  for (AnimTail tail : {AnimTail::HockeyGoal, AnimTail::HockeyWin}) {
+    f.clear(0x123456);
+    renderAnimTail(f, tail, td, in);
+    for (int p = 0; p < FRAME_W * FRAME_H; p++) {
+      TEST_ASSERT_EQUAL_UINT8(0x12, f.rgb[p * 3]);
+      TEST_ASSERT_EQUAL_UINT8(0x34, f.rgb[p * 3 + 1]);
+      TEST_ASSERT_EQUAL_UINT8(0x56, f.rgb[p * 3 + 2]);
+    }
+  }
+  f.clear(0x123456);   // control: the Bills tail kinds still draw
+  renderAnimTail(f, AnimTail::Live, td, in);
+  TEST_ASSERT_NOT_EQUAL_UINT8(0x12, f.rgb[0]);
+}
+
+// renderAnimPos (what main.cpp's drawAnimation calls): a hockey tail comes from the HockeyState and the animation's
+// own team, never from the Bills state; Bills tails and baked frames are unchanged.
+static void test_render_anim_pos_hockey_vs_bills() {
+  static Frame f, ref, bills;
+  const BillsState td = tdState();
+  SelectInput in;
+  in.now = 1796000000;
+  HockeyState g = hkGoalTailState(Team::Amerks);
+  HockeyState w = hkWinTailState();
+  AnimPos pos;
+  pos.active = true;
+  pos.tail = true;
+
+  pos.anim = AnimId::GoalAmerks;
+  renderAnimPos(f, pos, td, in, g);
+  renderHockeyAnimTail(ref, AnimId::GoalAmerks, Team::Amerks, g);
+  assertFrameEquals(ref.rgb, f, "goal tail = hockey tail, Amerks");
+  pos.anim = AnimId::GoalSabres;   // same state, the other team: team comes from the animation
+  renderAnimPos(f, pos, td, in, g);
+  renderHockeyAnimTail(ref, AnimId::GoalSabres, Team::Sabres, g);
+  assertFrameEquals(ref.rgb, f, "goal tail = hockey tail, Sabres");
+  pos.anim = AnimId::WinSabres;
+  renderAnimPos(f, pos, td, in, w);
+  renderHockeyAnimTail(ref, AnimId::WinSabres, Team::Sabres, w);
+  assertFrameEquals(ref.rgb, f, "win tail = hockey tail");
+  renderScreen(bills, chooseScreen(td, in), td, in);
+  TEST_ASSERT_TRUE(memcmp(bills.rgb, f.rgb, sizeof f.rgb) != 0);   // not the Bills screen
+
+  pos.anim = AnimId::Touchdown;   // Bills tail: unchanged path
+  renderAnimPos(f, pos, td, in, g);
+  renderAnimTail(ref, animFor(AnimId::Touchdown)->tail, td, in);
+  assertFrameEquals(ref.rgb, f, "bills tail");
+
+  pos.tail = false;   // baked frame
+  pos.frame = 0;
+  pos.anim = AnimId::GoalSabres;
+  renderAnimPos(f, pos, td, in, g);
+  TEST_ASSERT_TRUE(animDecodeFrame(*animFor(AnimId::GoalSabres), 0, ref));
+  assertFrameEquals(ref.rgb, f, "baked frame");
+
+  pos.active = false;   // inactive: blank, no crash
+  f.clear(0x111111);
+  renderAnimPos(f, pos, td, in, g);
+  TEST_ASSERT_EQUAL_UINT8(0, f.rgb[0]);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -3321,5 +3487,9 @@ int main() {
   RUN_TEST(test_hk_anim_tails_follow_state);
   RUN_TEST(test_anim_for_hockey);
   RUN_TEST(test_hk_anim_tail_override_timeline);
+  RUN_TEST(test_demo_covers_every_hockey_screen);
+  RUN_TEST(test_demo_find_step_and_teams);
+  RUN_TEST(test_render_anim_tail_ignores_hockey_tails);
+  RUN_TEST(test_render_anim_pos_hockey_vs_bills);
   return UNITY_END();
 }

@@ -47,6 +47,9 @@ AnimId animForHockey(Team t, const char *eventType);
 // Leaves `f` untouched for non-hockey ids.
 void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s);
 
+// The team an animation belongs to: Sabres / Amerks for the hockey ids, Bills for the rest (and None).
+Team teamForAnim(AnimId id);
+
 enum class EventDecision : uint8_t { Ignored, Started, Queued };
 
 struct AnimPos {
@@ -55,6 +58,11 @@ struct AnimPos {
   int frame = -1;           // baked frame index when !tail
   AnimId anim = AnimId::None;
 };
+
+// Draws the current position of an animation into `f`: the baked frame (blank if corrupt), or its dynamic last
+// frame. A hockey tail kind (HockeyGoal / HockeyWin) is drawn ONLY by renderHockeyAnimTail from `h` and the
+// animation's own team; every other tail by renderAnimTail from `s` / `in`. Blank for an inactive position.
+void renderAnimPos(Frame &f, const AnimPos &pos, const BillsState &s, const SelectInput &in, const HockeyState &h);
 
 class EventPlayer {
  public:

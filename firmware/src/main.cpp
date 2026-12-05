@@ -105,6 +105,8 @@ static void printHelp() {
   Serial.println("  m <name>   show a relay mock fixture (m list = names, m live = back to real data)");
   Serial.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
   Serial.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
+  Serial.println("  n / p      in demo: next / previous step");
+  Serial.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
   Serial.println("  W          erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s)");
   Serial.println("  t          hardware test screens: orientation -> color bars -> off");
   Serial.println("  w          calibration: full-screen white, up to BRIGHTNESS_CAP");
@@ -206,6 +208,17 @@ static void calStep(int delta) {
   showCalibration();
 }
 
+// Jump to demo step `index` (wraps): drop any animation in flight, restart the step clock, log its name.
+static void demoGoto(int index) {
+  const int n = demoStepCount();
+  demoIdx = ((index % n) + n) % n;
+  player.stop();
+  demoStepStart = millis();
+  demoAnimStarted = false;
+  haveShown = false;
+  Serial.printf("demo: %s\n", demoStep(demoIdx).name);
+}
+
 static void stopDemo() {
   if (!demoOn) return;
   demoOn = false;
@@ -239,6 +252,20 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
     if (!*arg) otaRequestCheck(false);
     else if (!strcmp(arg, "!")) otaRequestCheck(true);
     else Serial.println("usage: u | u!");
+    return;
+  }
+  if (line[0] == 'D') {
+    if (!*arg || !strcmp(arg, "list")) {
+      for (int i = 0; i < demoStepCount(); i++) Serial.printf("  %s\n", demoStep(i).name);
+      return;
+    }
+    const int idx = demoFindStep(arg);
+    if (idx < 0) {
+      Serial.printf("no demo step \"%s\" (D list = names)\n", arg);
+    } else {
+      if (!demoOn) startDemo();
+      if (demoOn) demoGoto(idx);   // startDemo refuses in safe mode
+    }
     return;
   }
   if (line[0] == 'a') {
@@ -289,6 +316,10 @@ static void handleChar(char c) {
         Serial.println("polling now");
       }
       break;
+    case 'n': case 'p':
+      if (demoOn) demoGoto(demoIdx + (c == 'n' ? 1 : -1));
+      else Serial.println("n / p step the demo: start it with d first");
+      break;
     case 'd':
       if (demoOn) stopDemo();
       else startDemo();
@@ -318,13 +349,13 @@ static void handleChar(char c) {
 
 // Single keys act immediately (the monitor sends each keystroke); 'm' starts a line that ends at Enter.
 static void pollSerial() {
-  static char line[48];
+  static char line[48];   // longest demo step name is well under this
   static size_t len = 0;
   static bool lineMode = false;
   while (Serial.available()) {
     const char c = (char)Serial.read();
     if (!lineMode) {
-      if (c == 'm' || c == 'a' || c == 'u') {
+      if (c == 'm' || c == 'a' || c == 'u' || c == 'D') {
         lineMode = true;
         len = 0;
         line[len++] = c;
@@ -361,13 +392,9 @@ static void presentIfChanged() {
 }
 
 // Draws the current animation position into `frame` (baked frame, or the dynamic live/final last frame).
-static void drawAnimation(const AnimPos &pos, const BillsState &s, const SelectInput &in) {
-  const Anim *a = animFor(pos.anim);
-  if (pos.tail) {
-    renderAnimTail(frame, a->tail, s, in);
-  } else if (!animDecodeFrame(*a, pos.frame, frame)) {
-    frame.clear();   // corrupt data: never crash, just blank
-  }
+// A hockey tail is drawn from `h` for the animation's own team (renderAnimPos); Bills tails from `s`.
+static void drawAnimation(const AnimPos &pos, const BillsState &s, const SelectInput &in, const HockeyState &h) {
+  renderAnimPos(frame, pos, s, in, h);
 }
 
 static void runDemo(uint32_t now) {
@@ -375,9 +402,12 @@ static void runDemo(uint32_t now) {
   BillsState s;
   SelectInput in;
   demoPrepare(step, now - demoStepStart, s, in);
+  HockeyState h;
+  if (demoStepIsHockey(step)) demoPrepareHockey(step, h);   // tail state of a hockey animation step
   bool done = false;
   if (step.anim == AnimId::None) {
-    renderScreen(frame, chooseScreen(s, in), s, in);
+    if (demoStepIsHockey(step)) demoRenderHockey(frame, step, now - demoStepStart);
+    else renderScreen(frame, chooseScreen(s, in), s, in);
     done = now - demoStepStart >= step.ms;
   } else {
     if (!demoAnimStarted) {
@@ -386,16 +416,11 @@ static void runDemo(uint32_t now) {
     }
     player.update(now);
     const AnimPos pos = player.position(now);
-    if (pos.active) drawAnimation(pos, s, in);
+    if (pos.active) drawAnimation(pos, s, in, h);
     else done = true;
   }
   presentIfChanged();
-  if (done) {
-    demoIdx = (demoIdx + 1) % demoStepCount();
-    demoStepStart = now;
-    demoAnimStarted = false;
-    Serial.printf("demo: %s\n", demoStep(demoIdx).name);
-  }
+  if (done) demoGoto(demoIdx + 1);
 }
 
 // Day/night brightness target (22:00-07:00 ET = night, except while a game is live), faded in over ~2 s.
@@ -467,7 +492,8 @@ static void drawNormal() {
 
   const AnimPos pos = player.position(now);
   if (pos.active) {
-    drawAnimation(pos, s, in);
+    static const HockeyState noHockey;   // hockey events are not wired to the live path yet
+    drawAnimation(pos, s, in, noHockey);
   } else {
     renderScreen(frame, chooseScreen(s, in), s, in);
   }

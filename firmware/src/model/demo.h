@@ -4,8 +4,10 @@
 #include <stdint.h>
 
 #include "../render/anim.h"
+#include "../render/frame.h"
 #include "../render/screens.h"
 #include "bills_state.h"
+#include "hockey_state.h"
 
 struct DemoStep {
   const char *name;
@@ -21,3 +23,15 @@ const DemoStep &demoStep(int index);   // index wraps
 // clock / down-line / red-zone alternation and the countdown ticks). For animation steps this is the state
 // the dynamic last frame is drawn from. Render a screen step with renderScreen(chooseScreen(s, in), s, in).
 void demoPrepare(const DemoStep &step, uint32_t elapsedMs, BillsState &s, SelectInput &in);
+
+// --- Hockey steps (Sabres / Amerks): the golden-tested stills (4 s each, hockey.py's order) and the four
+// animations. Their samples are the inputs of the golden tests, so each equals its mockup. No network.
+bool demoStepIsHockey(const DemoStep &step);
+Team demoStepTeam(const DemoStep &step);   // Team::Bills for the Bills steps
+int demoFindStep(const char *name);        // case-insensitive exact name; -1 if there is none (serial `D <name>`)
+
+// Draws a hockey still step (anim == None) into `f` at `elapsedMs` since the step began (the next-game
+// countdown ticks). Leaves `f` untouched for a Bills step.
+void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs);
+// The state a hockey animation step draws its dynamic tail from (hockey.py goal_anim / win_anim tails).
+void demoPrepareHockey(const DemoStep &step, HockeyState &out);

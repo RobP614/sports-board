@@ -52,6 +52,8 @@ const char *takeawayWord(const char *kind) {
 }
 
 void renderAnimTail(Frame &f, AnimTail tail, const BillsState &s, const SelectInput &in) {
+  // Hockey tails belong to renderHockeyAnimTail (a HockeyState and a team): never draw a Bills screen for them.
+  if (tail == AnimTail::HockeyGoal || tail == AnimTail::HockeyWin) return;
   const ScreenKind k = chooseScreen(s, in);
   if (tail == AnimTail::Live && (k == ScreenKind::Live || k == ScreenKind::LiveDown || k == ScreenKind::LiveRedZone)) {
     screenLive(f, s, false);   // render.py: the clock line, rails if red zone
@@ -79,6 +81,27 @@ void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s) {
     else hkLive(f, t, s, HkLine::Clock, "", 0);
   } else if (a->tail == AnimTail::HockeyWin) {
     hkFinal(f, t, s, HkFinalLine::Record);   // win_*.gif ends on the record line ("W 15-9-3")
+  }
+}
+
+Team teamForAnim(AnimId id) {
+  if (id == AnimId::GoalSabres || id == AnimId::WinSabres) return Team::Sabres;
+  if (id == AnimId::GoalAmerks || id == AnimId::WinAmerks) return Team::Amerks;
+  return Team::Bills;
+}
+
+void renderAnimPos(Frame &f, const AnimPos &pos, const BillsState &s, const SelectInput &in, const HockeyState &h) {
+  const Anim *a = pos.active ? animFor(pos.anim) : nullptr;
+  if (!a) {
+    f.clear();
+  } else if (pos.tail) {
+    if (a->tail == AnimTail::HockeyGoal || a->tail == AnimTail::HockeyWin) {
+      renderHockeyAnimTail(f, pos.anim, teamForAnim(pos.anim), h);
+    } else {
+      renderAnimTail(f, a->tail, s, in);
+    }
+  } else if (!animDecodeFrame(*a, pos.frame, f)) {
+    f.clear();   // corrupt data: never crash, just blank
   }
 }
 
