@@ -3,6 +3,7 @@
  * ESPN field shapes: see test/fixtures/FIELD_NOTES.md.
  */
 import { DEFAULT_OPP_COLORS, opponentColors } from "./colors";
+import { formatKickoff } from "./et";
 import type { BillsInputs, BillsResponse, EventType, GameState, Json, TakeawayKind } from "./types";
 
 /** An event is only announced while its play is at most this old (seconds). */
@@ -237,26 +238,6 @@ export function findNextGame(team: Json, schedule: Json, excludeId: string | nul
     .filter(usable)
     .sort((a, b) => a.kickoffMs - b.kickoffMs);
   return games[0] ?? null;
-}
-
-let nyFormatter: Intl.DateTimeFormat | undefined;
-
-function formatKickoff(ms: number): { day: string; time: string } {
-  nyFormatter ??= new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    weekday: "short",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-  const p: Record<string, string> = {};
-  for (const part of nyFormatter.formatToParts(new Date(ms))) p[part.type] = part.value;
-  return {
-    day: `${(p.weekday ?? "").toUpperCase()} ${p.month}/${p.day}`,
-    time: `${p.hour}:${p.minute} ${(p.dayPeriod ?? "").toUpperCase()}`,
-  };
 }
 
 function nextOut(g: GameInfo | null): BillsResponse["next"] {
