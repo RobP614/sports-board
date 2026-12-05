@@ -211,7 +211,7 @@ export function mapSabres(schedule: Json, landing: Json | null, standings: Json 
 
 /* ---------- I/O ---------- */
 
-const TIMEOUT_MS = 2500; // under the block's 3 s deadline
+const TIMEOUT_MS = 1500; // leaves the ESPN fallback time inside the block's 3 s deadline
 const TTL = { landingLive: 8, landingDone: 60, standings: 3600, schedule: 3600, scheduleGameDay: 600 };
 /** Fetch the next game's landing from this long before its start, so puck drop is seen before the schedule catches up. */
 const LANDING_LEAD_S = 3600;

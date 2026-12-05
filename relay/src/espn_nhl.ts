@@ -187,5 +187,8 @@ export async function fetchSabresEspn(nowS: number): Promise<HockeyBlock> {
     clearTimeout(timer);
   }
   if (!Array.isArray(scoreboard?.events)) throw new Error("ESPN NHL scoreboard: unexpected shape");
-  return mapSabresEspn(scoreboard, nowS);
+  const block = mapSabresEspn(scoreboard, nowS);
+  // The scoreboard only covers one day, so "none" here would lose the next game; defer to the last-good copy (SPEC §7.4).
+  if (block.state === "none") throw new Error("ESPN NHL scoreboard: no Sabres game");
+  return block;
 }

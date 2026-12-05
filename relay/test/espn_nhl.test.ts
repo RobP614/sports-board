@@ -131,4 +131,11 @@ describe("fetchSabresEspn", () => {
     stub(() => Response.json({}));
     await expect(fetchSabresEspn(AFTER_WIN)).rejects.toThrow();
   });
+
+  it("throws when the scoreboard has no BUF game (last-good keeps the next card)", async () => {
+    const sb = clone(scoreboardRaw) as Json;
+    sb.events = sb.events.filter((e: Json) => e.id !== "401892857");
+    stub(() => Response.json(sb));
+    await expect(fetchSabresEspn(AFTER_WIN)).rejects.toThrow(/no Sabres game/);
+  });
 });

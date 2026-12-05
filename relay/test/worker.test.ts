@@ -29,6 +29,7 @@ interface Upstream {
   espnNhl?: unknown; // ESPN NHL scoreboard body; missing -> 404
   espnNhlMode?: Mode; // overrides mode for the ESPN NHL scoreboard
   espnNhlRaw?: string; // raw 200 text body for the ESPN NHL scoreboard
+  espnNhlDelayMs?: number; // ESPN NHL scoreboard answers after this delay
   mode: Mode;
   calls: string[];
 }
@@ -50,6 +51,11 @@ function installFetchStub() {
         });
       }
       if (mode === "stuck") return new Promise<Response>(() => undefined);
+      if (isEspnNhl && up.espnNhlDelayMs) {
+        const ms = up.espnNhlDelayMs;
+        up.espnNhlDelayMs = undefined;
+        return new Promise<Response>((r) => setTimeout(r, ms)).then(() => (fetch as (i: string, n?: RequestInit) => Promise<Response>)(url, init));
+      }
       if (isNhl && up.nhlRaw && Object.hasOwn(up.nhlRaw, url)) return Promise.resolve(new Response(up.nhlRaw[url], { status: 200 }));
       if (isEspnNhl && up.espnNhlRaw !== undefined) return Promise.resolve(new Response(up.espnNhlRaw, { status: 200 }));
       let body: unknown;
@@ -363,6 +369,38 @@ describe("GET /board sabres block", () => {
     const body = (await res.json()) as BoardResponse;
     expect(body.sabres).toEqual({ ...good, stale: true });
     expect(body.bills.stale).toBeUndefined();
+  });
+
+  it("nhl_down_idle_day_keeps_last_good_next", async () => {
+    const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
+    expect(good.next).toMatchObject({ abbr: "SEA", start: 1796605200 });
+    _expireBlockFresh();
+    await caches.default.delete(freshKey("sabres"));
+    up.nhlMode = "500";
+    const noBuf = structuredClone(espnNhlScoreboard) as { events: { id: string }[] };
+    noBuf.events = noBuf.events.filter((e) => e.id !== "401892857");
+    up.espnNhl = noBuf;
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(up.calls).toContain(ESPN_NHL.scoreboard);
+    expect(body.sabres.stale).toBe(true);
+    expect(body.sabres.next).toEqual(good.next);
+    expect(body.sabres).toEqual({ ...good, stale: true });
+  });
+
+  it("deadline_3s: NHL hangs, slow ESPN (1.2 s) still lands inside the 3 s block deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    up.espnNhl = espnNhlScoreboard;
+    up.espnNhlDelayMs = 1200;
+    up.nhlMode = "hang";
+    const ctx = createExecutionContext();
+    const pending = worker.fetch(new Request("https://relay.test/board"), env, ctx);
+    await vi.advanceTimersByTimeAsync(3000);
+    const res = await pending;
+    await waitOnExecutionContext(ctx);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.sabres.src).toBe("espn");
+    expect(body.sabres.stale).toBeUndefined();
   });
 
   it("NHL down with no last-good -> empty sabres block, stale:true", async () => {
