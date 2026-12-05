@@ -26,6 +26,7 @@
 #include "model/team_style.h"
 #include "render/anim.h"
 #include "render/frame.h"
+#include "render/hockey.h"
 #include "render/screens.h"
 
 void setUp() {}
@@ -2242,6 +2243,264 @@ void test_every_relay_case_as_board() {
   }
 }
 
+// ------------------------------------------------------------------ hockey live screens
+static constexpr uint32_t HK_SEA = 0x99D9D9;   // hockey.py SEA
+static constexpr uint32_t HK_HFD = 0x1E5AC8;   // hockey.py HFD (30,90,200)
+
+static HockeyState hkState(int us, int opp, const char *abbr, uint32_t bg, const char *per, const char *clock) {
+  HockeyState s;
+  s.valid = true;
+  s.state = GameState::In;
+  s.detail = true;
+  s.usScore = us;
+  s.oppScore = opp;
+  snprintf(s.oppAbbr, sizeof s.oppAbbr, "%s", abbr);
+  s.oppBg = bg;
+  snprintf(s.per, sizeof s.per, "%s", per);
+  snprintf(s.clock, sizeof s.clock, "%s", clock);
+  return s;
+}
+
+static void test_hk_live_sabres() {
+  static Frame f;
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  hkLive(f, Team::Sabres, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_live_sabres, f, "hk_live_sabres");
+}
+
+static void test_hk_live_amerks() {
+  static Frame f;
+  HockeyState s = hkState(2, 1, "HFD", HK_HFD, "3RD", "14:07");
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_live_amerks, f, "hk_live_amerks");
+}
+
+static void test_hk_pp_us_clock() {
+  static Frame f;
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  s.pp = PpSide::Us;
+  hkLive(f, Team::Sabres, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_pp_us_clock, f, "hk_pp_us_clock");
+}
+
+static void test_hk_pp_us_alt() {
+  static Frame f;
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  s.pp = PpSide::Us;
+  snprintf(s.ppClock, sizeof s.ppClock, "1:32");
+  char buf[16];
+  uint32_t col = 0;
+  hkPpText(s, buf, sizeof buf, col);
+  hkLive(f, Team::Sabres, s, HkLine::Alt, buf, col);
+  assertFrameEquals(EXPECTED_hk_pp_us_alt, f, "hk_pp_us_alt");
+}
+
+static void test_hk_pk_alt() {
+  static Frame f;
+  HockeyState s = hkState(2, 1, "HFD", HK_HFD, "2ND", "8:42");
+  s.pp = PpSide::Opp;
+  snprintf(s.ppClock, sizeof s.ppClock, "0:48");
+  char buf[16];
+  uint32_t col = 0;
+  hkPpText(s, buf, sizeof buf, col);
+  hkLive(f, Team::Amerks, s, HkLine::Alt, buf, col);
+  assertFrameEquals(EXPECTED_hk_pk_alt, f, "hk_pk_alt");
+}
+
+static void test_hk_pp_noclock() {
+  static Frame f;
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  s.pp = PpSide::Us;
+  char buf[16];
+  uint32_t col = 0;
+  hkPpText(s, buf, sizeof buf, col);
+  hkLive(f, Team::Sabres, s, HkLine::Alt, buf, col);
+  assertFrameEquals(EXPECTED_hk_pp_noclock, f, "hk_pp_noclock");
+}
+
+static void test_hk_int_end() {
+  static Frame f;
+  HockeyState s = hkState(1, 0, "SEA", HK_SEA, "1ST", "");
+  s.brk = true;
+  hkLive(f, Team::Sabres, s, HkLine::End, "", 0);
+  assertFrameEquals(EXPECTED_hk_int_end, f, "hk_int_end");
+}
+
+static void test_hk_int_clock() {
+  static Frame f;
+  HockeyState s = hkState(1, 0, "SEA", HK_SEA, "1ST", "12:45");
+  s.brk = true;
+  hkLive(f, Team::Sabres, s, HkLine::IntClock, "", 0);
+  assertFrameEquals(EXPECTED_hk_int_clock, f, "hk_int_clock");
+}
+
+static void test_hk_shootout() {
+  static Frame f;
+  HockeyState s = hkState(2, 2, "SEA", HK_SEA, "SO", "");
+  s.so = true;
+  s.soUs = 1;
+  s.soOpp = 0;
+  hkLive(f, Team::Sabres, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_shootout, f, "hk_shootout");
+}
+
+static void test_hk_ot() {
+  static Frame f;
+  HockeyState s = hkState(2, 2, "HFD", HK_HFD, "OT", "3:21");
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_ot, f, "hk_ot");
+}
+
+static void test_hk_scorer() {
+  static Frame f;
+  HockeyState s = hkState(4, 2, "SEA", HK_SEA, "2ND", "8:42");
+  char buf[24];
+  TEST_ASSERT_TRUE(hkScorerText("THOMPSON", buf, sizeof buf));
+  hkLive(f, Team::Sabres, s, HkLine::Alt, buf, COLOR_SGOLD);
+  assertFrameEquals(EXPECTED_hk_scorer, f, "hk_scorer");
+}
+
+static void test_hk_scorer_long() {
+  static Frame f;
+  HockeyState s = hkState(4, 2, "SEA", HK_SEA, "2ND", "8:42");
+  char buf[24];
+  TEST_ASSERT_TRUE(hkScorerText("SAMUELSSON", buf, sizeof buf));
+  hkLive(f, Team::Sabres, s, HkLine::Alt, buf, COLOR_SGOLD);
+  assertFrameEquals(EXPECTED_hk_scorer_long, f, "hk_scorer_long");
+}
+
+static void test_hk_opp_goal() {
+  static Frame f;
+  HockeyState s = hkState(3, 3, "SEA", HK_SEA, "2ND", "8:42");
+  char buf[16];
+  snprintf(buf, sizeof buf, "%s GOAL", s.oppAbbr);
+  hkLive(f, Team::Sabres, s, HkLine::Alt, buf, COLOR_GRAY);
+  assertFrameEquals(EXPECTED_hk_opp_goal, f, "hk_opp_goal");
+}
+
+static void test_hk_scorer_fit_rule() {
+  char buf[24];
+  // Fits in 62 px: drawn as is (upper-cased).
+  TEST_ASSERT_TRUE(hkScorerText("Samuelsson", buf, sizeof buf));
+  TEST_ASSERT_EQUAL_STRING("SAMUELSSON", buf);
+  // Too long but hyphenated: the part after the last hyphen.
+  TEST_ASSERT_GREATER_THAN_INT(62, textWidth("ABCDEFGHIJ-KLMNOPQRS-TUVWXYZ"));
+  TEST_ASSERT_TRUE(hkScorerText("ABCDEFGHIJ-KLMNOPQRS-TUVWXYZ", buf, sizeof buf));
+  TEST_ASSERT_EQUAL_STRING("TUVWXYZ", buf);
+  // Too long without a hyphen: caller falls back to the period + clock line.
+  TEST_ASSERT_FALSE(hkScorerText("ABCDEFGHIJKLMNOPQRSTUVWXYZ", buf, sizeof buf));
+  // Hyphenated, but the last part is still too long: falls back too.
+  TEST_ASSERT_FALSE(hkScorerText("AB-CDEFGHIJKLMNOPQRSTUVWXYZ", buf, sizeof buf));
+  // Empty name or empty tail after a trailing hyphen: nothing to show.
+  TEST_ASSERT_FALSE(hkScorerText("", buf, sizeof buf));
+  TEST_ASSERT_FALSE(hkScorerText(nullptr, buf, sizeof buf));
+  TEST_ASSERT_FALSE(hkScorerText("ABCDEFGHIJKLMNOPQRSTUVWXYZ-", buf, sizeof buf));
+  // Every returned string fits in 62 px, whatever the 16-char relay limit allows.
+  const char *names[] = {"WWWWWWWWWWWWWWWW", "MMMMMMMMMMMMMMMM", "VAN-WWWWWWWWWWWW", "OLOFSSON", "O'REILLY"};
+  for (const char *n : names)
+    if (hkScorerText(n, buf, sizeof buf)) TEST_ASSERT_LESS_OR_EQUAL_INT(62, textWidth(buf));
+}
+
+static void test_hk_opp_bg_default() {
+  static Frame f;
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, HockeyState().oppBg);   // what the parser leaves when bg is bad
+  s.oppBg = HockeyState().oppBg;
+  hkLive(f, Team::Sabres, s, HkLine::Clock, "", 0);
+  const uint32_t want = dimColor(COLOR_GRAY, 0.35);
+  TEST_ASSERT_EQUAL_UINT32(rgb(52, 52, 52), want);
+  TEST_ASSERT_EQUAL_UINT32(want, f.get(63, 0));
+  TEST_ASSERT_EQUAL_UINT32(want, f.get(40, 9));
+  TEST_ASSERT_EQUAL_UINT32(want, f.get(32, 5));
+  // The left half still has the team bar and the opponent label is drawn.
+  TEST_ASSERT_EQUAL_UINT32(dimColor(COLOR_SNAVY, 0.35), f.get(0, 0));
+  int lit = 0;
+  for (int x = 34; x < 52; x++)
+    for (int y = 1; y < 9; y++) lit += f.get(x, y) == COLOR_WHITE;
+  TEST_ASSERT_GREATER_THAN_INT(10, lit);
+}
+
+static int hkStatusLit(const Frame &f) {   // lit pixels on the status line, y24-31
+  int n = 0;
+  for (int y = 24; y < 32; y++)
+    for (int x = 0; x < 64; x++) n += f.get(x, y) != 0;
+  return n;
+}
+
+static void assertStatusLineEquals(const Frame &ref, const Frame &f) {
+  for (int y = 24; y < 32; y++)
+    for (int x = 0; x < 64; x++) TEST_ASSERT_EQUAL_UINT32(ref.get(x, y), f.get(x, y));
+}
+
+static void test_hk_odd_period_strings() {
+  static Frame f, g, ref;
+  // per "SO" with the shootout block null: SO 0-0.
+  HockeyState so = hkState(2, 2, "SEA", HK_SEA, "SO", "");
+  hkLive(f, Team::Sabres, so, HkLine::Clock, "", 0);
+  HockeyState so00 = so;
+  so00.so = true;
+  hkLive(g, Team::Sabres, so00, HkLine::Clock, "", 0);
+  TEST_ASSERT_EQUAL_MEMORY(g.rgb, f.rgb, sizeof f.rgb);
+  ref.clear();
+  const int x0 = 32 - textWidth("SO 0-0") / 2;
+  const int x1 = drawText(ref, "SO ", x0, 24, COLOR_YELLOW);
+  drawText(ref, "0-0", x1, 24, COLOR_WHITE);
+  assertStatusLineEquals(ref, f);
+  // Unknown period that fits in 30 px is drawn verbatim.
+  HockeyState ot3 = hkState(2, 2, "SEA", HK_SEA, "3OT", "5:00");
+  TEST_ASSERT_LESS_OR_EQUAL_INT(30, textWidth("3OT"));
+  hkLive(f, Team::Sabres, ot3, HkLine::Clock, "", 0);
+  ref.clear();
+  drawText(ref, "3OT", 1, 24, COLOR_YELLOW);
+  drawTextRight(ref, "5:00", 62, 24, COLOR_WHITE);
+  assertStatusLineEquals(ref, f);
+  // Unknown period too wide for 30 px: blank (the clock is still drawn).
+  HockeyState wide = hkState(2, 2, "SEA", HK_SEA, "WWWWW", "5:00");
+  TEST_ASSERT_GREATER_THAN_INT(30, textWidth("WWWWW"));
+  hkLive(f, Team::Sabres, wide, HkLine::Clock, "", 0);
+  ref.clear();
+  drawTextRight(ref, "5:00", 62, 24, COLOR_WHITE);
+  assertStatusLineEquals(ref, f);
+  // Empty period and empty clock: nothing on the status line, nothing crashes.
+  HockeyState none = hkState(0, 0, "SEA", HK_SEA, "", "");
+  hkLive(f, Team::Sabres, none, HkLine::Clock, "", 0);
+  TEST_ASSERT_EQUAL_INT(0, hkStatusLit(f));
+  // 2OT is a normal period string.
+  HockeyState ot2 = hkState(2, 2, "SEA", HK_SEA, "2OT", "1:11");
+  hkLive(f, Team::Sabres, ot2, HkLine::Clock, "", 0);
+  TEST_ASSERT_GREATER_THAN_INT(0, hkStatusLit(f));
+}
+
+static void test_hk_pp_text_variants() {
+  char buf[16];
+  uint32_t col = 12345;
+  HockeyState s = hkState(0, 0, "SEA", HK_SEA, "2ND", "8:42");
+  hkPpText(s, buf, sizeof buf, col);
+  TEST_ASSERT_EQUAL_STRING("", buf);
+  s.pp = PpSide::Us;
+  snprintf(s.ppClock, sizeof s.ppClock, "1:32");
+  hkPpText(s, buf, sizeof buf, col);
+  TEST_ASSERT_EQUAL_STRING("PP 1:32", buf);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_YELLOW, col);
+  s.pp = PpSide::Opp;
+  snprintf(s.ppClock, sizeof s.ppClock, "0:48");
+  hkPpText(s, buf, sizeof buf, col);
+  TEST_ASSERT_EQUAL_STRING("PK 0:48", buf);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_RED, col);
+  s.ppClock[0] = 0;
+  hkPpText(s, buf, sizeof buf, col);
+  TEST_ASSERT_EQUAL_STRING("PEN KILL", buf);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_RED, col);
+  s.pp = PpSide::Us;
+  hkPpText(s, buf, sizeof buf, col);
+  TEST_ASSERT_EQUAL_STRING("POWER PLAY", buf);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_YELLOW, col);
+  // Tiny buffer: truncated, always terminated.
+  char tiny[4];
+  hkPpText(s, tiny, sizeof tiny, col);
+  TEST_ASSERT_EQUAL_STRING("POW", tiny);
+}
+
 void test_mock_query_shape() {
   char buf[96];
   boardUrl(buf, sizeof buf, "https://x", "bills-td");
@@ -2616,6 +2875,23 @@ int main() {
   RUN_TEST(test_hockey_opp_bg_parse_default);
   RUN_TEST(test_hockey_wrong_types_and_long_strings);
   RUN_TEST(test_hockey_team_style_values);
+  RUN_TEST(test_hk_live_sabres);
+  RUN_TEST(test_hk_live_amerks);
+  RUN_TEST(test_hk_pp_us_clock);
+  RUN_TEST(test_hk_pp_us_alt);
+  RUN_TEST(test_hk_pk_alt);
+  RUN_TEST(test_hk_pp_noclock);
+  RUN_TEST(test_hk_int_end);
+  RUN_TEST(test_hk_int_clock);
+  RUN_TEST(test_hk_shootout);
+  RUN_TEST(test_hk_ot);
+  RUN_TEST(test_hk_scorer);
+  RUN_TEST(test_hk_scorer_long);
+  RUN_TEST(test_hk_opp_goal);
+  RUN_TEST(test_hk_scorer_fit_rule);
+  RUN_TEST(test_hk_opp_bg_default);
+  RUN_TEST(test_hk_odd_period_strings);
+  RUN_TEST(test_hk_pp_text_variants);
   RUN_TEST(test_mock_query_shape);
   return UNITY_END();
 }

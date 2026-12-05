@@ -1,0 +1,130 @@
+#include "hockey.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "colors.h"
+#include "screens.h"   // HEADER_DIM
+
+namespace {
+
+constexpr int MAX_TEXT_W = FRAME_W - 2;   // render.py ctext() warns above this
+constexpr int MAX_PERIOD_W = 30;          // widest period string drawn (SPEC 5.2 / plan Review Focus 5)
+
+// hockey.py team["pipe"]: 2-px vertical stripes, full height of the bar (SPEC 5.1).
+void drawPiping(Frame &f, Team t) {
+  switch (t) {
+    case Team::Sabres:
+      f.rect(28, 0, 29, 9, COLOR_SGOLD);
+      break;
+    case Team::Amerks:
+      f.rect(25, 0, 26, 9, COLOR_WHITE);
+      f.rect(28, 0, 29, 9, COLOR_BLUE);
+      break;
+    default:
+      break;   // Bills: timeout dots live in the football header
+  }
+}
+
+void drawScores(Frame &f, int us, int opp) {   // hk_scores (both WHITE)
+  char b[16];
+  snprintf(b, sizeof b, "%d", us);
+  drawTextCentered(f, b, 11, COLOR_WHITE, FONT_B12, 1, 16);
+  snprintf(b, sizeof b, "%d", opp);
+  drawTextCentered(f, b, 11, COLOR_WHITE, FONT_B12, 1, 48);
+}
+
+// Period string as drawn: known ones always fit; anything wider than 30 px is blanked.
+bool periodFits(const char *per) { return per[0] && textWidth(per) <= MAX_PERIOD_W; }
+
+void drawClockLine(Frame &f, const HockeyState &s) {
+  if (periodFits(s.per)) drawText(f, s.per, 1, 24, COLOR_YELLOW);
+  if (s.clock[0]) drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
+}
+
+void drawShootout(Frame &f, const HockeyState &s) {   // hk_shootout: "SO " YELLOW + "us-opp" WHITE, one group
+  char score[24];
+  snprintf(score, sizeof score, "%d-%d", s.so ? s.soUs : 0, s.so ? s.soOpp : 0);
+  char all[32];
+  snprintf(all, sizeof all, "SO %s", score);
+  int x = FRAME_W / 2 - textWidth(all) / 2;
+  x = drawText(f, "SO ", x, 24, COLOR_YELLOW);
+  drawText(f, score, x, 24, COLOR_WHITE);
+}
+
+void drawEnd(Frame &f, const HockeyState &s) {   // "END 1ST"
+  char line[16] = "END";
+  if (periodFits(s.per)) snprintf(line, sizeof line, "END %s", s.per);
+  drawTextCentered(f, line, 24, COLOR_YELLOW);
+}
+
+}  // namespace
+
+void hkHeader(Frame &f, Team t, const char *oppAbbr, uint32_t oppBg, double oppDim) {
+  const TeamStyle &ts = teamStyle(t);
+  f.rect(0, 0, 31, 9, dimColor(ts.barBase, HEADER_DIM));
+  f.rect(32, 0, 63, 9, dimColor(oppBg, oppDim));
+  drawText(f, ts.label, 2, 1, ts.lettering);
+  drawPiping(f, t);
+  drawText(f, oppAbbr, 34, 1, COLOR_WHITE);
+}
+
+void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt, uint32_t altColor) {
+  f.clear();
+  hkHeader(f, t, s.oppAbbr, s.oppBg, HEADER_DIM);
+  drawScores(f, s.usScore, s.oppScore);
+
+  if (line == HkLine::IntClock && !s.clock[0]) line = HkLine::End;
+  if (line == HkLine::Alt && (!alt || !alt[0])) line = HkLine::Clock;
+
+  if (line == HkLine::Clock || line == HkLine::Alt) {   // PP/PK rails, y11-22
+    if (s.pp == PpSide::Us) f.rect(0, 11, 1, 22, COLOR_YELLOW);
+    else if (s.pp == PpSide::Opp) f.rect(62, 11, 63, 22, COLOR_RED);
+  }
+
+  switch (line) {
+    case HkLine::Alt:
+      drawTextCentered(f, alt, 24, altColor);
+      break;
+    case HkLine::End:
+      drawEnd(f, s);
+      break;
+    case HkLine::IntClock:
+      drawText(f, "INT", 1, 24, COLOR_YELLOW);
+      drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
+      break;
+    case HkLine::Clock:
+    default:
+      if (!strcmp(s.per, "SO")) drawShootout(f, s);
+      else drawClockLine(f, s);
+      break;
+  }
+}
+
+void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color) {
+  if (!buf || n == 0) return;
+  buf[0] = 0;
+  if (s.pp == PpSide::None) return;
+  const bool us = s.pp == PpSide::Us;
+  color = us ? COLOR_YELLOW : COLOR_RED;
+  if (s.ppClock[0]) snprintf(buf, n, "%s %s", us ? "PP" : "PK", s.ppClock);
+  else snprintf(buf, n, "%s", us ? "POWER PLAY" : "PEN KILL");
+}
+
+bool hkScorerText(const char *who, char *buf, size_t n) {
+  if (!buf || n == 0) return false;
+  buf[0] = 0;
+  if (!who || !who[0]) return false;
+  const char *use = who;
+  if (textWidth(who) > MAX_TEXT_W) {
+    const char *h = strrchr(who, '-');
+    if (!h || !h[1]) return false;
+    use = h + 1;
+    if (textWidth(use) > MAX_TEXT_W) return false;
+  }
+  if (strlen(use) >= n) return false;
+  size_t i = 0;
+  for (; use[i]; i++) buf[i] = (use[i] >= 'a' && use[i] <= 'z') ? (char)(use[i] - 'a' + 'A') : use[i];
+  buf[i] = 0;
+  return true;
+}
