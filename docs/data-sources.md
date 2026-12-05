@@ -8,7 +8,7 @@ Fixture games: 2026020462 (ESPN 401892857) BUF 6-4 @VAN, final in regulation; 20
 ## Part A: Buffalo Sabres
 
 ### NHL API (api-web.nhle.com) - works, no key
-Notes: several endpoints answer 307 to a dated URL, so follow redirects (curl -L). Send Accept-Encoding gzip (workers do this by default).
+Notes: several endpoints answer 307 to a dated URL, so follow redirects (curl -L). **From Cloudflare Workers the API answers 429 (retry-after 14) unless a User-Agent is sent** (Workers send none by default; verified 2026-12-05 from the edge). The relay sends `relay/src/http.ts` UPSTREAM_HEADERS. Send Accept-Encoding gzip (workers do this by default).
 
 | Endpoint | Size | Notes |
 |---|---|---|
