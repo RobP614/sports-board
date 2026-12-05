@@ -15,6 +15,7 @@
 
 static SemaphoreHandle_t mtx = nullptr;
 static BillsState latest;           // guarded by mtx
+static BillsState realLatest;       // guarded by mtx: real data kept aside while a mock is shown
 static RelayStatus status;          // guarded by mtx
 static uint32_t nextPollAt = 0;     // task-private
 static bool mockActive = false;     // guarded by mtx
@@ -145,6 +146,7 @@ static void doMock(const char *name) {
   BillsState s;
   if (code == HTTP_CODE_OK && parseBoard(body.c_str(), body.length(), s)) {
     Lock l;
+    if (!mockActive) realLatest = latest;   // restored by "m live"
     latest = s;
     mockActive = status.mock = true;
     Serial.printf("mock \"%s\": showing it (state=%s q=%s). \"m live\" or reboot to go back\n", name,
@@ -201,7 +203,10 @@ static void pollTask(void *) {
       case Cmd::Mock: doMock(arg); continue;
       case Cmd::List: doList(); continue;
       case Cmd::Live: {
+        // Restore the real state in the same step that clears the mock flag: otherwise the main loop sees the
+        // mock's event as real until the next poll lands, plays it again and saves its id.
         Lock l;
+        if (mockActive) latest = realLatest;
         mockActive = status.mock = false;
       }
         nextPollAt = 0;
