@@ -20,6 +20,7 @@
 #include "model/director.h"
 #include "model/eastern.h"
 #include "model/event_player.h"
+#include "model/evening.h"
 #include "model/event_queue.h"
 #include "model/hockey_state.h"
 #include "model/mock_session.h"
@@ -5644,6 +5645,243 @@ void test_scorer_line_rule_shared() {
   assertSameFrame(tail, r.got, "alternate");
 }
 
+// ---------------------------------------------------------------- Task 5.8: scripted overlap evening (SPEC 8.8)
+// One visible segment of the evening: an animation, or the card on screen (what drawNormal draws).
+struct EveSeg {
+  int scene;
+  uint32_t startEl;    // elapsed ms in the scene when it appeared
+  uint32_t lenMs;      // how long it stayed (to the next segment or the scene end)
+  AnimId anim;         // != None: an animation
+  bool animFeatured;
+  Card card;           // anim == None: the card (or the R6 hold peek)
+};
+
+// Mirrors drawNormal's loop on synthetic time (ruling P2): tracker, director, queue (as a mock), restart at F after
+// an unfeatured animation, alt tracker. Records the visible segments.
+struct EveningRig {
+  KeptBoard k;
+  PhaseTracker p;
+  Director d;
+  EventQueue q;   // no store: mocks never persist anyway
+  AltTracker alt;
+  EventEnd prevEnd;
+  bool restartPending = false;
+  EveSeg segs[96];
+  int n = 0;
+  int animStarts = 0;
+  uint8_t brightness = 0;   // brightnessForEpoch at the last tick
+
+  void tick(int scene, uint32_t el) {
+    const uint32_t ms = eveningMs(scene, el);
+    const int64_t now = eveningEpoch(scene, el);
+    eveningBoard(scene, k);
+    eveningStamp(k, ms, now);
+    p.update(k, now, ms);
+    const Card card = d.tick(p, k.b.order, now, ms);
+    uint8_t mask = 0;
+    for (int i = 0; i < 3; i++)
+      if (d.isFeatured((Team)i)) mask |= (uint8_t)(1 << i);
+    const bool wasActive = q.active();
+    const AnimId wasAnim = q.currentAnim();
+    q.onBoard(k, mask, ms, true);
+    q.update(mask, ms);
+    if (q.active() && (!wasActive || q.currentAnim() != wasAnim)) animStarts++;
+    const EventEnd &end = q.lastEnd();
+    if (end.valid && (!prevEnd.valid || end.endMs != prevEnd.endMs || end.team != prevEnd.team || end.anim != prevEnd.anim)) {
+      if (!end.featured) restartPending = true;
+      prevEnd = end;
+    }
+    Team holdTeam = Team::Bills;
+    const bool holding = q.holdActive(ms, holdTeam);
+    if (restartPending && !q.active() && !holding && q.queuedCount() == 0) {
+      d.restartAtFeatured();
+      restartPending = false;
+    }
+    alt.update(k, end, ms);
+    brightness = brightnessForEpoch(now, p.liveEarly(now));
+
+    EveSeg s = {scene, el, 0, AnimId::None, false, Card()};
+    if (q.active()) {
+      s.anim = q.currentAnim();
+      s.animFeatured = (mask >> (int)q.currentTeam()) & 1;
+    } else if (holding) {
+      s.card.kind = CardKind::Peek;
+      s.card.team = holdTeam;
+    } else {
+      s.card = card;
+    }
+    EveSeg *last = n ? &segs[n - 1] : nullptr;
+    const bool same = last && last->scene == scene && last->anim == s.anim &&
+                      (s.anim != AnimId::None || (sameCard(last->card, s.card) && last->card.dwellMs == s.card.dwellMs));
+    if (same) {
+      last->lenMs = el + 100 - last->startEl;
+      return;
+    }
+    TEST_ASSERT_TRUE_MESSAGE(n < 96, "too many segments");
+    s.lenMs = 100;
+    segs[n++] = s;
+  }
+  // Plays scenes [from, to) in 100 ms steps (like the panel, each scene from elapsed 0 to its length).
+  void play(int from, int to) {
+    for (int i = from; i < to; i++)
+      for (uint32_t el = 0; el < eveningScene(i).ms; el += 100) tick(i, el);
+  }
+  int first(int scene) const {
+    for (int i = 0; i < n; i++)
+      if (segs[i].scene == scene) return i;
+    return -1;
+  }
+};
+
+// len 0 = not checked. tol: the card right after an animation may run one tick long (restartAtFeatured takes
+// effect at the next tick, as in drawNormal).
+static void assertSeg(const EveSeg &s, CardKind kind, Team team, uint32_t dwell, uint32_t len, const char *msg,
+                      uint32_t tol = 0) {
+  char m[96];
+  snprintf(m, sizeof m, "%s: scene %s at %ums", msg, eveningScene(s.scene).name, (unsigned)s.startEl);
+  TEST_ASSERT_EQUAL_MESSAGE((int)AnimId::None, (int)s.anim, m);
+  TEST_ASSERT_EQUAL_MESSAGE((int)kind, (int)s.card.kind, m);
+  if (kind != CardKind::Clock) TEST_ASSERT_EQUAL_MESSAGE((int)team, (int)s.card.team, m);
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE(dwell, s.card.dwellMs, m);
+  if (len) {
+    TEST_ASSERT_TRUE_MESSAGE(s.lenMs >= len, m);
+    TEST_ASSERT_UINT32_WITHIN_MESSAGE(tol, len, s.lenMs, m);
+  }
+}
+
+static void assertAnimSeg(const EveSeg &s, AnimId anim, bool featured, uint32_t len, const char *msg) {
+  char m[96];
+  snprintf(m, sizeof m, "%s: scene %s at %ums", msg, eveningScene(s.scene).name, (unsigned)s.startEl);
+  TEST_ASSERT_EQUAL_MESSAGE((int)anim, (int)s.anim, m);
+  TEST_ASSERT_EQUAL_MESSAGE((int)featured, (int)s.animFeatured, m);
+  // The queue ends an animation on the first tick at or past its total: within one 100 ms tick.
+  TEST_ASSERT_UINT32_WITHIN_MESSAGE(100, len, s.lenMs, m);
+}
+
+void test_evening_scene_table_and_synthetic_time() {
+  static const char *names[] = {"2pm", "635pm", "7pm", "705pm", "720pm", "745pm", "940pm", "950pm", "953pm", "10pm"};
+  static const int hm[][2] = {{14, 0}, {18, 35}, {19, 0}, {19, 5}, {19, 20}, {19, 45}, {21, 40}, {21, 50}, {21, 53}, {22, 0}};
+  static const uint32_t len[] = {50, 30, 15, 30, 25, 30, 35, 20, 45, 15};
+  TEST_ASSERT_EQUAL(10, eveningSceneCount());
+  for (int i = 0; i < 10; i++) {
+    const EveningScene &s = eveningScene(i);
+    TEST_ASSERT_EQUAL_STRING(names[i], s.name);
+    TEST_ASSERT_EQUAL_INT64(easternToEpoch(2026, 12, 12, hm[i][0], hm[i][1], 0), s.clock);
+    TEST_ASSERT_EQUAL_UINT32(len[i] * 1000, s.ms);
+  }
+  // Ruling P2: synthetic ms = (scene clock - first clock) * 1000 + elapsed; epoch = scene clock + elapsed s.
+  TEST_ASSERT_EQUAL_UINT32(0, eveningMs(0, 0));
+  TEST_ASSERT_EQUAL_UINT32(8u * 3600 * 1000 + 1500, eveningMs(9, 1500));
+  TEST_ASSERT_EQUAL_INT64(easternToEpoch(2026, 12, 12, 21, 53, 2), eveningEpoch(8, 2900));
+  // Synthetic ms only moves forward across scene boundaries (n keeps the model running).
+  for (int i = 1; i < 10; i++) TEST_ASSERT_TRUE(eveningMs(i, 0) > eveningMs(i - 1, eveningScene(i - 1).ms));
+  // Boards: event ids only where the table says; every valid block fresh at the stamp.
+  static KeptBoard k;
+  for (int i = 0; i < 10; i++) {
+    eveningBoard(i, k);
+    eveningStamp(k, 12345, 777);
+    TEST_ASSERT_EQUAL_INT64(777, k.b.ts);
+    for (int t = 0; t < 3; t++) TEST_ASSERT_EQUAL_UINT32(12345, k.freshMs[t]);
+    TEST_ASSERT_TRUE(k.b.bills.valid && k.b.sabres.valid && k.b.roc.valid);
+    TEST_ASSERT_EQUAL_STRING("", k.b.roc.eventId);
+    TEST_ASSERT_EQUAL_STRING("", k.b.bills.eventId);
+    if (i < 4) TEST_ASSERT_EQUAL_STRING("", k.b.sabres.eventId);
+    else if (i < 6) TEST_ASSERT_EQUAL_STRING("GOAL", k.b.sabres.eventType);
+    else TEST_ASSERT_EQUAL_STRING("WIN", k.b.sabres.eventType);
+  }
+  eveningStamp(k, 0, 1);
+  TEST_ASSERT_EQUAL_UINT32(1, k.freshMs[1]);   // 0 means never fresh
+}
+
+// SPEC 10: the 8.8 evening with injected time. Card kind, team and dwell for each scene's first cycle, the event
+// animations and their tails.
+void test_evening_8_8_card_sequence() {
+  static EveningRig r;
+  r = EveningRig();
+  r.play(0, eveningSceneCount());
+  int i;
+  // 2pm: Sabres Today 15, Amerks Today 15, Bills Next 12, Clock 10.
+  i = r.first(0);
+  assertSeg(r.segs[i], CardKind::Today, Team::Sabres, IDLE_TODAY_MS, IDLE_TODAY_MS, "2pm sabres");
+  assertSeg(r.segs[i + 1], CardKind::Today, Team::Amerks, IDLE_TODAY_MS, IDLE_TODAY_MS, "2pm amerks");
+  assertSeg(r.segs[i + 2], CardKind::Next, Team::Bills, IDLE_NEXT_MS, IDLE_NEXT_MS, "2pm bills");
+  assertSeg(r.segs[i + 3], CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, 0, "2pm clock");
+  // 6:35: pre-game focus, only the two game-day cards.
+  i = r.first(1);
+  assertSeg(r.segs[i], CardKind::Today, Team::Sabres, IDLE_TODAY_MS, IDLE_TODAY_MS, "635 sabres");
+  assertSeg(r.segs[i + 1], CardKind::Today, Team::Amerks, IDLE_TODAY_MS, IDLE_TODAY_MS, "635 amerks");
+  TEST_ASSERT_EQUAL(i + 2, r.first(2));
+  // 7:00: Sabres live, alone, held for the whole scene.
+  i = r.first(2);
+  assertSeg(r.segs[i], CardKind::Live, Team::Sabres, LIVE_HOLD_MS, 15000, "7pm held");
+  TEST_ASSERT_EQUAL(i + 1, r.first(3));
+  // 7:05: Amerks featured 20, Sabres peek 8.
+  i = r.first(3);
+  assertSeg(r.segs[i], CardKind::Live, Team::Amerks, LIVE2_F_MS, LIVE2_F_MS, "705 amerks");
+  assertSeg(r.segs[i + 1], CardKind::Peek, Team::Sabres, LIVE2_PEEK_MS, LIVE2_PEEK_MS, "705 sabres peek");
+  assertSeg(r.segs[i + 2], CardKind::Live, Team::Amerks, LIVE2_F_MS, 0, "705 amerks again");
+  // 7:20: SABRES GOAL (Sabres not featured: 5 s tail), then the Amerks card.
+  i = r.first(4);
+  assertAnimSeg(r.segs[i], AnimId::GoalSabres, false, animTotalMs(*animFor(AnimId::GoalSabres), HK_GOAL_TAIL_UNFEATURED_MS),
+                "720 goal");
+  assertSeg(r.segs[i + 1], CardKind::Live, Team::Amerks, LIVE2_F_MS, 0, "720 back to amerks");
+  TEST_ASSERT_EQUAL(i + 2, r.first(5));
+  // 7:45: Amerks intermission, Sabres in play: Sabres 20, Amerks peek (END 1ST) 8.
+  i = r.first(5);
+  assertSeg(r.segs[i], CardKind::Live, Team::Sabres, LIVE2_F_MS, LIVE2_F_MS, "745 sabres");
+  assertSeg(r.segs[i + 1], CardKind::Peek, Team::Amerks, LIVE2_PEEK_MS, LIVE2_PEEK_MS, "745 amerks peek");
+  TEST_ASSERT_TRUE(r.k.b.roc.valid);
+  // 9:40: SABRES WIN (full animation, final tail), then Amerks 20, Sabres final 8 in the peek slot.
+  i = r.first(6);
+  assertAnimSeg(r.segs[i], AnimId::WinSabres, false, animTotalMs(*animFor(AnimId::WinSabres)), "940 win");
+  assertSeg(r.segs[i + 1], CardKind::Live, Team::Amerks, LIVE2_F_MS, LIVE2_F_MS, "940 amerks", 100);
+  assertSeg(r.segs[i + 2], CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, 0, "940 sabres final peek");
+  // 9:50: Amerks final alone (fresh: the 3-min hold), for the whole scene. 9:40 -> 9:50 expired the Sabres' fresh final.
+  i = r.first(7);
+  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, FINAL_FRESH_MS, 20000, "950 amerks fresh");
+  TEST_ASSERT_EQUAL(i + 1, r.first(8));
+  // 9:53: the fresh window elapsed: Amerks final 10, Sabres final 10, Bills next 12, clock 10.
+  i = r.first(8);
+  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, IDLE_FINAL_MS, "953 amerks");
+  assertSeg(r.segs[i + 1], CardKind::Final, Team::Sabres, IDLE_FINAL_MS, IDLE_FINAL_MS, "953 sabres");
+  assertSeg(r.segs[i + 2], CardKind::Next, Team::Bills, IDLE_NEXT_MS, IDLE_NEXT_MS, "953 bills");
+  assertSeg(r.segs[i + 3], CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, IDLE_CLOCK_MS, "953 clock");
+  assertSeg(r.segs[i + 4], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, 0, "953 wraps to amerks");
+  // 10:00: the same rotation carries on (the 9:53 cycle wrapped to the Amerks final at 42 s), at night brightness.
+  i = r.first(9);
+  TEST_ASSERT_EQUAL(r.first(8) + 5, i);
+  assertSeg(r.segs[i], CardKind::Final, Team::Sabres, IDLE_FINAL_MS, IDLE_FINAL_MS, "10pm sabres");
+  assertSeg(r.segs[i + 1], CardKind::Next, Team::Bills, IDLE_NEXT_MS, 0, "10pm bills");
+  TEST_ASSERT_EQUAL(i + 2, r.n);
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, r.brightness);
+  // Carried-forward ids dedupe: exactly the two animations played all evening.
+  TEST_ASSERT_EQUAL(2, r.animStarts);
+  // Day brightness before 22:00 (9:53 PM, nothing live).
+  static EveningRig r2;
+  r2 = EveningRig();
+  r2.tick(8, 0);
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, r2.brightness);
+}
+
+// Serial `p` restarts a scene from a clean model primed with the earlier scenes (eveningPrime): their events are
+// already handled and the trackers saw their transitions, so the scene plays as it does in the full evening.
+void test_evening_prime_for_scene_step() {
+  static EveningRig r;
+  r = EveningRig();
+  eveningPrime(6, r.p, r.q, r.alt);   // 9:40: the goal id is handled, the WIN is new
+  r.play(6, 7);
+  assertAnimSeg(r.segs[0], AnimId::WinSabres, false, animTotalMs(*animFor(AnimId::WinSabres)), "p 940 win");
+  assertSeg(r.segs[1], CardKind::Live, Team::Amerks, LIVE2_F_MS, LIVE2_F_MS, "p 940 amerks", 100);
+  assertSeg(r.segs[2], CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, 0, "p 940 sabres final");
+  TEST_ASSERT_EQUAL(1, r.animStarts);
+  r = EveningRig();
+  eveningPrime(7, r.p, r.q, r.alt);   // 9:50: the WIN is handled; the Amerks go post here, so their final is fresh
+  r.play(7, 9);
+  assertSeg(r.segs[0], CardKind::Final, Team::Amerks, FINAL_FRESH_MS, 20000, "p 950 fresh");
+  assertSeg(r.segs[1], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, IDLE_FINAL_MS, "p 953 amerks");
+  TEST_ASSERT_EQUAL(0, r.animStarts);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -5850,5 +6088,8 @@ int main() {
   RUN_TEST(test_card_clock_slogans_three_teams);
   RUN_TEST(test_alt_tracker_first_observation_never_opp_goal);
   RUN_TEST(test_scorer_line_rule_shared);
+  RUN_TEST(test_evening_scene_table_and_synthetic_time);
+  RUN_TEST(test_evening_8_8_card_sequence);
+  RUN_TEST(test_evening_prime_for_scene_step);
   return UNITY_END();
 }

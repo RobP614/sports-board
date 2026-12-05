@@ -15,6 +15,7 @@
 #include "model/demo.h"
 #include "model/director.h"
 #include "model/eastern.h"
+#include "model/evening.h"
 #include "model/event_player.h"
 #include "model/event_queue.h"
 #include "model/mock_session.h"
@@ -86,6 +87,18 @@ static Card loggedCard;        // last card written to the serial card log
 static bool haveLoggedCard = false;
 static bool logMock = false;   // the board fed to the queue this loop is a mock (for the event log line)
 
+// Scripted overlap evening (serial `E`, SPEC 8.8): ten scenes on synthetic time (ruling P2, evening.h). The scene
+// board replaces the relay board as a mock; the live tracker, director and alt tracker are saved on entry and put back
+// on exit, the queue's mock ids are cleared, nothing is written to NVS.
+static bool eveningOn = false;
+static int eveningIdx = 0;
+static uint32_t eveningStart = 0;   // millis() when the scene began
+static KeptBoard eveningKept;       // the scene's board (static: off the stack)
+static MockSession eveningSession;  // own snapshot: a relay mock's snapshot (mockSession) stays untouched
+static AltTracker savedAlt;
+static void stopEvening(const char *why);   // below (startDemo ends the evening)
+static const KeptBoard *curBoard = &board;   // the board the queue saw this loop (event log)
+
 // Demo mode (serial `d`, or -DBB_DEMO=1): loops every screen and animation with built-in sample data.
 static bool demoOn = false;
 static int demoIdx = 0;
@@ -155,7 +168,9 @@ static void printHelp() {
   Serial.println("             m live = back to real data)");
   Serial.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
   Serial.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
-  Serial.println("  n / p      in demo: next / previous step");
+  Serial.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
+  Serial.println("  E          scripted overlap evening (SPEC 8.8, ten scenes, ~5 min, mock: nothing saved);");
+  Serial.println("             E again (or the last scene ending) = back to live data and automatic brightness");
   Serial.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
   Serial.println("  W          erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s)");
   Serial.println("  t          hardware test screens: orientation -> color bars -> off");
@@ -187,8 +202,9 @@ static void printTeamLine(Team t, uint32_t nowMs) {
   char line[120];
   int n;
   const bool bills = t == Team::Bills;
-  const BillsState &b = board.b.bills;
-  const HockeyState *h = bills ? nullptr : &hockeyOf(board.b, t);
+  const KeptBoard &k = *curBoard;   // the evening's scene board while E runs (the tracker is the evening's too)
+  const BillsState &b = k.b.bills;
+  const HockeyState *h = bills ? nullptr : &hockeyOf(k.b, t);
   const bool valid = bills ? b.valid : h->valid;
   if (!valid) {
     Serial.printf("%s (no data)\n", teamName(t));
@@ -202,7 +218,7 @@ static void printTeamLine(Team t, uint32_t nowMs) {
       n += snprintf(line + n, sizeof line - n, " %s %s", bills ? b.q : h->per, bills ? b.clock : h->clock);
     if (!bills && h->brk) n += snprintf(line + n, sizeof line - n, " INT");
     n += snprintf(line + n, sizeof line - n, " %d-%d", us, opp);
-    const uint32_t f = board.freshMs[(int)t];
+    const uint32_t f = k.freshMs[(int)t];
     if (f) n += snprintf(line + n, sizeof line - n, " fresh=%us", (unsigned)((nowMs - f) / 1000));
     else n += snprintf(line + n, sizeof line - n, " fresh=never");
   } else if (bills ? b.nextKickoff != 0 : h->hasNext) {
@@ -216,15 +232,20 @@ static void printTeamLine(Team t, uint32_t nowMs) {
 static void printStatus() {
   const RelayStatus st = relayStatus();
   const uint32_t now = millis();
-  for (int i = 0; i < 3; i++) printTeamLine((Team)i, now);
+  const uint32_t modelMs = eveningOn ? eveningMs(eveningIdx, now - eveningStart) : now;   // synthetic during E
+  for (int i = 0; i < 3; i++) printTeamLine((Team)i, modelMs);
   const Card &c = loggedCard;
   Serial.printf("card=%s %s for %us of %us F=%s mode=%s anim=%s\n", cardKindName(c.kind), teamName(c.team),
-                (unsigned)((now - director.cardStartMs()) / 1000), (unsigned)(c.dwellMs / 1000),
+                (unsigned)((modelMs - director.cardStartMs()) / 1000),
+                (unsigned)(c.dwellMs / 1000),
                 teamName(director.featured()), director.liveMode() ? "live" : "idle",
                 player.active() ? teamName(player.currentTeam()) : "-");
   char net[200];
   netDescribe(net, sizeof net);
   Serial.printf("%s\n", net);
+  if (eveningOn)
+    Serial.printf("evening: scene %s (%d/%d), %us in (E stops, n / p step)\n", eveningScene(eveningIdx).name,
+                  eveningIdx + 1, eveningSceneCount(), (unsigned)((now - eveningStart) / 1000));
   Serial.printf("safe mode=%s brightness=%u%s\n", healthSafeMode() ? "ACTIVE" : "off", currentBrightness(),
                 manualBrightness ? " (manual, x resumes auto)" : "");
   Serial.printf("polls=%u last=%s http=%d fails=%d lastGood=%s next=%us mock=%s uptime=%us heap=%u\n",
@@ -316,6 +337,7 @@ static void startDemo() {
     return;
   }
   leaveOverride();
+  stopEvening("demo");
   player.stop();
   demoOn = true;
   demoIdx = 0;
@@ -324,6 +346,68 @@ static void startDemo() {
   haveShown = false;
   Serial.println("demo on (d again to stop)");
   Serial.printf("demo: %s\n", demoStep(0).name);
+}
+
+// ---------------------------------------------------------------- scripted evening (serial E)
+static void eveningEnter(int i, uint32_t realMs) {
+  eveningIdx = i;
+  eveningStart = realMs;
+  eveningBoard(i, eveningKept);
+  haveShown = false;
+  Serial.printf("evening: %s\n", eveningScene(i).name);
+}
+
+// A clean evening model started at scene i, primed with the earlier scenes (their transitions seen, their event ids
+// handled), so the scene plays as it does in the full run (`p`, and the start at scene 0).
+static void eveningRestartAt(int i) {
+  tracker = PhaseTracker();
+  director = Director();
+  alt = AltTracker();
+  player.stop();
+  player.clearMock();
+  eveningPrime(i, tracker, player, alt);
+  prevEnd = EventEnd();
+  restartPending = false;
+  haveLoggedCard = false;
+  eveningEnter(i, millis());
+}
+
+static void stopEvening(const char *why) {
+  if (!eveningOn) return;
+  eveningOn = false;
+  player.stop();
+  player.clearMock();
+  eveningSession.update(false, tracker, director);   // the live tracker and director as they were at E
+  alt = savedAlt;
+  prevEnd = player.lastEnd();
+  restartPending = false;
+  haveLoggedCard = false;
+  fader.jumpTo(currentBrightness());   // synthetic ms are gone: the fader restarts on real millis
+  curBoard = &board;
+  haveShown = false;
+  Serial.printf("evening off (%s): live data, automatic brightness\n", why);
+}
+
+static void startEvening() {
+  if (healthSafeMode()) {
+    Serial.println("safe mode: the evening is disabled (animations are off)");
+    return;
+  }
+  leaveOverride();
+  stopDemo();
+  eveningSession.update(true, tracker, director);   // saved; restored by stopEvening
+  savedAlt = alt;
+  fader.jumpTo(currentBrightness());
+  eveningOn = true;
+  Serial.println("evening on: Sat 12/12, Sabres 7:00 PM vs SEA, Amerks 7:05 PM at HFD (E stops, n / p step)");
+  eveningRestartAt(0);
+}
+
+// Next scene when the current one has run its length; the end of the last scene ends the evening.
+static void eveningAdvance(uint32_t realMs) {
+  if (!eveningOn || realMs - eveningStart < eveningScene(eveningIdx).ms) return;
+  if (eveningIdx + 1 >= eveningSceneCount()) stopEvening("last scene ended");
+  else eveningEnter(eveningIdx + 1, realMs);   // synthetic time only moves forward: the model keeps running
 }
 
 static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
@@ -357,6 +441,8 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
       Serial.println("usage: a <td|fg|safety|int|fumble|take|win>");
     } else if (healthSafeMode()) {
       Serial.println("safe mode: animations are off");
+    } else if (eveningOn) {
+      Serial.println("the evening is running (its queue is on scene time): E stops it");
     } else {
       leaveOverride();
       player.playDirect(id, millis());
@@ -393,15 +479,27 @@ static void handleChar(char c) {
       break;
 #endif
     case 'r':
-      if (relayStatus().mock) Serial.println("a mock is showing: use \"m live\" to go back to real data");
+      if (eveningOn) Serial.println("the evening is running: E stops it");
+      else if (relayStatus().mock) Serial.println("a mock is showing: use \"m live\" to go back to real data");
       else {
         relayForcePoll();
         Serial.println("polling now");
       }
       break;
     case 'n': case 'p':
-      if (demoOn) demoGoto(demoIdx + (c == 'n' ? 1 : -1));
-      else Serial.println("n / p step the demo: start it with d first");
+      if (eveningOn) {
+        if (c == 'p') eveningRestartAt(eveningIdx > 0 ? eveningIdx - 1 : 0);
+        else if (eveningIdx + 1 >= eveningSceneCount()) stopEvening("n after the last scene");
+        else eveningEnter(eveningIdx + 1, millis());
+      } else if (demoOn) {
+        demoGoto(demoIdx + (c == 'n' ? 1 : -1));
+      } else {
+        Serial.println("n / p step the demo (d) or the evening (E): start one first");
+      }
+      break;
+    case 'E':
+      if (eveningOn) stopEvening("E");
+      else startEvening();
       break;
     case 'd':
       if (demoOn) stopDemo();
@@ -521,7 +619,7 @@ static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
 
 // Event queue log (one line per non-ignored team decision).
 static void logEvent(Team t, const char *type, const char *id, EventDecision d) {
-  const char *kind = t == Team::Bills ? board.b.bills.eventKind : "";
+  const char *kind = t == Team::Bills ? curBoard->b.bills.eventKind : "";
   Serial.printf("event %s %s%s%s id=%s -> %s%s\n", teamName(t), type, kind[0] ? "/" : "", kind, id,
                 d == EventDecision::Started  ? "playing"
                 : d == EventDecision::Queued ? "queued"
@@ -530,28 +628,45 @@ static void logEvent(Team t, const char *type, const char *id, EventDecision d) 
 }
 
 static void drawNormal() {
-  const uint32_t ms = millis();   // the one millis clock for the tracker, director, queue, alt tracker and cards
+  const uint32_t realMs = millis();
   if (demoOn) {
-    runDemo(ms);
+    runDemo(realMs);
     return;
   }
+  eveningAdvance(realMs);
+  // `ms` / `now`: the one clock for the tracker, director, queue, alt tracker, cards and brightness. Real millis and
+  // NTP normally; synthetic scene time while the evening runs (ruling P2).
+  uint32_t ms = realMs;
+  int64_t now = 0;
   bool mock = false;
-  const bool have = relayGetBoard(board, &mock);   // false (board untouched) until any block was ever valid
-  // Entering a mock saves the tracker and director; leaving it ("m live") restores them, so the mock's states and
-  // frozen ts never leak into the real view (R7).
-  if (mockSession.update(mock, tracker, director) == MockSession::Edge::Left) player.clearMock();
-
+  bool have = true;
   const RelayStatus st = relayStatus();
-  if ((netConnected() && st.fails == 0) || st.mock) lastOnlineMs = ms;
-  // Board clock (NTP, else 0 = unknown). A mock shows its own frozen time so fixtures stay reproducible.
-  const int64_t now = (mock && board.b.ts) ? board.b.ts : (netClockPlausible() ? (int64_t)time(nullptr) : 0);
+  if (eveningOn) {
+    const uint32_t el = realMs - eveningStart;
+    ms = eveningMs(eveningIdx, el);
+    now = eveningEpoch(eveningIdx, el);
+    eveningStamp(eveningKept, ms, now);   // every block fresh each loop; the relay board is not read
+    mock = true;
+    lastOnlineMs = realMs;
+  } else {
+    have = relayGetBoard(board, &mock);   // false (board untouched) until any block was ever valid
+    // Entering a mock saves the tracker and director; leaving it ("m live") restores them, so the mock's states and
+    // frozen ts never leak into the real view (R7).
+    if (mockSession.update(mock, tracker, director) == MockSession::Edge::Left) player.clearMock();
+    if ((netConnected() && st.fails == 0) || st.mock) lastOnlineMs = realMs;
+    // Board clock (NTP, else 0 = unknown). A mock shows its own frozen time so fixtures stay reproducible.
+    now = (mock && board.b.ts) ? board.b.ts : (netClockPlausible() ? (int64_t)time(nullptr) : 0);
+  }
+  const KeptBoard &kb = eveningOn ? eveningKept : board;
+  curBoard = &kb;
 
   // Phases, then the director (the fresh-final dwell is read from the tracker's latest update).
-  tracker.update(board, now, ms);
-  const Card card = director.tick(tracker, board.b.order, now, ms);
+  tracker.update(kb, now, ms);
+  const Card card = director.tick(tracker, kb.b.order, now, ms);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
     // A held card restarting (same card) is not logged and resets nothing.
-    Serial.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(ms / 1000), (unsigned long)(ms % 1000 / 100),
+    Serial.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(realMs / 1000),
+                  (unsigned long)(realMs % 1000 / 100),
                   cardKindName(card.kind), teamName(card.team), (unsigned)(card.dwellMs / 1000),
                   director.liveMode() ? "live" : "idle", teamName(director.featured()));
     haveLoggedCard = true;
@@ -566,10 +681,10 @@ static void drawNormal() {
   // good block of each team after boot only records its id (SPEC 9 boot priming).
   const bool safe = healthSafeMode();
   if (safe) {
-    player.skipAll(board, mock);
+    player.skipAll(kb, mock);
   } else {
     logMock = mock;
-    player.onBoard(board, featuredMask, ms, mock);
+    player.onBoard(kb, featuredMask, ms, mock);
     player.update(featuredMask, ms);
   }
   // A newly finished animation of an unfeatured team: the director goes back to the featured game (8.4), but only
@@ -586,7 +701,7 @@ static void drawNormal() {
     director.restartAtFeatured();   // takes effect at the next tick
     restartPending = false;
   }
-  alt.update(board, end, ms);
+  alt.update(kb, end, ms);
 
   applyAutoBrightness(ms, now, tracker.liveEarly(now));
 
@@ -595,7 +710,7 @@ static void drawNormal() {
   static const BillsState noBlock;
   SelectInput sys;
   sys.portalOpen = netPortalOpen();
-  sys.offlineLong = (ms - lastOnlineMs) > OFFLINE_SCREEN_MS;
+  sys.offlineLong = (realMs - lastOnlineMs) > OFFLINE_SCREEN_MS;
   sys.safeMode = safe;
   sys.phaseMs = ms;
   const ScreenKind sk = chooseScreen(noBlock, sys);
@@ -613,15 +728,15 @@ static void drawNormal() {
     in.postSince = bv.postSince;
     static const HockeyState noHockey;   // hockeyOf asserts on Bills
     const Team t = player.currentTeam();
-    renderAnimPos(frame, pos, board.b.bills, in, t == Team::Bills ? noHockey : hockeyOf(board.b, t));
+    renderAnimPos(frame, pos, kb.b.bills, in, t == Team::Bills ? noHockey : hockeyOf(kb.b, t));
   } else if (holding) {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     Card peek;
     peek.kind = CardKind::Peek;
     peek.team = holdTeam;
-    renderCard(frame, peek, board, tracker, alt, now, ms);
+    renderCard(frame, peek, kb, tracker, alt, now, ms);
   } else {
-    renderCard(frame, card, board, tracker, alt, now, ms);
+    renderCard(frame, card, kb, tracker, alt, now, ms);
   }
   presentIfChanged();
 }

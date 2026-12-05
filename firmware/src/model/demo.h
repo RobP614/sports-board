@@ -35,3 +35,9 @@ int demoFindStep(const char *name);        // case-insensitive exact name; -1 if
 void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs);
 // The state a hockey animation step draws its dynamic tail from (hockey.py goal_anim / win_anim tails).
 void demoPrepareHockey(const DemoStep &step, HockeyState &out);
+
+// Hockey sample builders (the golden tests' and the scripted evening's): a live block (state in, detail) and a final
+// (state post) against `abbr` / `bg`.
+constexpr uint32_t DEMO_SEA_BG = 0x99D9D9, DEMO_HFD_BG = 0x1E5AC8;   // hockey.py's SEA and HFD
+HockeyState demoHockeyLive(int us, int opp, const char *abbr, uint32_t bg, const char *per, const char *clock);
+HockeyState demoHockeyFinal(int us, int opp, const char *abbr, uint32_t bg, const char *rec, const char *fin);

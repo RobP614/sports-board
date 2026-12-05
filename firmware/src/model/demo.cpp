@@ -196,7 +196,7 @@ Team demoStepTeam(const DemoStep &step) {
 }
 
 // Opponent colors as hockey.py (SEA, HFD, BEL) and the worst-case MTL card.
-static const uint32_t HK_SEA = 0x99D9D9, HK_HFD = 0x1E5AC8, HK_BEL = 0xC8102E, HK_MTL = 0xAF1E2D;
+static const uint32_t HK_SEA = DEMO_SEA_BG, HK_HFD = DEMO_HFD_BG, HK_BEL = 0xC8102E, HK_MTL = 0xAF1E2D;
 static const int64_t HK_NOW = 1796000000;   // arbitrary `now` of the countdown goldens
 
 static HockeyState hkLiveState(int us, int opp, const char *abbr, uint32_t bg, const char *per, const char *clock) {
@@ -219,6 +219,13 @@ static HockeyState hkFinalSample(int us, int opp, const char *abbr, uint32_t bg,
   snprintf(s.usRec, sizeof s.usRec, "%s", rec);
   snprintf(s.fin, sizeof s.fin, "%s", fin);
   return s;
+}
+
+HockeyState demoHockeyLive(int us, int opp, const char *abbr, uint32_t bg, const char *per, const char *clock) {
+  return hkLiveState(us, opp, abbr, bg, per, clock);
+}
+HockeyState demoHockeyFinal(int us, int opp, const char *abbr, uint32_t bg, const char *rec, const char *fin) {
+  return hkFinalSample(us, opp, abbr, bg, rec, fin);
 }
 
 // nextStart = HK_NOW + remaining, so the countdown (drawn at HK_NOW + elapsed seconds) shows `remaining`.
