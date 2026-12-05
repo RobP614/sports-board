@@ -19,6 +19,8 @@ const NEXT_STATES = new Set(["FUT", "PRE"]);
 /** A finished game stays current until this hour (ET) the next morning. */
 const POST_UNTIL_HOUR = 6;
 const PRE_SOON_S = 3 * 3600;
+/** A not-started-state game stays current this long past its scheduled start (its state may lag, or puck drop is late). */
+const STARTED_WINDOW_S = 6 * 3600;
 
 const str = (x: unknown): string => (typeof x === "string" ? x : "");
 const int = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? Math.trunc(x) : 0);
@@ -34,12 +36,20 @@ function gamesOf(schedule: Json): Json[] {
   return Array.isArray(schedule?.games) ? schedule.games.filter((g: Json) => g && typeof g === "object") : [];
 }
 
+/** FUT/PRE (and not postponed) although its scheduled start has passed, within STARTED_WINDOW_S. */
+function startedButNotLive(g: Json, nowS: number): boolean {
+  const st = startS(g);
+  return NEXT_STATES.has(str(g?.gameState)) && str(g?.gameScheduleState) === "OK" && st <= nowS && nowS - st <= STARTED_WINDOW_S;
+}
+
 export function pickGames(schedule: Json, nowS: number): { current: Json | null; next: Json | null } {
   const games = gamesOf(schedule);
   const today = etDateKey(nowS);
   const yesterday = etHour(nowS) < POST_UNTIL_HOUR ? etDateKey(nowS - 86400) : null;
 
-  let current: Json | null = games.find((g) => CURRENT_STATES.has(str(g.gameState))) ?? null;
+  // Live first, then a started game whose state still says not started (never skip it for the following game).
+  let current: Json | null =
+    games.find((g) => CURRENT_STATES.has(str(g.gameState))) ?? games.find((g) => startedButNotLive(g, nowS)) ?? null;
   if (!current) {
     let best: Json | null = null;
     for (const g of games) {
@@ -204,7 +214,6 @@ const TIMEOUT_MS = 2500; // under the block's 3 s deadline
 const TTL = { landingLive: 8, landingDone: 60, standings: 3600, schedule: 3600, scheduleGameDay: 600 };
 /** Fetch the next game's landing from this long before its start, so puck drop is seen before the schedule catches up. */
 const LANDING_LEAD_S = 3600;
-const LANDING_LAG_S = 6 * 3600;
 
 /** ET dates with a Sabres game, from the last good schedule; null until one has been seen (cold isolate). */
 let gameDays: Set<string> | null = null;
@@ -245,20 +254,16 @@ export async function fetchSabres(nowS: number): Promise<HockeyBlock> {
       .map(etDateKey),
   );
 
-  const { current } = pickGames(schedule, nowS);
-  // No current game per the schedule: a not-started game from 1 h before to 6 h after its start may be live already.
+  const { current, next } = pickGames(schedule, nowS);
+  // No current game: the next game from 1 h before its start, in case puck drop beats the cached schedule.
   const target: Json | null =
-    current ??
-    gamesOf(schedule).find((g) => {
-      const st = startS(g);
-      return NEXT_STATES.has(str(g.gameState)) && st - nowS <= LANDING_LEAD_S && nowS - st <= LANDING_LAG_S;
-    }) ??
-    null;
+    current ?? (next && startS(next) - nowS <= LANDING_LEAD_S ? next : null);
   let landing: Json | null = null;
   if (target && typeof target.id === "number") {
-    const live = CURRENT_STATES.has(str(target.gameState));
+    // Live, or started per the clock: the landing is the only source of score and clock.
+    const live = CURRENT_STATES.has(str(target.gameState)) || startedButNotLive(target, nowS);
     const p = getJson(NHL.landing(target.id), DONE_STATES.has(str(target.gameState)) ? TTL.landingDone : TTL.landingLive);
-    // Live, the landing is the only source of score and clock: fail so last-good is served. Otherwise best-effort.
+    // Required then: fail so last-good is served. Otherwise best-effort.
     landing = live ? await p : await p.catch(() => null);
     const ls = str(landing?.gameState);
     if (landing?.id === target.id && ls) target.gameState = ls;

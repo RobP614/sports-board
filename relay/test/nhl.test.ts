@@ -140,6 +140,12 @@ describe("mapSabres", () => {
     expect(after.event).toBeNull();
   });
 
+  it("started game still FUT in the schedule stays current (pre, 60 s), not the following game", () => {
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "FUT" }), null, null, LIVE_NOW);
+    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "SEA" } });
+    expect(pickGames(scheduleWith(2026020462, { gameState: "FUT" }), LIVE_NOW).current?.id).toBe(2026020462);
+  });
+
   it("skips_postponed_next", () => {
     const sc = scheduleWith(2026020481, { gameScheduleState: "PPD" });
     const b = mapSabres(sc, null, standingsRaw, s("2026-12-06T15:00:00Z"));
@@ -216,6 +222,24 @@ describe("fetchSabres", () => {
     const b = await fetchSabres(LIVE_NOW);
     expect(b).toMatchObject({ state: "in", per: "2ND", clock: "8:42", event: { id: "2026020462-618" }, next: { abbr: "SEA" } });
     expect(calls.some((c) => c.url === NHL.landing(2026020462))).toBe(true);
+  });
+
+  it("started_but_fut_landing_fails_throws", async () => {
+    // 462 started 02:00Z; at 03:15Z the schedule still says FUT and the landing is down: serve last-good, not the next game.
+    stub({ [NHL.schedule]: () => Response.json(scheduleWith(2026020462, { gameState: "FUT" })), [NHL.standings]: () => Response.json(standingsRaw) });
+    await expect(fetchSabres(LIVE_NOW)).rejects.toThrow();
+  });
+
+  it("started_but_still_fut_keeps_game", async () => {
+    const futLanding = clone(landingLiveRaw) as Json;
+    futLanding.gameState = "FUT";
+    stub({
+      [NHL.schedule]: () => Response.json(scheduleWith(2026020462, { gameState: "FUT" })),
+      [NHL.landing(2026020462)]: () => Response.json(futLanding),
+      [NHL.standings]: () => Response.json(standingsRaw),
+    });
+    const b = await fetchSabres(LIVE_NOW);
+    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "SEA" } });
   });
 
   it("standings failure is best-effort (rec empty)", async () => {
