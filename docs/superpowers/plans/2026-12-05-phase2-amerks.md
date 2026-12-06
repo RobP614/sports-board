@@ -172,7 +172,7 @@
 
 - [ ] **Step 1:** Ask Rob before deploying; this deploy also carries the undeployed Phase 1 fix wave (a2cb5b9) and everything since.
 - [ ] **Step 2:** `cd relay && npx wrangler deploy`; `curl -s https://sports-board-relay.robp614.workers.dev/board | jq .roc` shows `src "ht"`, the next game, `us.rec`; `?mock=1&roc=live_away` works.
-- [ ] **Step 3:** CPU: `npx wrangler tail --format json` for 10 minutes of board polls; record max CPU ms per request in FIELD_NOTES; must stay under 10 ms.
+- [ ] **Step 3:** CPU: `npx wrangler tail --format json` for 10 minutes of board polls; record max CPU ms per request in FIELD_NOTES; under 10 ms is nice-to-have (Workers Paid, see SPEC risk 4).
 - [ ] **Step 4:** Flash the dev board, `m roc=live_away`, `m roc=live_home`, `m live` on the panel.
 
 ### Task 2.8: 12/11 live capture and verification (Fri 7:00 PM at HFD, game 1029477)

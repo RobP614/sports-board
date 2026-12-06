@@ -134,6 +134,8 @@ The live strings (`progress`, `progress_short`, `period_name` "SO") and the R3 i
 ## 11. Edge CPU and HockeyTech calls (Task 2.7, deploy 0febb4a5, 2026-12-06)
 `wrangler tail` covered 9 `/board` requests, 60 s apart, with roc in `post`. Only the numbers were kept.
 
+> **Plan note (2026-12-06):** Rob is on Workers Paid ($5/month, 10M requests and 30M CPU-ms a month included). The free plan's 10 ms CPU limit does not apply, so the 9-29 ms below is fine at no extra cost. "Under 10 ms" is a nice-to-have, not a target that blocks anything.
+
 - **CPU:** 9-29 ms per request, average 19 ms. All 9 outcomes were `ok`, none `exceededCpu`. **Target is under 10 ms: not met.**
 - **Wall time:** 51-476 ms.
 - **HockeyTech calls:** 12 in all. 4 requests made schedule + standings + the clock of the last game; 5 made none.

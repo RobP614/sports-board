@@ -13,7 +13,7 @@ shows the next game when idle. One game on screen at a time, full size. Plug in,
 ## 2. Architecture
 ```
 ESPN NFL ──┐
-NHL api-web ┼─► Cloudflare Worker "relay" (free plan) ─► GET /board (~1.1 KB JSON) ─► board
+NHL api-web ┼─► Cloudflare Worker "relay" (Workers Paid) ─► GET /board (~1.1 KB JSON) ─► board
 ESPN NHL (fallback)                              └──► GET /firmware/:channel.json (OTA manifest)
 HockeyTech (AHL, key = Worker secret) / amerks.com HTML (fallback)
 GitHub Releases ─► firmware .bin (GitHub Actions on tag) ─► board OTA (nightly)
@@ -231,7 +231,7 @@ Each block computes its own `poll`; the top-level `poll` is the minimum (relay a
 | `pre` otherwise, and `post` | 900 s |
 | `none` | 21600 s |
 
-Upstream cache TTL per source: ESPN NFL 2 s (the Bills block is also kept fresh 2 s); NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
+Upstream cache TTL per source: ESPN NFL 1 s (the Bills block is also kept fresh 1 s; ESPN's own max-age is 3 s scoreboard, 7 s summary, so lower gains nothing); NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
 20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
@@ -383,9 +383,10 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 1. **Live NHL capture, Sun 12/6 Sabres at SEA, 8:00 PM ET** (`2026-12-07T01:00Z`): confirm `LIVE`/`CRIT`, intermission clock, `landing.situation`, goal fields; save as fixtures before writing the mapper.
 2. **Amerks away, Fri 12/11 7:00 PM at HFD:** first real test of the HockeyTech live path; Rob supplies the key before 12/11 (2026-12-05); save AHL fixtures at that game (no AHL JSON fixture exists; field names are unverified).
 3. ~~Panel look~~ **Done 2026-12-05:** Rob viewed `cmp_headers`, `cmp_golds` and all hockey mockups on the real panel; all approved as drawn (SGOLD, SNAVY unchanged).
-4. Free-plan Worker CPU (10 ms/request): design for the free plan from day one (cache each upstream separately, NHL `landing`
-   not play-by-play except while live, never the 1.4 MB ESPN team schedule on the hot path); measure in phase 1. A paid
-   plan needs Rob's OK.
+4. Worker CPU: Rob is on Workers Paid ($5/month: 10M requests and 30M CPU-ms a month included), so the free plan's
+   10 ms/request CPU limit and 100k requests/day do not apply. The measured 9-29 ms per request is fine at no extra cost;
+   10 ms stays a nice-to-have, not a blocker. Still cache each upstream separately, NHL `landing` not play-by-play except
+   while live, and never the 1.4 MB ESPN team schedule on the hot path.
 5. Amerks power-play derivation from the penalty list (best-effort in v1).
 6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); the new board uses fit-or-shrink for the Bills next header. Bills repo is read-only here; tell Rob separately.
 7. Names approved 2026-12-05: **public** GitHub repo `sports-board`, Cloudflare Worker `sports-board-relay`. Created at the
