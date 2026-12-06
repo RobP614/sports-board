@@ -1,6 +1,5 @@
 import { fetchInputs } from "./espn";
 import { buildBills, emptyResponse } from "./map";
-import { composeMock } from "./mocks_board";
 import type { BillsResponse } from "./types";
 import { composeBoard, emptyHockey, type HockeyBlock } from "./board";
 import { getBlock } from "./blocks";
@@ -67,8 +66,10 @@ async function handleBoard(url: URL, env: Env): Promise<Response> {
   return json(composeBoard({ bills, sabres, roc }, nowMs)); // always 200 for the board
 }
 
-function handleMock(url: URL, env: Env): Response {
+/** The mock fixtures (~1 MB) load on the first mock request only, never at isolate start (per-request CPU on /board). */
+async function handleMock(url: URL, env: Env): Promise<Response> {
   if (env.ALLOW_MOCK !== "true") return json({ error: "mock disabled" }, 404);
+  const { composeMock } = await import("./mocks_board");
   const { status, body } = composeMock(url.searchParams);
   return json(body, status, "no-store"); // never touches the last-good cache
 }
