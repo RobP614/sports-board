@@ -543,7 +543,7 @@ static void test_parse_live() {
   TEST_ASSERT_EQUAL_STRING("8:20 PM", s.nextTime);
   TEST_ASSERT_EQUAL_STRING("AT PACKERS", s.nextOpp);
   TEST_ASSERT_EQUAL_INT64(1797211200, s.nextKickoff);
-  TEST_ASSERT_EQUAL(10, s.poll);
+  TEST_ASSERT_EQUAL(3, s.poll);   // live Bills poll 3 s (relay_cases.h regenerated from the current fixtures)
   TEST_ASSERT_FALSE(s.stale);
 }
 
@@ -797,6 +797,148 @@ static void test_dynamic_tail_matches_gif_last_frames() {
   renderAnimTail(f, AnimTail::Final, win, SelectInput());
   assertFrameEquals(EXPECTED_bills_win_last, f, "bills_win tail");
   assertFrameEquals(EXPECTED_final_win, f, "bills_win tail is final_win");
+}
+
+// ------------------------------------------------------------------ stoppage labels (relay brk)
+// render.py live_brk / Bills breaks.py inputs: mockState() with the per-label tweaks.
+static BillsState brkState(BillsBreak b) {
+  BillsState s = mockState();
+  s.brk = b;
+  if (b == BillsBreak::ToBuf) s.bufTo = 1;
+  if (b == BillsBreak::ToOpp) s.oppTo = 2;
+  if (b == BillsBreak::EndQ) {
+    strcpy(s.q, "Q1");
+    strcpy(s.clock, "0:00");
+    s.poss = Poss::None;
+  }
+  return s;
+}
+
+static void test_brk_frames_match_mockups() {
+  static Frame f;
+  const struct { BillsBreak b; const uint8_t *px; const char *name; } w[] = {
+      {BillsBreak::Tv, EXPECTED_live_brk_tv, "tv"},
+      {BillsBreak::ToBuf, EXPECTED_live_brk_to_buf, "to_buf"},
+      {BillsBreak::ToOpp, EXPECTED_live_brk_to_opp, "to_opp"},
+      {BillsBreak::TwoMin, EXPECTED_live_brk_2min, "2min"},
+      {BillsBreak::EndQ, EXPECTED_live_brk_endq, "endq"},
+  };
+  for (const auto &x : w) {
+    const BillsState s = brkState(x.b);
+    screenLiveBreak(f, s);
+    assertFrameEquals(x.px, f, x.name);
+    SelectInput in;
+    in.phaseMs = LIVE_CLOCK_MS;   // the label half
+    TEST_ASSERT_EQUAL_MESSAGE(ScreenKind::LiveBreak, chooseScreen(s, in), x.name);
+    renderScreen(f, chooseScreen(s, in), s, in);
+    assertFrameEquals(x.px, f, x.name);
+  }
+}
+
+static void test_brk_alternation_and_priority() {
+  BillsState s = brkState(BillsBreak::Tv);
+  SelectInput in;
+  TEST_ASSERT_EQUAL(4000, LIVE_CLOCK_MS);
+  TEST_ASSERT_EQUAL(3000, LIVE_BRK_MS);
+  const uint32_t period = LIVE_CLOCK_MS + LIVE_BRK_MS;
+  const struct { uint32_t off; ScreenKind k; } at[] = {
+      {0, ScreenKind::Live}, {3999, ScreenKind::Live}, {4000, ScreenKind::LiveBreak}, {6999, ScreenKind::LiveBreak},
+      {7000, ScreenKind::Live}};
+  for (uint32_t cycle = 0; cycle < 3; cycle++)
+    for (const auto &a : at) {
+      in.phaseMs = cycle * period + a.off;
+      in.downPhase = cycle % 2;   // the 4 s / 2 s down alternation does not apply during a stoppage
+      TEST_ASSERT_EQUAL_MESSAGE(a.k, chooseScreen(s, in), "brk phase");
+    }
+  // The clock half is the normal live screen.
+  static Frame f, g;
+  in.phaseMs = 0;
+  renderScreen(f, chooseScreen(s, in), s, in);
+  screenLive(g, s, false);
+  TEST_ASSERT_EQUAL_MEMORY(g.rgb, f.rgb, sizeof f.rgb);
+  // The label wins over the red-zone alternation; the rails stay on.
+  s.redzone = true;
+  in.phaseMs = 0;   // red zone would show its RED ZONE bar here
+  TEST_ASSERT_EQUAL(ScreenKind::Live, chooseScreen(s, in));
+  in.phaseMs = LIVE_CLOCK_MS;
+  TEST_ASSERT_EQUAL(ScreenKind::LiveBreak, chooseScreen(s, in));
+  screenLiveBreak(f, s);
+  TEST_ASSERT_EQUAL_HEX32(COLOR_RED, f.get(0, 15));
+  TEST_ASSERT_EQUAL_HEX32(COLOR_RED, f.get(63, 15));
+  TEST_ASSERT_EQUAL_HEX32(COLOR_DGRAY, f.get(0, 23));
+  // Stale data and halftime win over the label.
+  in.liveStale = true;
+  TEST_ASSERT_EQUAL(ScreenKind::LiveStale, chooseScreen(s, in));
+  in.liveStale = false;
+  strcpy(s.q, "HALF");
+  TEST_ASSERT_EQUAL(ScreenKind::Halftime, chooseScreen(s, in));
+  // Not live: no label.
+  s = brkState(BillsBreak::Tv);
+  s.state = GameState::Post;
+  TEST_ASSERT_NOT_EQUAL(ScreenKind::LiveBreak, chooseScreen(s, in));
+  // A touchdown / PAT tail during a stoppage still shows the clock line.
+  s = brkState(BillsBreak::Tv);
+  renderAnimTail(f, AnimTail::Live, s, in);
+  screenLive(g, s, false);
+  TEST_ASSERT_EQUAL_MEMORY(g.rgb, f.rgb, sizeof f.rgb);
+  TEST_ASSERT_EQUAL_STRING("live_brk", screenName(ScreenKind::LiveBreak));
+}
+
+static void test_brk_parse() {
+  const struct { const char *json; BillsBreak want; } w[] = {
+      {R"({"state":"in","brk":"tv"})", BillsBreak::Tv},
+      {R"({"state":"in","brk":"to_buf"})", BillsBreak::ToBuf},
+      {R"({"state":"in","brk":"to_opp"})", BillsBreak::ToOpp},
+      {R"({"state":"in","brk":"2min"})", BillsBreak::TwoMin},
+      {R"({"state":"in","brk":"endq"})", BillsBreak::EndQ},
+      {R"({"state":"in","brk":"TV"})", BillsBreak::None},       // unknown values are ignored
+      {R"({"state":"in","brk":"commercial"})", BillsBreak::None},
+      {R"({"state":"in","brk":3})", BillsBreak::None},
+      {R"({"state":"in","brk":null})", BillsBreak::None},
+      {R"({"state":"in"})", BillsBreak::None},                  // absent
+  };
+  for (const auto &x : w) {
+    bool ok = false;
+    const BillsState s = parseStr(x.json, &ok);
+    TEST_ASSERT_TRUE_MESSAGE(ok, x.json);
+    TEST_ASSERT_EQUAL_MESSAGE((int)x.want, (int)s.brk, x.json);
+  }
+  TEST_ASSERT_EQUAL((int)BillsBreak::Tv, (int)parseCase("brk-tv").brk);
+  TEST_ASSERT_EQUAL((int)BillsBreak::ToOpp, (int)parseCase("brk-to-opp").brk);
+  TEST_ASSERT_EQUAL((int)BillsBreak::None, (int)parseCase("live-bills-ball").brk);
+  // parseBoardAll reads it in the bills block too.
+  const char *board = R"({"v":1,"ts":5,"poll":3,"bills":{"state":"in","q":"Q2","brk":"to_buf"}})";
+  BoardState b;
+  TEST_ASSERT_TRUE(parseBoardAll(board, strlen(board), b));
+  TEST_ASSERT_EQUAL((int)BillsBreak::ToBuf, (int)b.bills.brk);
+}
+
+static void test_brk_labels() {
+  char out[16];
+  const struct { BillsBreak b; const char *q; const char *clock; const char *want; } w[] = {
+      {BillsBreak::Tv, "Q3", "9:31", "TV BREAK"},
+      {BillsBreak::ToBuf, "Q3", "4:12", "TIMEOUT"},
+      {BillsBreak::ToOpp, "Q3", "4:12", "TIMEOUT"},
+      {BillsBreak::TwoMin, "Q2", "2:00", "2 MIN WARN"},
+      {BillsBreak::EndQ, "Q1", "0:00", "END 1ST"},     // mockup: the quarter has not rolled over yet
+      {BillsBreak::EndQ, "Q4", "15:00", "END 3RD"},    // real 2026-12-06: "END QUARTER 3" arrived as Q4 15:00
+      {BillsBreak::EndQ, "Q2", "15:00", "END 1ST"},
+      {BillsBreak::EndQ, "Q3", "", "END 3RD"},         // no clock: q as is
+      {BillsBreak::EndQ, "OT", "10:00", "END 4TH"},
+      {BillsBreak::EndQ, "OT", "0:00", "END OT"},
+      {BillsBreak::EndQ, "Q1", "15:00", "END 1ST"},    // never "END 0TH"
+      {BillsBreak::EndQ, "", "", "END"},
+      {BillsBreak::None, "Q3", "9:31", ""},
+  };
+  for (const auto &x : w) {
+    BillsState s = mockState();
+    s.brk = x.b;
+    strcpy(s.q, x.q);
+    strcpy(s.clock, x.clock);
+    breakLabel(s, out, sizeof out);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(x.want, out, x.want);
+    TEST_ASSERT_LESS_OR_EQUAL(62, textWidth(out));
+  }
 }
 
 // ------------------------------------------------------------------ red zone
@@ -1604,6 +1746,11 @@ static void test_demo_steps_match_mockups() {
       {"redzone", 0, EXPECTED_redzone_label},
       {"redzone", 700, EXPECTED_redzone_down},
       {"redzone", 2000, EXPECTED_redzone_label},
+      {"tv break", 4000, EXPECTED_live_brk_tv},
+      {"timeout bills", 4000, EXPECTED_live_brk_to_buf},
+      {"timeout opp", 4000, EXPECTED_live_brk_to_opp},
+      {"2 min warning", 4000, EXPECTED_live_brk_2min},
+      {"end of quarter", 6999, EXPECTED_live_brk_endq},
       {"halftime", 0, EXPECTED_halftime},
       {"final win", 0, EXPECTED_final_win},
       {"final loss", 0, EXPECTED_final_loss},
@@ -6137,6 +6284,10 @@ int main() {
   RUN_TEST(test_dynamic_tail_matches_gif_last_frames);
   RUN_TEST(test_redzone_frames_match_gif);
   RUN_TEST(test_redzone_alternation_timing);
+  RUN_TEST(test_brk_frames_match_mockups);
+  RUN_TEST(test_brk_alternation_and_priority);
+  RUN_TEST(test_brk_parse);
+  RUN_TEST(test_brk_labels);
   RUN_TEST(test_event_kind_to_animation);
   RUN_TEST(test_event_kind_from_relay_cases);
   RUN_TEST(test_event_new_id_plays_once);

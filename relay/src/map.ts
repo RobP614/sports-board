@@ -4,7 +4,7 @@
  */
 import { DEFAULT_OPP_COLORS, opponentColors } from "./colors";
 import { formatKickoff } from "./et";
-import type { BillsInputs, BillsResponse, EventType, GameState, Json, TakeawayKind } from "./types";
+import type { BillsInputs, BillsResponse, BreakKind, EventType, GameState, Json, TakeawayKind } from "./types";
 
 /** An event is only announced while its play is at most this old (seconds). */
 export const EVENT_WINDOW_S = 240;
@@ -442,6 +442,25 @@ export function redZoneOver(situation: Json, oppAbbr: string, summary?: Json, ga
   return false;
 }
 
+/**
+ * Stoppage label for the live status line, from situation.lastPlay (stateless: it clears when the next real play is logged).
+ * "Timeout": lastPlay.team is the team WITH THE BALL, not the caller, so the caller comes from the text
+ * ("Timeout #1 by NE at 09:05."); unparseable -> no label.
+ */
+export function breakOf(situation: Json, oppAbbr: string): BreakKind | undefined {
+  const lp = situation?.lastPlay;
+  const t = str(lp?.type?.text).trim().toLowerCase();
+  if (t === "official timeout") return "tv";
+  if (t === "two-minute warning") return "2min";
+  if (t === "end period") return "endq";
+  if (t === "timeout") {
+    const by = /\bby ([A-Z]{2,4})\b/.exec(str(lp?.text))?.[1];
+    if (by === BUF_ABBR) return "to_buf";
+    if (by && oppAbbr && by === oppAbbr.toUpperCase()) return "to_opp";
+  }
+  return undefined;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Build
 
@@ -527,6 +546,10 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
       situation.isRedZone === true &&
       out.poss === "BUF" &&
       !redZoneOver(situation, out.opp.abbr, summaryUsable(summary) ? summary : undefined, gameId);
+    if (!half) {
+      const brk = breakOf(situation, out.opp.abbr);
+      if (brk) out.brk = brk;
+    }
   }
 
   // Next game

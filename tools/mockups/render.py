@@ -177,6 +177,31 @@ def redzone_blink():
     return [(redzone_frame(True), 700), (redzone_frame(False), 1300)]
 
 
+# Stoppage labels (relay `brk`, ported from the Bills repo's breaks.py): while ESPN's last play is a stoppage the
+# status line (y23-31) alternates the clock line (4 s) with a label frame (3 s) instead of the down line.
+BRK_LABELS = {   # brk -> (label, bar or None, text color)
+    "tv": ("TV BREAK", DGRY, WHT),
+    "to_buf": ("TIMEOUT", dim(BLUE, HEADER_DIM), WHT),       # the calling team's header colour at 35%
+    "to_opp": ("TIMEOUT", "opp", WHT),
+    "2min": ("2 MIN WARN", None, YEL),
+    "endq": ("END 1ST", None, YEL),                         # ordinal from the quarter that ended
+}
+
+
+def live_brk(brk, label=None, poss="BUF", to_b=2, to_o=3, opp_abbr="NE", opp_bg=OPP, bills=21, opp=17):
+    """Label half of the stoppage alternation: header + scores, the bottom line replaced by the label."""
+    text, bar, col = BRK_LABELS[brk]
+    cv = Canvas()
+    header(cv, opp_abbr, to_b, to_o, opp_bg)
+    scores(cv, bills, opp, poss)
+    if bar == "opp":
+        bar = opp_dim(opp_bg, HEADER_DIM)
+    if bar:
+        cv.rect(0, 23, 63, 31, bar)
+    ctext(cv, label or text, 24, col, B8)
+    return cv
+
+
 def halftime(bills=14, opp=10, opp_abbr="NE"):
     cv = Canvas()
     header(cv, opp_abbr, 3, 3)
@@ -539,6 +564,11 @@ if __name__ == "__main__":
         ("live", live()),
         ("live_down", live_down()),
         ("halftime", halftime()),
+        ("live_brk_tv", live_brk("tv")),
+        ("live_brk_to_buf", live_brk("to_buf", to_b=1)),
+        ("live_brk_to_opp", live_brk("to_opp", to_o=2)),
+        ("live_brk_2min", live_brk("2min")),
+        ("live_brk_endq", live_brk("endq", poss=None)),
         ("final_win", final()),
         ("final_loss", final(17, 24, record="9-4", win=False)),
         ("next_game", next_game()),

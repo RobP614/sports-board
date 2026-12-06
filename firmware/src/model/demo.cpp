@@ -10,7 +10,7 @@
 #include "team_style.h"
 
 enum Sample : uint8_t {
-  S_LIVE, S_REDZONE, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_OTHER,
+  S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_ENDQ, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_OTHER,
   // Hockey samples (hockey.py __main__ inputs, as in the golden tests); every one from H_FIRST on is a hockey step.
   H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK,
   H_SHOOTOUT, H_OT, H_SCORER, H_SCORER_LONG, H_OPP_GOAL, H_FINAL_A, H_FINAL_W, H_FINAL_L, H_FINAL_OTL, H_NEXT_SABRES,
@@ -24,6 +24,12 @@ static const uint32_t HK_STILL_MS = 4000;
 static const DemoStep STEPS[] = {
     {"live", AnimId::None, 6000, S_LIVE},
     {"redzone", AnimId::None, 4000, S_REDZONE},
+    // Stoppage labels (relay brk): clock line 4 s, then the label 3 s (render.py live_brk)
+    {"tv break", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_TV},
+    {"timeout bills", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_TO_BUF},
+    {"timeout opp", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_TO_OPP},
+    {"2 min warning", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_2MIN},
+    {"end of quarter", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_ENDQ},
     {"halftime", AnimId::None, 3000, S_HALF},
     {"final win", AnimId::None, 3000, S_WIN},
     {"final loss", AnimId::None, 3000, S_LOSS},
@@ -122,6 +128,32 @@ void demoPrepare(const DemoStep &step, uint32_t elapsedMs, BillsState &out, Sele
     case S_REDZONE:
       s.redzone = true;
       strcpy(s.dd, "1ST & 10");
+      break;
+    // breaks.py: the label frames (live_brk_*) and the clock frames they alternate with
+    case S_BRK_TV:
+      s.brk = BillsBreak::Tv;
+      strcpy(s.clock, "9:31");
+      break;
+    case S_BRK_TO_BUF:
+      s.brk = BillsBreak::ToBuf;
+      s.bufTo = 1;
+      strcpy(s.clock, "4:12");
+      break;
+    case S_BRK_TO_OPP:
+      s.brk = BillsBreak::ToOpp;
+      s.oppTo = 2;
+      strcpy(s.clock, "4:12");
+      break;
+    case S_BRK_2MIN:
+      s.brk = BillsBreak::TwoMin;
+      strcpy(s.q, "Q2");
+      strcpy(s.clock, "2:00");
+      break;
+    case S_BRK_ENDQ:
+      s.brk = BillsBreak::EndQ;
+      strcpy(s.q, "Q1");
+      strcpy(s.clock, "0:00");
+      s.poss = Poss::None;
       break;
     case S_HALF:
       s.bufScore = 14;

@@ -11,6 +11,8 @@ import sum183137 from "./fixtures/espn-live-20261206/sum-183137.json";
 import sb183445 from "./fixtures/espn-live-20261206/sb-183445.json";
 import sum183445 from "./fixtures/espn-live-20261206/sum-183445.json";
 import sb184604 from "./fixtures/espn-live-20261206/sb-184604.json";
+import sb185420 from "./fixtures/espn-live-20261206/sb-185420.json";
+import sum185420 from "./fixtures/espn-live-20261206/sum-185420.json";
 
 /** File names are local (EST) capture times: 183104 = 18:31:04 EST = 23:31:04Z. */
 const at = (hhmmss: string): number =>
@@ -61,5 +63,25 @@ describe("real live captures 2026-12-06: red zone", () => {
     const out = buildBills({ scoreboard: sb183445, summary: sum183445 }, at("183445"));
     expectValidContract(out);
     expect(out.redzone).toBe(false);
+  });
+});
+
+describe("real live captures 2026-12-06: brk", () => {
+  it("183137 Official Timeout -> tv; 184604 End Period -> endq; real plays -> none", () => {
+    expect(buildBills({ scoreboard: sb183137, summary: sum183137 }, at("183137")).brk).toBe("tv");
+    expect(buildBills({ scoreboard: sb184604 }, at("184604")).brk).toBe("endq");
+    expect(buildBills({ scoreboard: sb183104, summary: sum183104 }, at("183104"))).not.toHaveProperty("brk");
+    expect(buildBills({ scoreboard: sb183445, summary: sum183445 }, at("183445"))).not.toHaveProperty("brk");
+  });
+
+  it("185420 Timeout by NE (lastPlay.team is BUF, the team with the ball) -> to_opp; red zone stays on", () => {
+    expect(situationOf(sb185420).lastPlay.team.id).toBe("2");
+    for (const summary of [sum185420, undefined]) {
+      const out = buildBills({ scoreboard: sb185420, summary }, at("185420"));
+      expectValidContract(out);
+      expect(out.brk).toBe("to_opp");
+      expect(out.spot).toBe("NE 5");
+      expect(out.redzone).toBe(true); // a timeout inside the 20 does not end the red zone
+    }
   });
 });

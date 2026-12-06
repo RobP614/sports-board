@@ -77,6 +77,21 @@ void screenRedZoneLabel(Frame &f, const BillsState &s) {
   drawTextCentered(f, "RED ZONE", 24, COLOR_WHITE);
 }
 
+void screenLiveBreak(Frame &f, const BillsState &s) {
+  screenLive(f, s, false);
+  uint32_t bar = COLOR_BLACK, text = COLOR_YELLOW;
+  switch (s.brk) {
+    case BillsBreak::Tv: bar = COLOR_DGRAY; text = COLOR_WHITE; break;
+    case BillsBreak::ToBuf: bar = dimColor(COLOR_BLUE, HEADER_DIM); text = COLOR_WHITE; break;
+    case BillsBreak::ToOpp: bar = oppBarColor(s.oppBg, HEADER_DIM); text = COLOR_WHITE; break;
+    default: break;
+  }
+  f.rect(0, 23, 63, 31, bar);
+  char label[16];
+  breakLabel(s, label, sizeof label);
+  drawTextCentered(f, label, 24, text);
+}
+
 void screenHalftime(Frame &f, const BillsState &s) {
   f.clear();
   drawHeader(f, s.oppAbbr, s.bufTo, s.oppTo, s.oppBg);
@@ -261,6 +276,7 @@ const char *screenName(ScreenKind k) {
     case ScreenKind::NoWifi: return "no_wifi";
     case ScreenKind::SafeMode: return "safe_mode";
     case ScreenKind::LiveStale: return "live_stale";
+    case ScreenKind::LiveBreak: return "live_brk";
   }
   return "?";
 }
@@ -311,6 +327,8 @@ ScreenKind chooseScreen(const BillsState &s, const SelectInput &in) {
     case GameState::In:
       if (!strcmp(s.q, "HALF")) return ScreenKind::Halftime;
       if (in.liveStale) return ScreenKind::LiveStale;
+      if (s.brk != BillsBreak::None)
+        return in.phaseMs % (LIVE_CLOCK_MS + LIVE_BRK_MS) < LIVE_CLOCK_MS ? ScreenKind::Live : ScreenKind::LiveBreak;
       if (s.redzone) {
         if (in.phaseMs % (RED_ZONE_LABEL_MS + RED_ZONE_DOWN_MS) < RED_ZONE_LABEL_MS) return ScreenKind::LiveRedZone;
         return s.dd[0] ? ScreenKind::LiveDown : ScreenKind::Live;
@@ -353,5 +371,6 @@ void renderScreen(Frame &f, ScreenKind k, const BillsState &s, const SelectInput
     case ScreenKind::NoWifi: screenNoWifi(f); break;
     case ScreenKind::SafeMode: screenSafeMode(f); break;
     case ScreenKind::LiveStale: screenLiveStale(f, s); break;
+    case ScreenKind::LiveBreak: screenLiveBreak(f, s); break;
   }
 }

@@ -55,7 +55,8 @@ void renderAnimTail(Frame &f, AnimTail tail, const BillsState &s, const SelectIn
   // Hockey tails belong to renderHockeyAnimTail (a HockeyState and a team): never draw a Bills screen for them.
   if (tail == AnimTail::HockeyGoal || tail == AnimTail::HockeyWin) return;
   const ScreenKind k = chooseScreen(s, in);
-  if (tail == AnimTail::Live && (k == ScreenKind::Live || k == ScreenKind::LiveDown || k == ScreenKind::LiveRedZone)) {
+  if (tail == AnimTail::Live && (k == ScreenKind::Live || k == ScreenKind::LiveDown || k == ScreenKind::LiveRedZone ||
+                                  k == ScreenKind::LiveBreak)) {
     screenLive(f, s, false);   // render.py: the clock line, rails if red zone
   } else if (tail == AnimTail::Final && s.valid && s.state == GameState::Post) {
     screenFinal(f, s);

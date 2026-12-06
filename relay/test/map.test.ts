@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_WINDOW_S, buildBills, emptyResponse, findNextGame, redZoneOver } from "../src/map";
+import { EVENT_WINDOW_S, breakOf, buildBills, emptyResponse, findNextGame, redZoneOver } from "../src/map";
 import { caseByName, cases, expectValidContract } from "./helpers";
 import type { Case } from "./helpers";
 import type { Json } from "../src/types";
@@ -25,7 +25,7 @@ describe("fixture cases", () => {
       [
         "pregame-gameday", "pregame-week", "live-bills-ball", "live-opp-ball", "redzone", "redzone-after-fg", "redzone-after-td", "opp-redzone", "halftime", "bills-td",
         "bills-td-old", "bills-fg", "bills-safety", "takeaway-int", "takeaway-fumble", "opp-td", "opp-int", "overtime", "final-win",
-        "final-loss", "bye-week", "summary-missing",
+        "final-loss", "bye-week", "summary-missing", "brk-tv", "brk-to-opp",
       ].sort(),
     );
   });
@@ -403,5 +403,48 @@ describe("redZoneOver: stoppages and the missing spot", () => {
   it("a real lastPlay wins over an older summary", () => {
     const sit = { lastPlay: snap, isRedZone: true, possessionText: "NE 8" };
     expect(redZoneOver(sit, "NE", summaryWith({ ...snap, type: { text: "Pass Interception Return" } }))).toBe(false);
+  });
+});
+
+describe("brk (stoppage label)", () => {
+  const withLp = (lp: Json, mutate?: (c: Case) => void) => {
+    const c = caseByName("live-bills-ball");
+    c.scoreboard.events[0].competitions[0].situation.lastPlay = { id: "401873105999", team: { id: "2" }, ...lp };
+    mutate?.(c);
+    return run(c);
+  };
+
+  it("maps each stoppage type", () => {
+    expect(withLp({ type: { text: "Official Timeout" }, text: "Official Timeout at 05:16." }).brk).toBe("tv");
+    expect(withLp({ type: { text: "Two-minute warning" }, text: "Two-Minute Warning" }).brk).toBe("2min");
+    expect(withLp({ type: { text: "End Period" }, text: "END QUARTER 1" }).brk).toBe("endq");
+  });
+  it("Timeout: the caller comes from the text, not lastPlay.team (the team with the ball)", () => {
+    expect(withLp({ type: { text: "Timeout" }, text: "Timeout #1 by NE at 09:05.", team: { id: "2" } }).brk).toBe("to_opp");
+    expect(withLp({ type: { text: "Timeout" }, text: "Timeout #1 by BUF at 00:46.", team: { id: "17" } }).brk).toBe("to_buf");
+    expect(withLp({ type: { text: "Timeout" }, text: "Timeout #2 by MIA at 00:46." })).not.toHaveProperty("brk"); // neither team
+    expect(withLp({ type: { text: "Timeout" }, text: "Timeout at 00:46." })).not.toHaveProperty("brk"); // unparseable
+    expect(withLp({ type: { text: "Timeout" } })).not.toHaveProperty("brk");
+  });
+  it("absent for real plays, halftime, End of Half, and when not live", () => {
+    expect(withLp({ type: { text: "Rush" }, text: "J.Cook up the middle" })).not.toHaveProperty("brk");
+    expect(withLp({ type: { text: "End of Half" }, text: "END QUARTER 2" })).not.toHaveProperty("brk");
+    expect(run(caseByName("halftime"))).not.toHaveProperty("brk");
+    for (const n of ["pregame-week", "final-win", "final-loss", "bye-week"]) expect(run(caseByName(n)), n).not.toHaveProperty("brk");
+    const half = withLp({ type: { text: "Official Timeout" } }, (c) => {
+      c.scoreboard.events[0].competitions[0].status.type = { name: "STATUS_HALFTIME", state: "in", shortDetail: "Halftime" };
+    });
+    expect(half.q).toBe("HALF");
+    expect(half).not.toHaveProperty("brk");
+  });
+  it("only the brk-* fixture cases carry brk", () => {
+    for (const [path, c] of Object.entries(cases)) {
+      const name = path.replace(/^.*\/(.+)\.json$/, "$1");
+      expect("brk" in run(c), name).toBe(name.startsWith("brk-"));
+    }
+  });
+  it("breakOf tolerates missing input", () => {
+    expect(breakOf(null, "NE")).toBeUndefined();
+    expect(breakOf({ lastPlay: { type: { text: "Timeout" }, text: "Timeout #1 by NE" } }, "")).toBeUndefined();
   });
 });

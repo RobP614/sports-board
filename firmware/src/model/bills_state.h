@@ -9,6 +9,8 @@
 #include "hockey_state.h"
 
 enum class Poss : uint8_t { None, Buf, Opp };
+// Optional relay "brk": the latest ESPN play is a stoppage (SPEC 7.1 Bills block). Unknown / absent = None.
+enum class BillsBreak : uint8_t { None, Tv, ToBuf, ToOpp, TwoMin, EndQ };
 
 struct BillsState {
   bool valid = false;        // true once filled by a successful parse
@@ -32,6 +34,7 @@ struct BillsState {
   char dd[16] = "";          // raw: "2ND & 7"
   char spot[8] = "";
   bool redzone = false;
+  BillsBreak brk = BillsBreak::None;   // "tv" | "to_buf" | "to_opp" | "2min" | "endq"
 
   char eventId[EVENT_ID_LEN] = "";   // 8.4: 40-byte id buffers everywhere
   char eventType[10] = "";   // TD FG SAFETY TAKEAWAY WIN or ""
@@ -87,6 +90,11 @@ const char *quarterText(const char *q);
 // "2ND & 7" -> "2ND AND 7". If the result is wider than maxWidth px (B8), " AND" is dropped
 // ("4TH & GOAL" -> "4TH GOAL"). Output is NUL-terminated and truncated to outSize.
 void downLineText(const char *dd, char *out, size_t outSize, int maxWidth = 62);
+// Stoppage label for the live status line ("TV BREAK", "TIMEOUT", "2 MIN WARN", "END 3RD"); "" for None.
+// END: ESPN logs "End Period" after the status has already moved on ("END QUARTER 3" arrives as Q4 15:00), so the
+// ordinal is the quarter before q unless the clock reads 0:00 (or is empty); OT -> "4TH" the same way.
+void breakLabel(const BillsState &s, char *out, size_t outSize);
+BillsBreak parseBreak(const char *v);
 // Clamp the relay's poll hint to 3..21600 s.
 int clampPollSeconds(int poll);
 // "none" / "pre" / "in" / "post"

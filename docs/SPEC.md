@@ -45,7 +45,8 @@ Same as the Bills board; Rob has the parts.
 ## 4. Data sources
 Details, endpoints and field notes: `docs/data-sources.md`. Fixtures: `fixtures/`.
 
-**Bills:** ESPN NFL exactly as Bills SPEC §3/§4; the output is the `bills` block, byte-for-byte the Bills `/bills` v1 object.
+**Bills:** ESPN NFL exactly as Bills SPEC §3/§4; the output is the `bills` block, the Bills `/bills` v1 object plus the
+additive fields in §7.1.1 (optional `brk`).
 
 **Sabres:** primary `api-web.nhle.com` (follow redirects, gzip): `club-schedule-season/BUF/now` (schedule, next game),
 `gamecenter/{id}/landing` (score, clock, period, goals, scorer names, `clock.inIntermission`), play-by-play only if
@@ -66,7 +67,7 @@ fixtures, docs, logs, CI or firmware. Poll rate is low (§7.3).
 
 ## 5. Screens
 Pixel-exact drafts: `assets/mockups/raw/*.png|gif` (1 px = 1 LED); `led/` has 10x previews and `sheet.png` the overview.
-Bills screens are reused unchanged and live in `assets/mockups/raw/bills/` (reference copies). Regenerate with
+Bills screens are reused and live in `assets/mockups/raw/bills/` (reference copies; Bills additions below). Regenerate with
 `python3 -B tools/mockups/hockey.py` (uses Pillow, `/usr/bin/python3` on Rob's Mac); verify with `check_bold.py`.
 Drafts for deciding, not final art; colors have not been seen on the real panel.
 
@@ -92,6 +93,15 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 | Win animations | `win_sabres.gif`, `win_amerks.gif` |
 | System | `sys_wifi.png` (`JOIN WIFI`, SSID `SPORTS-BOARD`), `sys_safe.png`; NO INTERNET and UPDATING as Bills |
 | Deferred, not in v1 | `card_lineup.png`, `card_scores.png` |
+
+**Bills stoppage labels** (`raw/bills/live_brk_{tv,to_buf,to_opp,2min,endq}.png`, from `render.py live_brk`, ported from
+the Bills repo's `breaks.py`): on the featured live screen, while the relay sends `brk`, the status line alternates the
+clock line 4 s (`LIVE_CLOCK_MS`) with a label frame 3 s (`LIVE_BRK_MS`) instead of the down line. The label frame is the live
+screen with y23-31 replaced: `TV BREAK` WHITE on a DGRAY bar; `TIMEOUT` WHITE on the calling team's header bar colour at 35%
+(BUF blue, or the opponent bar as the header draws it); `2 MIN WARN` YELLOW, no bar; `END 1ST` / `END 3RD` YELLOW, no bar.
+The END ordinal comes from `q`: ESPN logs "End Period" after the status has moved on ("END QUARTER 3" arrives as Q4 15:00), so
+it is the quarter before `q` unless the clock reads 0:00 (OT: `END 4TH`). The label wins over the red-zone alternation (the
+rails stay on); halftime and a stale live block (clock hidden) win over the label. Peeks stay stills (no label).
 
 ### 5.1 Team identity
 | Team | Label | Bar base (at 35%) | Lettering | Live-header piping | Animation colors |
@@ -176,7 +186,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   "order": ["roc", "bills", "sabres"],    // live-detail priority, highest first; fixed in v1
   "stale": true,                          // optional: whole body is last-good
 
-  "bills": { /* the Bills /bills v1 object, unchanged, built by the copied map.ts */ },
+  "bills": { /* the Bills /bills v1 object built by the copied map.ts, plus the §7.1.1 additions */ },
 
   "sabres": {
     "state": "in",                        // none | pre | in | post
@@ -204,6 +214,15 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - Missing or wrongly typed fields get defaults; unknown fields are ignored (Bills parser rule).
 - The hockey next card renders from `next`, so it is correct in `post` too (then `next` is the following game).
 - The relay reports `post` for a finished game until 06:00 ET the next day, then `pre` for the next one.
+
+#### 7.1.1 Bills block additions (additive; boards ignore unknown values)
+- **`brk`** (optional, 2026-12-06, Rob): `"tv" | "to_buf" | "to_opp" | "2min" | "endq"`, present only while the latest ESPN
+  play is a stoppage, else left out. Stateless, from the scoreboard's `situation.lastPlay`, only when `state` is `in` and not
+  halftime; it clears by itself when the next real play becomes `lastPlay`. `type.text` "Official Timeout" -> `tv` (ESPN logs
+  one right after nearly every score, so post-score breaks show TV BREAK too); "Timeout" -> `to_buf` / `to_opp` by the caller
+  parsed from the text (`by ([A-Z]{2,4})`, "Timeout #1 by NE at 09:05."), compared with BUF / `opp.abbr`; `lastPlay.team`
+  is the team with the ball, not the caller; unparseable or neither team = no `brk`. "Two-minute warning" -> `2min`.
+  "End Period" -> `endq` (End of Half is halftime, which already shows HALFTIME).
 
 ### 7.2 Event rules (stateless)
 | Event | Rule | `id` |

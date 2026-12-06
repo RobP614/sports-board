@@ -1,9 +1,11 @@
-/** Relay contract for the Bills block of GET /board — SPEC §4. Do not add/rename fields (except optional `stale` and `event.kind`). */
+/** Relay contract for the Bills block of GET /board — SPEC §4. Do not add/rename fields (except optional `stale`, `event.kind`, `brk`). */
 
 export type GameState = "pre" | "in" | "post" | "none";
 export type EventType = "TD" | "FG" | "SAFETY" | "TAKEAWAY" | "WIN";
 /** Optional detail on a TAKEAWAY event (additive contract field; boards tolerate it missing). */
 export type TakeawayKind = "INT" | "FUMBLE";
+/** Optional live stoppage from situation.lastPlay (SPEC 7.1 Bills block): TV timeout, team timeout, two-minute warning, end of quarter. */
+export type BreakKind = "tv" | "to_buf" | "to_opp" | "2min" | "endq";
 
 export interface BillsResponse {
   v: 1;
@@ -17,6 +19,8 @@ export interface BillsResponse {
   dd: string;
   spot: string;
   redzone: boolean;
+  /** Present only while the latest play is a stoppage (state "in", not halftime). */
+  brk?: BreakKind;
   event: { id: string; type: EventType; kind?: TakeawayKind } | null;
   next: { day: string; time: string; opp: string; tv: string; kickoff: number } | null;
   poll: number;

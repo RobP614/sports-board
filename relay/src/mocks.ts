@@ -5,6 +5,8 @@ import billsFg from "../test/fixtures/cases/bills-fg.json";
 import billsSafety from "../test/fixtures/cases/bills-safety.json";
 import billsTd from "../test/fixtures/cases/bills-td.json";
 import billsTdOld from "../test/fixtures/cases/bills-td-old.json";
+import brkToOpp from "../test/fixtures/cases/brk-to-opp.json";
+import brkTv from "../test/fixtures/cases/brk-tv.json";
 import byeWeek from "../test/fixtures/cases/bye-week.json";
 import finalLoss from "../test/fixtures/cases/final-loss.json";
 import finalWin from "../test/fixtures/cases/final-win.json";
@@ -34,6 +36,8 @@ export const MOCKS: Record<string, MockCase> = {
   "bills-safety": billsSafety as MockCase,
   "bills-td": billsTd as MockCase,
   "bills-td-old": billsTdOld as MockCase,
+  "brk-to-opp": brkToOpp as MockCase,
+  "brk-tv": brkTv as MockCase,
   "bye-week": byeWeek as MockCase,
   "final-loss": finalLoss as MockCase,
   "final-win": finalWin as MockCase,
