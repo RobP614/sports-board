@@ -9,6 +9,7 @@
 #include "config.h"
 #include "net.h"
 #include "model/ota_policy.h"
+#include "model/mock_query.h"
 #include "model/relay_url.h"
 #include "ota.h"
 #include "watchdog.h"
@@ -23,7 +24,7 @@ static TaskHandle_t pollTaskHandle = nullptr;   // for the stack high-water mark
 
 enum class Cmd : uint8_t { None, Force, Mock, List, Live };
 static Cmd pending = Cmd::None;     // guarded by mtx
-static char pendingArg[40];
+static char pendingArg[128];   // a mock query "bills=<32>&sabres=<32>&roc=<32>" is at most 117 chars
 
 struct Lock {
   Lock() { xSemaphoreTake(mtx, portMAX_DELAY); }
@@ -139,17 +140,10 @@ static void doPoll() {
   if (dur > status.longestPollMs) status.longestPollMs = dur;
 }
 
-static bool validMockName(const char *n) {
-  if (!*n || strlen(n) > 32) return false;
-  for (; *n; n++)
-    if (!((*n >= 'a' && *n <= 'z') || (*n >= '0' && *n <= '9') || *n == '-' || *n == '_')) return false;
-  return true;
-}
-
-static void doMock(const char *name) {
+static void doMock(const char *query) {
   String body;
-  char url[160];
-  boardUrlBuf(url, sizeof url, name);
+  char url[200];
+  boardMockUrl(url, sizeof url, RELAY_BASE, query);
   int code = fetch(url, false, body);
   BoardState s;
   if (code == HTTP_CODE_OK && parseBoardAll(body.c_str(), body.length(), s)) {
@@ -162,10 +156,10 @@ static void doMock(const char *name) {
     if (!mockActive) realLatest = latest;   // restored by "m live"
     latest = m;
     mockActive = status.mock = true;
-    Serial.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\" or reboot to go back\n", name,
+    Serial.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\" or reboot to go back\n", query,
                   blockName(s.bills), blockName(s.sabres), blockName(s.roc));
   } else {
-    Serial.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", name, code);
+    Serial.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", query, code);
   }
 }
 
@@ -275,11 +269,12 @@ void relayForcePoll() { post(Cmd::Force); }
 void relayListMocks() { post(Cmd::List); }
 
 void relayShowMock(const char *name) {
+  char query[sizeof pendingArg];
   if (!strcmp(name, "live")) {
     post(Cmd::Live);
-  } else if (validMockName(name)) {
-    post(Cmd::Mock, name);
+  } else if (mockQueryParse(name, query, sizeof query)) {
+    post(Cmd::Mock, query);
   } else {
-    Serial.println("mock: names are lowercase letters, digits, - and _ (\"m list\")");
+    Serial.println("mock: m <bills case> or team=case tokens (bills= sabres= roc=), names are lowercase letters, digits, - and _ (\"m list\")");
   }
 }

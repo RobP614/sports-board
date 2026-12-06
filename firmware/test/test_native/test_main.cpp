@@ -23,6 +23,7 @@
 #include "model/evening.h"
 #include "model/event_queue.h"
 #include "model/hockey_state.h"
+#include "model/mock_query.h"
 #include "model/mock_session.h"
 #include "model/ota_policy.h"
 #include "model/phase.h"
@@ -3000,6 +3001,29 @@ void test_mock_query_shape() {
   TEST_ASSERT_EQUAL(7, (int)strlen(tiny));
 }
 
+void test_mock_query_parser() {
+  char q[128];
+  TEST_ASSERT_TRUE(mockQueryParse("roc=live_away sabres=live", q, sizeof q));
+  TEST_ASSERT_EQUAL_STRING("bills=none&sabres=live&roc=live_away", q);
+  TEST_ASSERT_TRUE(mockQueryParse("td", q, sizeof q));
+  TEST_ASSERT_EQUAL_STRING("bills=td&sabres=none&roc=none", q);
+  TEST_ASSERT_TRUE(mockQueryParse("  bills=redzone   roc=web_next ", q, sizeof q));
+  TEST_ASSERT_EQUAL_STRING("bills=redzone&sabres=none&roc=web_next", q);
+  TEST_ASSERT_TRUE(mockQueryParse("roc=int_away roc=final_so", q, sizeof q));   // last wins
+  TEST_ASSERT_EQUAL_STRING("bills=none&sabres=none&roc=final_so", q);
+  // Rejected: bad name, unknown team, empty, bare name mixed with tokens, empty value, too long, small buffer.
+  TEST_ASSERT_FALSE(mockQueryParse("roc=Bad!", q, sizeof q));
+  TEST_ASSERT_EQUAL_STRING("", q);
+  TEST_ASSERT_FALSE(mockQueryParse("bad=live", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("   ", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("td sabres=live", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("roc=", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("roc=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("roc=live_away", q, 10));
+  boardMockUrl(q, sizeof q, "https://x", "bills=td&sabres=none&roc=none");
+  TEST_ASSERT_EQUAL_STRING("https://x/board?mock=1&bills=td&sabres=none&roc=none", q);
+}
 
 // ------------------------------------------------------------------ Phase 4.1: hockey blocks
 static void parseHockeyFixture(const char *name, BoardState &b) {
@@ -6153,6 +6177,7 @@ int main() {
   RUN_TEST(test_hk_final_line_fit_rule);
   RUN_TEST(test_hk_next_edges);
   RUN_TEST(test_mock_query_shape);
+  RUN_TEST(test_mock_query_parser);
   RUN_TEST(test_hk_anims_match_gifs);
   RUN_TEST(test_hk_anim_tails_follow_state);
   RUN_TEST(test_anim_for_hockey);

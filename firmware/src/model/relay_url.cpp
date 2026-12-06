@@ -9,3 +9,8 @@ void boardUrl(char *buf, size_t n, const char *base, const char *mockName) {
 }
 
 void boardListUrl(char *buf, size_t n, const char *base) { boardUrl(buf, n, base, "list"); }
+
+void boardMockUrl(char *buf, size_t n, const char *base, const char *query) {
+  if (!buf || n == 0) return;
+  snprintf(buf, n, "%s/board?mock=1&%s", base ? base : "", query ? query : "");
+}

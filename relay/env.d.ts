@@ -11,3 +11,8 @@ declare namespace Cloudflare {
     HOCKEYTECH_KEY: string;
   }
 }
+
+declare module "*.html" {
+  const content: string;
+  export default content;
+}

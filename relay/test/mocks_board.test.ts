@@ -27,6 +27,23 @@ describe("composable /board mocks", () => {
     expect((await board("sabres=final_so")).sabres).toMatchObject({ state: "post", fin: "SO" });
   });
 
+  it("roc cases map to the expected states", async () => {
+    const roc = async (c: string) => {
+      const res = await get(`/board?mock=1&roc=${c}`);
+      expect(res.status, c).toBe(200);
+      return ((await res.json()) as BoardResponse).roc;
+    };
+    expect((await roc("none")).state).toBe("none");
+    expect(await roc("pre_away")).toMatchObject({ state: "pre", src: "ht", detail: true, home: false, opp: { abbr: "HFD" } });
+    expect(await roc("live_away")).toMatchObject({ state: "in", src: "ht", detail: true, per: "2ND", clock: "8:05", brk: false });
+    expect(await roc("int_away")).toMatchObject({ state: "in", src: "ht", brk: true, clock: "" });
+    expect(await roc("final_w")).toMatchObject({ state: "post", src: "ht", detail: true, fin: "", event: { type: "WIN" } });
+    expect(await roc("final_so")).toMatchObject({ state: "post", src: "ht", fin: "SO", so: { us: 2, opp: 1 } });
+    expect(await roc("final_home")).toMatchObject({ state: "post", src: "ht", detail: false, home: true, event: null });
+    expect(await roc("live_home")).toMatchObject({ state: "in", src: "ht", detail: false, home: true, us: { score: 2 }, opp: { score: 1 } });
+    expect(await roc("web_next")).toMatchObject({ state: "pre", src: "web", detail: false, home: true, opp: { abbr: "BEL" } });
+  });
+
   it("defaults to none for omitted teams", async () => {
     const b = await board("");
     expect([b.bills.state, b.sabres.state, b.roc.state]).toEqual(["none", "none", "none"]);
@@ -39,7 +56,7 @@ describe("composable /board mocks", () => {
       const body = (await res.json()) as { valid: Record<string, string[]> };
       expect(body.valid.sabres).toContain("final_so");
       expect(body.valid.bills).toContain("redzone");
-      expect(body.valid.roc).toEqual(["none"]);
+      expect(body.valid.roc).toContain("live_away");
     }
     expect((await get("/board?mock=1&bills=constructor")).status).toBe(400);
   });

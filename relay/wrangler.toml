@@ -2,6 +2,12 @@ name = "sports-board-relay"
 main = "src/index.ts"
 compatibility_date = "2026-08-01"
 
+# Fixture HTML (the dev-only Amerks mock) is imported as a string.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
 [vars]
 # FALLBACK firmware OTA manifest, served at /firmware/<channel>.json only when the real one cannot be read.
 # The real manifests are beta.json / stable.json on the GitHub release tagged "channels" (written by

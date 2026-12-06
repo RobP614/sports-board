@@ -2,7 +2,9 @@
 import { composeBoard, emptyHockey, type BoardResponse, type HockeyBlock } from "./board";
 import { buildBills, emptyResponse } from "./map";
 import { MOCKS, MOCK_NAMES } from "./mocks";
+import { mapRoc, parseSchedule, type RocInputs } from "./ht";
 import { mapSabres } from "./nhl";
+import { mapRocWeb, parseAmerksGames } from "./web_roc";
 import type { Json } from "./types";
 
 import schedule from "../test/fixtures/nhl/club-schedule-season-BUF.json";
@@ -12,6 +14,20 @@ import landing462 from "../test/fixtures/nhl/landing-2026020462.json";
 import landingFut481 from "../test/fixtures/nhl/landing-FUT-2026020481.json";
 import landingInt from "../test/fixtures/nhl/landing-INT-462.json";
 import landingLive from "../test/fixtures/nhl/landing-LIVE-462.json";
+
+import ahlSchedule from "../test/fixtures/ahl/schedule-323.json";
+import ahlStandings from "../test/fixtures/ahl/standings.json";
+import clock416 from "../test/fixtures/ahl/game-1029416-gc-clock.json";
+import clock424 from "../test/fixtures/ahl/game-1029424-gc-clock.json";
+import clock424Live from "../test/fixtures/ahl/game-1029424-gc-clock-LIVE.json";
+import clock424Int from "../test/fixtures/ahl/game-1029424-gc-clock-INT.json";
+import clock448 from "../test/fixtures/ahl/game-1029448-gc-clock.json";
+import clock477 from "../test/fixtures/ahl/game-1029477-gc-clock.json";
+import sum416 from "../test/fixtures/ahl/game-1029416-statview-gameSummary.json";
+import sum424 from "../test/fixtures/ahl/game-1029424-statview-gameSummary.json";
+import sum448 from "../test/fixtures/ahl/game-1029448-statview-gameSummary.json";
+// Plain import: wrangler.toml has a [[rules]] type = "Text" rule for *.html (works in vitest and `wrangler deploy`).
+import amerksHtml from "../test/fixtures/ahl/amerks-games-excerpt.html";
 
 const s = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
 
@@ -34,7 +50,71 @@ const SABRES: Record<string, () => HockeyBlock> = {
   final_so: () => mapSabres(structuredClone(schedule) as Json, landing441, standings, s("2026-12-02T06:00:00Z")),
 };
 
-const ROC: Record<string, () => HockeyBlock> = { none: () => emptyHockey("web") }; // Phase 2 adds more
+const clone = (x: unknown): Json => structuredClone(x) as Json;
+
+/** The Amerks schedule as it looked at `nowS`: the listed games (captured as finals later) are turned back into unplayed rows. */
+function rocRows(nowS: number, unplayed: string[] = []) {
+  const raw = clone(ahlSchedule);
+  for (const item of raw[0].sections[0].data) {
+    if (!unplayed.includes(item.row.game_id)) continue;
+    item.row.game_status = "7:00 pm EST";
+    item.row.home_goal_count = "-";
+    item.row.visiting_goal_count = "-";
+  }
+  return parseSchedule(raw, nowS);
+}
+
+const rocBlock = (nowS: number, unplayed: string[], over: Partial<RocInputs>): HockeyBlock =>
+  mapRoc({ rows: rocRows(nowS, unplayed), clock: null, nextClock: null, summary: null, standings: clone(ahlStandings), ...over }, nowS);
+
+/** Intermission after the 1st: only the first period's goals have been scored. */
+function summaryAfterFirst(): Json {
+  const sum = clone(sum424);
+  sum.periods = sum.periods.map((p: Json) => (p.info.id === "1" ? p : { ...p, goals: [] }));
+  return sum;
+}
+
+function liveHomeClock(): Json {
+  const c = clone(clock448);
+  Object.assign(c.GC.Clock, { status: "2", final: "0", period: "2", period_name: "2nd", progress: "10:00 2nd", game_clock: "00:10:00", home_goal_count: "2", visiting_goal_count: "1" });
+  return c;
+}
+
+const ROC: Record<string, () => HockeyBlock> = {
+  none: () => emptyHockey("web"),
+  pre_away: () => {
+    const now = s("2026-12-11T12:00:00-05:00");
+    return rocBlock(now, [], { clock: clone(clock477) });
+  },
+  live_away: () => {
+    const now = s("2026-12-02T20:30:00-05:00");
+    return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424Live), summary: clone(sum424) });
+  },
+  int_away: () => {
+    const now = s("2026-12-02T19:45:00-05:00");
+    return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424Int), summary: summaryAfterFirst() });
+  },
+  final_w: () => {
+    const now = s("2026-12-02T23:30:00-05:00");
+    return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424), summary: clone(sum424) });
+  },
+  final_so: () => {
+    const now = s("2026-11-29T22:00:00-05:00");
+    return rocBlock(now, ["1029416", "1029424", "1029448"], { clock: clone(clock416), summary: clone(sum416) });
+  },
+  final_home: () => {
+    const now = s("2026-12-05T20:30:00-05:00");
+    return rocBlock(now, [], { clock: clone(clock448), summary: clone(sum448) });
+  },
+  live_home: () => {
+    const now = s("2026-12-05T17:05:00-05:00") + 3600;
+    return rocBlock(now, [], { clock: liveHomeClock(), summary: clone(sum448) });
+  },
+  web_next: () => {
+    const now = s("2026-12-05T11:00:00-05:00"); // the capture time of the amerks.com excerpt
+    return mapRocWeb(parseAmerksGames(amerksHtml, now), now);
+  },
+};
 
 const BILLS_NONE = "none";
 

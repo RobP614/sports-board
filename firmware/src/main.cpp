@@ -164,8 +164,9 @@ static void printHelp() {
   Serial.println("  s          status: one line per team, current card, featured team, mode, WiFi, last poll");
   Serial.println("  S          soak stats: uptime, reset reason, min heap, max loop gap, polls, safe mode, stack headroom");
   Serial.println("  r          poll the relay now");
-  Serial.println("  m <name>   show a relay mock board (m list = the bills, sabres and roc case tables,");
-  Serial.println("             m live = back to real data)");
+  Serial.println("  m <name>   show a relay mock board: a Bills case, or team=case tokens that compose,");
+  Serial.println("             e.g. m roc=live_away sabres=live (teams: bills sabres roc);");
+  Serial.println("             m list = the three case tables, m live = back to real data");
   Serial.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
   Serial.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Serial.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
@@ -449,7 +450,7 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
     return;
   }
   if (!*arg) {
-    Serial.println("usage: m <name> | m list | m live");
+    Serial.println("usage: m <bills case> | m team=case ... | m list | m live");
   } else if (!strcmp(arg, "list")) {
     relayListMocks();
   } else {
@@ -528,7 +529,7 @@ static void handleChar(char c) {
 
 // Single keys act immediately (the monitor sends each keystroke); 'm' starts a line that ends at Enter.
 static void pollSerial() {
-  static char line[48];   // longest demo step name is well under this
+  static char line[128];   // longest: m bills=<32> sabres=<32> roc=<32> is 119 chars
   static size_t len = 0;
   static bool lineMode = false;
   while (Serial.available()) {
