@@ -34,7 +34,7 @@ void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, i
       else screenLive(f, s, false);   // rails on, no red-zone bar, no down line
       break;
     case CardKind::Final: screenFinal(f, s); break;
-    case CardKind::Today: screenGameDay(f, s, remaining); break;
+    case CardKind::Today: screenGameDay(f, s, remaining, gameDayLineAt(ms)); break;
     case CardKind::Next:
       if (now == 0) {
         screenNextGameStatic(f, s);

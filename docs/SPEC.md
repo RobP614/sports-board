@@ -149,7 +149,7 @@ alone in the same color. No record (amerks.com fallback): `WIN` / `LOSS` / `OT L
 abbreviation is 3 letters; `AT MTL` is 37 px), label at (2,1), `AT SEA` / `VS SEA` WHITE centered on x42; if a label is wider than
 41 px drop `AT `/`VS `. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
 3 s per step: Sabres `SUN 12/6` WHITE -> `8:00 PM` YELLOW; Amerks `FRI 12/11` -> `7:00 PM` -> `HOME`/`AWAY` WHITE; from 08:00 on
-game day the day step becomes `GAME DAY` YELLOW. Bills next/GAME DAY screens are unchanged.
+game day the day step becomes `GAME DAY` YELLOW. Bills next screen is unchanged; the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; AT/VS dropped when wider than 30 px), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
 
 **Amerks at the game** (`roc_at_game`, `roc_away_nofeed`): header as next card (`ROC` | `VS BEL`), `HOME GAME` (or `AWAY GAME`)
 WHITE y12-19, `UNDERWAY` YELLOW y22-29.
@@ -283,7 +283,7 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 | # | Card | Dwell | Notes |
 |---|---|---|---|
 | 1 | `FINAL` cards, newest first | 10 s each | a `FRESH` final first holds the screen alone for 3 min (if nothing is live) |
-| 2 | `TODAY` cards, soonest first | 15 s each | Bills = existing red GAME DAY screen; hockey = next card in game-day form |
+| 2 | `TODAY` cards, soonest first | 15 s each | Bills = GAME DAY screen (split `BILLS` header, 5.5); hockey = next card in game-day form |
 | 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
 | 5 | Clock card | 10 s | slogan advances one team per cycle (GO BILLS / GO SABRES / GO AMERKS); if it is the only card, every 60 s |

@@ -54,7 +54,10 @@ void screenUpdating(Frame &f, int pct);             // pct is clamped to 0..100
 enum class NextLine : uint8_t { Day, Time, Tv };
 void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins, int secs, NextLine line);
 // Game day: red title bar, B12 H:MM:SS countdown (hours not wrapped), "AT NE"/"VS NE".
-void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs);
+// Bottom line alternates every NEXT_LINE_MS: GameDay = "GAME DAY" YELLOW, HomeAway = "HOME"/"AWAY" WHITE.
+enum class GameDayLine : uint8_t { GameDay, HomeAway };
+GameDayLine gameDayLineAt(uint32_t ms);
+void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs, GameDayLine line = GameDayLine::GameDay);
 // Off-season clock: "GO BILLS" over a red/blue divider and the local 12-hour time (hour24 0..23).
 void screenOffseason(Frame &f, int hour24, int minute);
 // Fallback when no clock is known at all: header + day + time (no countdown possible).

@@ -159,16 +159,26 @@ void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins
   }
 }
 
-void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs) {
+constexpr int GAMEDAY_LABEL_W = 30;   // x33-62: wider labels lose their AT/VS prefix
+
+GameDayLine gameDayLineAt(uint32_t ms) { return (ms / NEXT_LINE_MS) % 2 ? GameDayLine::HomeAway : GameDayLine::GameDay; }
+
+void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs, GameDayLine line) {
   if (remainingSecs < 0) remainingSecs = 0;
   char cd[16], hdr[16];
   snprintf(cd, sizeof cd, "%d:%02d:%02d", (int)(remainingSecs / 3600), (int)(remainingSecs % 3600 / 60),
            (int)(remainingSecs % 60));
   snprintf(hdr, sizeof hdr, "%s %s", isAway(s) ? "AT" : "VS", s.oppAbbr);
+  if (textWidth(hdr) > GAMEDAY_LABEL_W) snprintf(hdr, sizeof hdr, "%s", s.oppAbbr);   // drop "AT " / "VS "
   f.clear();
-  drawTitleBar(f, "GAME DAY", COLOR_RED);
+  // Split header that names the team: three teams can have a game day on this board.
+  f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
+  f.rect(32, 0, 63, 9, oppBarColor(s.oppBg, HEADER_DIM));
+  drawText(f, "BILLS", 2, 1, COLOR_WHITE);
+  drawTextCentered(f, hdr, 1, COLOR_WHITE, FONT_B8, 1, 48);
   drawTextCentered(f, cd, 11, COLOR_YELLOW, FONT_B12);
-  drawTextCentered(f, hdr, 24, COLOR_WHITE);
+  if (line == GameDayLine::HomeAway) drawTextCentered(f, isAway(s) ? "AWAY" : "HOME", 24, COLOR_WHITE);
+  else drawTextCentered(f, "GAME DAY", 24, COLOR_YELLOW);
 }
 
 void screenOffseason(Frame &f, int hour24, int minute) {
@@ -332,7 +342,7 @@ void renderScreen(Frame &f, ScreenKind k, const BillsState &s, const SelectInput
       screenNextGame(f, s, (int)(remaining / 86400), (int)(remaining % 86400 / 3600), (int)(remaining % 3600 / 60),
                      (int)(remaining % 60), nextLineAt(s, in.phaseMs));
       break;
-    case ScreenKind::GameDay: screenGameDay(f, s, remaining); break;
+    case ScreenKind::GameDay: screenGameDay(f, s, remaining, gameDayLineAt(in.phaseMs)); break;
     case ScreenKind::Offseason: {
       const LocalTime t = toEastern(now);
       screenOffseason(f, t.hour, t.minute);

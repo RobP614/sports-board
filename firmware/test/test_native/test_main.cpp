@@ -271,6 +271,12 @@ static void test_gameday() {
   Frame f;
   screenGameDay(f, s, 2 * 3600 + 14 * 60 + 5);
   assertFrameEquals(EXPECTED_gameday, f, "gameday");
+  screenGameDay(f, s, 2 * 3600 + 14 * 60 + 5, GameDayLine::HomeAway);
+  assertFrameEquals(EXPECTED_gameday_away, f, "gameday_away");
+  TEST_ASSERT_EQUAL(GameDayLine::GameDay, gameDayLineAt(0));
+  TEST_ASSERT_EQUAL(GameDayLine::GameDay, gameDayLineAt(NEXT_LINE_MS - 1));
+  TEST_ASSERT_EQUAL(GameDayLine::HomeAway, gameDayLineAt(NEXT_LINE_MS));
+  TEST_ASSERT_EQUAL(GameDayLine::GameDay, gameDayLineAt(2 * NEXT_LINE_MS));
   s.nextKickoff = T_SUN_0800 + 2 * 3600 + 14 * 60 + 5;   // via the selector on game day 08:00
   SelectInput in;
   in.now = T_SUN_0800;
@@ -5675,6 +5681,9 @@ void test_card_bills_final_today_next() {
   renderCard(r.got, mkCard(CardKind::Today, Team::Bills), r.k, r.p, r.alt, now, 0);
   screenGameDay(r.want, s, 3 * 3600 + 17);
   assertSameFrame(r.want, r.got, "today");
+  renderCard(r.got, mkCard(CardKind::Today, Team::Bills), r.k, r.p, r.alt, now, NEXT_LINE_MS);
+  screenGameDay(r.want, s, 3 * 3600 + 17, GameDayLine::HomeAway);
+  assertSameFrame(r.want, r.got, "today (home/away step)");
 
   const int64_t rem = 4 * 86400 + 5 * 3600 + 6 * 60 + 7;
   for (uint32_t ms : {0u, 3000u, 6000u, 9100u}) {

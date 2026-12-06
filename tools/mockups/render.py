@@ -275,11 +275,22 @@ def offseason(alt=False, hour=7, minute=42, pm=True):
     return cv
 
 
-def gameday(countdown="2:14:05", opp_abbr="NE", away=True):
+def gameday(countdown="2:14:05", opp_abbr="NE", away=True, line="gameday"):
+    """Split header BILLS | AT NE (three teams can have a game day: the card must name the team), countdown,
+    GAME DAY. The label is centered on x48 and drops its AT/VS prefix when wider than 30 px (x33-62)."""
     cv = Canvas()
-    title_bar(cv, "GAME DAY", RED)
+    cv.rect(0, 0, 31, 9, dim(BLUE, HEADER_DIM))
+    cv.rect(32, 0, 63, 9, dim(OPP, HEADER_DIM))
+    cv.text("BILLS", 2, 1, WHT, B8)
+    label = ("AT " if away else "VS ") + opp_abbr
+    if tw(label, B8) > 30:
+        label = opp_abbr
+    ctext(cv, label, 1, WHT, B8, 1, 48)
     ctext(cv, countdown, 11, YEL, B12)
-    ctext(cv, ("AT " if away else "VS ") + opp_abbr, 24, WHT, B8)
+    if line == "homeaway":   # alternates with GAME DAY every 3 s (most AT/VS labels do not fit the header)
+        ctext(cv, "AWAY" if away else "HOME", 24, WHT, B8)
+    else:
+        ctext(cv, "GAME DAY", 24, YEL, B8)
     return cv
 
 
@@ -538,6 +549,7 @@ if __name__ == "__main__":
         ("next_game_cd2_13d", next_game(opt=2, days=13, day="SUN 12/20")),
         ("offseason", offseason()),
         ("gameday", gameday()),
+        ("gameday_away", gameday(line="homeaway")),
         ("wifi_setup", wifi_setup()),
         ("no_wifi", no_wifi()),
         ("safe_mode", safe_mode()),
