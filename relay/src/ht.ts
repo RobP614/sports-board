@@ -24,7 +24,7 @@ export interface HtRow {
 
 const str = (x: unknown): string => (typeof x === "string" ? x : "");
 const goals = (x: unknown): number => {
-  const n = Number.parseInt(str(x), 10);
+  const n = typeof x === "number" ? Math.trunc(x) : Number.parseInt(str(x), 10);
   return Number.isFinite(n) ? n : 0;
 };
 
@@ -92,21 +92,21 @@ export function parseSchedule(json: Json, nowS: number): HtRow[] {
     const homeId = str(prop?.home_team_city?.teamLink);
     const visId = str(prop?.visiting_team_city?.teamLink);
     const home = homeId === US_ID;
-    const hg = str(row?.home_goal_count);
-    const vg = str(row?.visiting_goal_count);
+    const hg = row?.home_goal_count;
+    const vg = row?.visiting_goal_count;
     const status = str(row?.game_status);
-    const final = /^final/i.test(status) || (hg !== "-" && vg !== "-" && hg !== "" && vg !== "");
-    const fin = /\bSO\b/i.test(status) && /^final/i.test(status) ? "SO" : /\bOT\b/i.test(status) && /^final/i.test(status) ? "OT" : "";
+    const isFinal = /^final/i.test(status);
+    const fin = !isFinal ? "" : /\bSO\b/i.test(status) ? "SO" : /\bOT\b/i.test(status) ? "OT" : "";
     const usGoals = goals(home ? hg : vg);
     const oppGoals = goals(home ? vg : hg);
-    const guessStartS = final ? evening(dt.y, dt.m, dt.d) : (timeOf(status, dt.y, dt.m, dt.d) ?? evening(dt.y, dt.m, dt.d));
+    const guessStartS = isFinal ? evening(dt.y, dt.m, dt.d) : (timeOf(status, dt.y, dt.m, dt.d) ?? evening(dt.y, dt.m, dt.d));
     out.push({
       gameId,
       dateKey: `${dt.y}-${pad(dt.m + 1)}-${pad(dt.d)}`,
       guessStartS,
       home,
       oppCode: AHL_IDS[home ? visId : homeId] ?? "",
-      final,
+      final: isFinal,
       fin,
       usGoals,
       oppGoals,
@@ -120,11 +120,12 @@ export function pickHtGames(rows: HtRow[], nowS: number): { current: HtRow | nul
   const today = etDateKey(nowS);
   const yesterday = etHour(nowS) < POST_UNTIL_HOUR ? etDateKey(nowS - 86400) : null;
   const todays = rows.filter((r) => r.dateKey === today);
-  let current: HtRow | null = todays.find((r) => !r.final) ?? todays[todays.length - 1] ?? null;
-  if (!current && yesterday) {
+  let current: HtRow | null = null;
+  if (yesterday) {
     const ys = rows.filter((r) => r.dateKey === yesterday && r.final);
-    current = ys[ys.length - 1] ?? null;
+    current = ys[ys.length - 1] ?? null; // post window wins over today's upcoming game
   }
+  current ??= todays.find((r) => !r.final) ?? todays[todays.length - 1] ?? null;
   const from = current ? rows.indexOf(current) + 1 : 0;
   const next = rows.slice(from).find((r) => !r.final && r.dateKey >= today && r !== current) ?? null;
   return { current, next };
