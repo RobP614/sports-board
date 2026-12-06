@@ -199,7 +199,18 @@ static void pollTask(void *) {
       Lock l;
       status.nextPollInMs = (int32_t)(nextPollAt - now) > 0 ? nextPollAt - now : 0;
     }
-    if (!netConnected()) continue;
+    static bool wasConnected = false;
+    const bool connected = netConnected();
+    if (connected && !wasConnected) {
+      nextPollAt = 0;
+      {
+        Lock l;
+        status.fails = 0;
+      }
+      Con.println("poll: WiFi back, polling now");
+    }
+    wasConnected = connected;
+    if (!connected) continue;
     // Give NTP a few seconds first: certificate checks need a sane clock.
     if (!netNtpSynced() && netConnectedForMs() < 10000) continue;
 

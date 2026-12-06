@@ -31,6 +31,7 @@
 #include "model/semver.h"
 #include "model/soak_stats.h"
 #include "model/team_style.h"
+#include "model/wifi_watch.h"
 #include "model/unfeatured_restart.h"
 #include "render/anim.h"
 #include "render/cards.h"
@@ -1976,12 +1977,12 @@ static void test_ota_attempt_counter() {
 }
 
 static void test_poll_backoff_cap_when_pending_verify() {
-  // normal: 10, 20, 40, 80, 160, 300 (capped)
+  // normal: 10, 20, 40, then 60 (capped)
   TEST_ASSERT_EQUAL_UINT32(10, pollBackoffSeconds(1, false));
   TEST_ASSERT_EQUAL_UINT32(20, pollBackoffSeconds(2, false));
-  TEST_ASSERT_EQUAL_UINT32(80, pollBackoffSeconds(4, false));
-  TEST_ASSERT_EQUAL_UINT32(300, pollBackoffSeconds(6, false));
-  TEST_ASSERT_EQUAL_UINT32(300, pollBackoffSeconds(50, false));
+  TEST_ASSERT_EQUAL_UINT32(60, pollBackoffSeconds(4, false));
+  TEST_ASSERT_EQUAL_UINT32(60, pollBackoffSeconds(6, false));
+  TEST_ASSERT_EQUAL_UINT32(60, pollBackoffSeconds(50, false));
   // pending verify: never above 60 s, small values unchanged
   TEST_ASSERT_EQUAL_UINT32(10, pollBackoffSeconds(1, true));
   TEST_ASSERT_EQUAL_UINT32(40, pollBackoffSeconds(3, true));
@@ -6057,6 +6058,49 @@ void test_unfeatured_hold_then_restart_at_featured() {
   TEST_ASSERT_FALSE(gate.pending());
 }
 
+static void test_wifi_watch_up_is_none() {
+  WifiWatch w;
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, true, true, 1000));
+  TEST_ASSERT_EQUAL_UINT32(0, w.downSince);
+}
+
+static void test_wifi_watch_retry_cadence_and_restart() {
+  WifiWatch w;
+  const uint32_t t0 = 100000;
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, t0));    // first down
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, t0 + 29000));
+  TEST_ASSERT_EQUAL(WifiAction::Retry, wifiWatchStep(w, false, true, t0 + 30000));
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, t0 + 59000));
+  TEST_ASSERT_EQUAL(WifiAction::Retry, wifiWatchStep(w, false, true, t0 + 60000));
+  TEST_ASSERT_EQUAL(WifiAction::Restart, wifiWatchStep(w, false, true, t0 + 15UL * 60 * 1000));
+}
+
+static void test_wifi_watch_up_resets_timers() {
+  WifiWatch w;
+  wifiWatchStep(w, false, true, 1000);
+  TEST_ASSERT_EQUAL(WifiAction::Retry, wifiWatchStep(w, false, true, 31000));
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, true, true, 40000));
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, 50000));    // new outage starts here
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, 79000));
+  TEST_ASSERT_EQUAL(WifiAction::Retry, wifiWatchStep(w, false, true, 80000));
+}
+
+static void test_wifi_watch_not_allowed_never_retries() {
+  WifiWatch w;
+  for (uint32_t t = 0; t <= 20UL * 60 * 1000; t += 10000)
+    TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, false, t));
+  TEST_ASSERT_EQUAL_UINT32(0, w.downSince);
+}
+
+static void test_wifi_watch_millis_wrap() {
+  WifiWatch w;
+  const uint32_t t0 = 0xFFFFFFFFu - 10000;   // outage starts 10 s before the wrap
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, t0));
+  TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, t0 + 29000));       // wrapped
+  TEST_ASSERT_EQUAL(WifiAction::Retry, wifiWatchStep(w, false, true, t0 + 30000));
+  TEST_ASSERT_EQUAL(WifiAction::Restart, wifiWatchStep(w, false, true, t0 + WIFI_RESTART_AFTER_MS));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_live);
@@ -6272,6 +6316,11 @@ int main() {
   RUN_TEST(test_phase_live_early_skips_stale);
   RUN_TEST(test_director_first_tick_on_first_board);
   RUN_TEST(test_unfeatured_hold_then_restart_at_featured);
+  RUN_TEST(test_wifi_watch_up_is_none);
+  RUN_TEST(test_wifi_watch_retry_cadence_and_restart);
+  RUN_TEST(test_wifi_watch_up_resets_timers);
+  RUN_TEST(test_wifi_watch_not_allowed_never_retries);
+  RUN_TEST(test_wifi_watch_millis_wrap);
   runRingLogTests();
   runWebCmdTests();
   return UNITY_END();

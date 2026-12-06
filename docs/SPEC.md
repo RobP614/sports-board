@@ -350,7 +350,8 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 - **Time:** NTP, TZ `EST5EDT,M3.2.0,M11.1.0`; fallback to relay `ts`.
 - **Brightness:** cap 90 (provisional, see §3); day = 81, night (22:00-07:00 ET) = 30, live-game and late-start rules per 8.7; ~2 s fades; never
   above the cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
-- **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff; keep last good data per team.
+- **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff 10 s doubling to a 60 s cap; keep last good data per team. A returning WiFi link polls at once.
+- **WiFi outage:** while down (saved network, no portal) `WiFi.begin()` is retried every 30 s; after 15 min down the board restarts (software reset, not a crash).
 - **OTA:** nightly 03:00 ET + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and
   update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.

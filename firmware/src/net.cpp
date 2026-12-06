@@ -11,6 +11,7 @@
 
 #include "config.h"
 #include "console.h"
+#include "model/wifi_watch.h"
 #include "pins.h"
 
 static WiFiManager wm;
@@ -22,6 +23,7 @@ static uint32_t connectedSince = 0;   // millis() when the current connection st
 static uint32_t portalSuccessAt = 0;  // millis() when the portal flow got a connection, 0 = no
 static uint32_t bootDownSince = 0;
 static uint32_t beginMs = 0;          // millis() at netBegin()
+static WifiWatch wifiWatch;
 static bool verified = false;         // saved network has connected at least once (wrong-password guard)
 
 static const time_t PLAUSIBLE_EPOCH = 1735689600;   // 2025-01-01
@@ -151,7 +153,22 @@ void netLoop() {
     }
   } else if (!up && connectedSince) {
     connectedSince = 0;
-    Con.println("WiFi: connection lost (auto-reconnect is on)");
+    Con.println("WiFi: connection lost (auto-reconnect is on, will also retry every 30 s)");
+  }
+
+  // ---- outage watchdog: auto-reconnect can give up, so re-begin every 30 s and restart after 15 min down
+  switch (wifiWatchStep(wifiWatch, up, !portalOpen && netHasSavedCredentials(), now)) {
+    case WifiAction::Retry:
+      Con.println("WiFi: still down, retrying");
+      WiFi.disconnect();   // keeps the saved network
+      WiFi.begin();
+      break;
+    case WifiAction::Restart:
+      Con.println("WiFi: down 15 min, restarting");   // software reset: crash_guard does not count it
+      delay(100);
+      ESP.restart();
+      break;
+    case WifiAction::None: break;
   }
 
   // ---- wrong-password recovery: saved credentials that have NEVER connected, 3 min after boot
