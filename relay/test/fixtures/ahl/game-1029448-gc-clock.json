@@ -1,0 +1,111 @@
+{
+  "GC": {
+    "Parameters": {
+      "feed": "gc",
+      "tab": "clock",
+      "game_id": "1029448",
+      "fmt": "json",
+      "client_code": "ahl",
+      "site_id": "3",
+      "league_id": 4,
+      "lang": "en",
+      "lang_code": "en",
+      "key": "REDACTED",
+      "lang_id": 1
+    },
+    "Clock": {
+      "period": "3",
+      "game_clock": "00:00:00",
+      "game_date_iso_8601": "2026-12-05T17:05:00-05:00",
+      "timezone": "America/Toronto",
+      "timezone_short": "EST",
+      "started": "1",
+      "game_number": "378",
+      "season_id": "94",
+      "season_name": "2026-27 Regular Season",
+      "home_team": {
+        "name": "Rochester Americans",
+        "team_id": "323",
+        "team_code": "ROC",
+        "team_nickname": "Americans",
+        "team_city": "Rochester"
+      },
+      "visiting_team": {
+        "name": "Belleville Senators",
+        "team_id": "413",
+        "team_code": "BEL",
+        "team_nickname": "Senators",
+        "team_city": "Belleville"
+      },
+      "text_game_summary": "/stats/text-game-report.php?game_id=1029448",
+      "official_game_report": "/stats/official-game-report.php?game_id=1029448",
+      "home_audio_url": "http://www.audacy.com/stations/wgrrochester",
+      "home_video_url": "",
+      "home_webcast_url": "",
+      "visiting_audio_url": "",
+      "visiting_video_url": "",
+      "visiting_webcast_url": "",
+      "tickets_url": "https://www.ticketmaster.com/event/0000650B95D3903F",
+      "venue": "Blue Cross Arena",
+      "final": "1",
+      "status": "4",
+      "home_goal_count": "3",
+      "visiting_goal_count": "4",
+      "progress": "Final",
+      "progress_short": "Final",
+      "period_name": "3rd",
+      "home_lineup_card": "/game-lineups/ahl/1029448/ROC_2026-12-05.pdf",
+      "visiting_lineup_card": "/game-lineups/ahl/1029448/BEL_2026-12-05.pdf",
+      "game_lineups": "/game-lineups/ahl/1029448/BEL@ROC_2026-12-05.pdf",
+      "updated": {
+        "clock": 0,
+        "meta": 0,
+        "lineup": 0,
+        "goals": 0,
+        "penalties": 0,
+        "penaltyshots": 0,
+        "shots": 0,
+        "hits": 0,
+        "faceoffs": 0,
+        "pxp": 0,
+        "shootouts": 0,
+        "h2h": 0,
+        "pxpverbose": 0
+      },
+      "scoring": {
+        "home": {
+          "1": "1",
+          "2": "2",
+          "3": "0"
+        },
+        "visiting": {
+          "1": "1",
+          "2": "1",
+          "3": "2"
+        }
+      },
+      "shots_on_goal": {
+        "home": {
+          "1": 9,
+          "2": 11,
+          "3": 11
+        },
+        "visiting": {
+          "1": 6,
+          "2": 9,
+          "3": 11
+        }
+      },
+      "power_play": {
+        "total": {
+          "home": "3",
+          "visiting": "3"
+        },
+        "goals": {
+          "home": "1",
+          "visiting": "1"
+        }
+      }
+    }
+  }
+}

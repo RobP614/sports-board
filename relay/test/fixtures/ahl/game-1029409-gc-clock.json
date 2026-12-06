@@ -1,0 +1,111 @@
+{
+  "GC": {
+    "Parameters": {
+      "feed": "gc",
+      "tab": "clock",
+      "game_id": "1029409",
+      "fmt": "json",
+      "client_code": "ahl",
+      "site_id": "3",
+      "league_id": 4,
+      "lang": "en",
+      "lang_code": "en",
+      "key": "REDACTED",
+      "lang_id": 1
+    },
+    "Clock": {
+      "period": "3",
+      "game_clock": "00:00:00",
+      "game_date_iso_8601": "2026-11-28T16:00:00-05:00",
+      "timezone": "America/Toronto",
+      "timezone_short": "EST",
+      "started": "1",
+      "game_number": "339",
+      "season_id": "94",
+      "season_name": "2026-27 Regular Season",
+      "home_team": {
+        "name": "Toronto Marlies",
+        "team_id": "335",
+        "team_code": "TOR",
+        "team_nickname": "Marlies",
+        "team_city": "Toronto"
+      },
+      "visiting_team": {
+        "name": "Rochester Americans",
+        "team_id": "323",
+        "team_code": "ROC",
+        "team_nickname": "Americans",
+        "team_city": "Rochester"
+      },
+      "text_game_summary": "/stats/text-game-report.php?game_id=1029409",
+      "official_game_report": "/stats/official-game-report.php?game_id=1029409",
+      "home_audio_url": "",
+      "home_video_url": "",
+      "home_webcast_url": "",
+      "visiting_audio_url": "http://www.audacy.com/stations/wgrrochester",
+      "visiting_video_url": "",
+      "visiting_webcast_url": "",
+      "tickets_url": "https://theahl.com/tickets",
+      "venue": "Coca-Cola Coliseum",
+      "final": "1",
+      "status": "4",
+      "home_goal_count": "7",
+      "visiting_goal_count": "2",
+      "progress": "Final",
+      "progress_short": "Final",
+      "period_name": "3rd",
+      "home_lineup_card": "/game-lineups/ahl/1029409/TOR_2026-11-28.pdf",
+      "visiting_lineup_card": "/game-lineups/ahl/1029409/ROC_2026-11-28.pdf",
+      "game_lineups": "/game-lineups/ahl/1029409/ROC@TOR_2026-11-28.pdf",
+      "updated": {
+        "clock": 0,
+        "meta": 0,
+        "lineup": 0,
+        "goals": 0,
+        "penalties": 0,
+        "penaltyshots": 0,
+        "shots": 0,
+        "hits": 0,
+        "faceoffs": 0,
+        "pxp": 0,
+        "shootouts": 0,
+        "h2h": 0,
+        "pxpverbose": 0
+      },
+      "scoring": {
+        "home": {
+          "1": "2",
+          "2": "3",
+          "3": "2"
+        },
+        "visiting": {
+          "1": "2",
+          "2": "0",
+          "3": "0"
+        }
+      },
+      "shots_on_goal": {
+        "home": {
+          "1": 7,
+          "2": 12,
+          "3": 4
+        },
+        "visiting": {
+          "1": 9,
+          "2": 9,
+          "3": 6
+        }
+      },
+      "power_play": {
+        "total": {
+          "home": "3",
+          "visiting": "0"
+        },
+        "goals": {
+          "home": "1",
+          "visiting": "0"
+        }
+      }
+    }
+  }
+}

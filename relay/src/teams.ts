@@ -39,8 +39,77 @@ export const NHL_TEAMS: Record<string, TeamColors> = {
   WSH: { color: "C8102E", alt: "041E42" },
 };
 
-/** Keyed by the AHL abbreviation; filled from the HockeyTech capture in Phase 2. */
-export const AHL_TEAMS: Record<string, TeamColors> = {};
+/** Keyed by the AHL (HockeyTech) team code. Shared-affiliate clubs reuse NHL colours. */
+export const AHL_TEAMS: Record<string, TeamColors> = {
+  ABB: { color: "00205B", alt: "00843D" }, // Canucks colours
+  BAK: { color: "F47A38", alt: "041E42" }, // Oilers colours (orange/blue)
+  BEL: { color: "C52032", alt: "000000" }, // Senators colours
+  CGY: { color: "D2001C", alt: "FAAF19" }, // Flames colours
+  CHI: { color: "00573F", alt: "FFB81C" }, // UNSURE: Wolves green/gold, approximate
+  CLE: { color: "041E42", alt: "C8102E" }, // UNSURE: Monsters navy/red, approximate
+  CLT: { color: "CC0000", alt: "000000" }, // UNSURE: Checkers red/black, approximate
+  COL: { color: "236192", alt: "6F263D" }, // Avalanche colours
+  CV: { color: "00A3E0", alt: "E31937" }, // UNSURE: Firebirds blue/red, approximate
+  GR: { color: "CE1126", alt: "FFFFFF" }, // Red Wings colours
+  HAM: { color: "00205B", alt: "FFB81C" }, // UNSURE: new Hammers franchise, guessed navy/gold
+  HER: { color: "4B2E19", alt: "FFFFFF" }, // UNSURE: Bears brown/white, approximate
+  HFD: { color: "0038A8", alt: "CE1126" }, // Rangers colours
+  HSK: { color: "B4975A", alt: "333F42" }, // Golden Knights colours
+  IA: { color: "154734", alt: "A6192E" }, // Wild colours
+  LAV: { color: "0038A8", alt: "CE1126" }, // UNSURE: Rocket blue/red, approximate
+  LV: { color: "F74902", alt: "000000" }, // Flyers colours
+  MB: { color: "041E42", alt: "6CACE4" }, // UNSURE: Moose navy/light blue, approximate
+  MIL: { color: "041E42", alt: "FFB81C" }, // Predators colours
+  ONT: { color: "A2AAAD", alt: "111111" }, // UNSURE: Kings colours, approximate
+  PRO: { color: "FFB81C", alt: "000000" }, // Bruins colours
+  RFD: { color: "CF0A2C", alt: "000000" }, // Blackhawks colours
+  ROC: { color: "002D72", alt: "FFB81C" }, // UNSURE: Amerks blue/gold, approximate
+  SD: { color: "F47A38", alt: "041E42" }, // UNSURE: Gulls orange/navy, approximate
+  SJ: { color: "006D75", alt: "000000" }, // Sharks colours
+  SPR: { color: "C8102E", alt: "041E42" }, // UNSURE: Thunderbirds red/navy (Panthers colours), approximate
+  SYR: { color: "002868", alt: "C8102E" }, // UNSURE: Crunch blue/red, approximate
+  TEX: { color: "006847", alt: "8F8F8C" }, // Stars colours
+  TOR: { color: "00205B", alt: "FFFFFF" }, // Maple Leafs colours
+  TUC: { color: "8C2633", alt: "E2D6B5" }, // UNSURE: Roadrunners red/sand, approximate
+  UTC: { color: "00205B", alt: "C8102E" }, // UNSURE: Comets blue/red, approximate
+  WBS: { color: "000000", alt: "FCB514" }, // Penguins colours
+};
+
+/** HockeyTech team id -> AHL code. */
+export const AHL_IDS: Record<string, string> = {
+  "307": "HFD",
+  "309": "PRO",
+  "313": "LV",
+  "316": "WBS",
+  "319": "HER",
+  "321": "MB",
+  "323": "ROC",
+  "324": "SYR",
+  "327": "MIL",
+  "328": "GR",
+  "330": "CHI",
+  "335": "TOR",
+  "372": "RFD",
+  "373": "CLE",
+  "380": "TEX",
+  "384": "CLT",
+  "389": "IA",
+  "390": "UTC",
+  "402": "BAK",
+  "403": "ONT",
+  "404": "SD",
+  "405": "SJ",
+  "411": "SPR",
+  "412": "TUC",
+  "413": "BEL",
+  "415": "LAV",
+  "419": "COL",
+  "437": "HSK",
+  "440": "ABB",
+  "444": "CGY",
+  "445": "CV",
+  "457": "HAM",
+};
 
 /** LED-tuned opponent header background (hex, no '#'); gray for unknown teams. */
 export function oppBg(league: "nhl" | "ahl", abbr: string): string {

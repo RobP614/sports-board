@@ -1,0 +1,2974 @@
+[
+  {
+    "sections": [
+      {
+        "title": "",
+        "headers": {
+          "flohockey_url": {
+            "properties": {
+              "key": "flohockey_url",
+              "hidden": false,
+              "class": "",
+              "label": "Live",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "date_with_day": {
+            "properties": {
+              "key": "date_with_day",
+              "hidden": false,
+              "class": "",
+              "label": "Date",
+              "title": "Date",
+              "sortable": true,
+              "align": "left",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "game_status": {
+            "properties": {
+              "key": "game_status",
+              "hidden": false,
+              "class": "",
+              "label": "Time",
+              "title": "Time",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "tickets_url": {
+            "properties": {
+              "key": "tickets_url",
+              "hidden": false,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "visiting_team_city": {
+            "properties": {
+              "key": "visiting_team_city",
+              "hidden": false,
+              "class": "",
+              "label": "Visiting Team",
+              "title": "Visiting",
+              "sortable": true,
+              "align": "left",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "visiting_goal_count": {
+            "properties": {
+              "key": "visiting_goal_count",
+              "hidden": false,
+              "class": "",
+              "label": "Score",
+              "title": "Goals For",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "home_team_city": {
+            "properties": {
+              "key": "home_team_city",
+              "hidden": false,
+              "class": "",
+              "label": "Home Team",
+              "title": "Home",
+              "sortable": true,
+              "align": "left",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "home_goal_count": {
+            "properties": {
+              "key": "home_goal_count",
+              "hidden": false,
+              "class": "",
+              "label": "Score",
+              "title": "Goals For",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "game_center": {
+            "properties": {
+              "key": "game_center",
+              "hidden": false,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "game_sheet": {
+            "properties": {
+              "key": "game_sheet",
+              "hidden": false,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "game_report": {
+            "properties": {
+              "key": "game_report",
+              "hidden": false,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "game_summary_long": {
+            "properties": {
+              "key": "game_summary_long",
+              "hidden": false,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "mobile_calendar": {
+            "properties": {
+              "key": "mobile_calendar",
+              "hidden": false,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          },
+          "game_id": {
+            "properties": {
+              "key": "game_id",
+              "hidden": true,
+              "class": "",
+              "label": "",
+              "title": "",
+              "sortable": true,
+              "align": "center",
+              "highlight": false,
+              "sortKey": ""
+            }
+          }
+        },
+        "data": [
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "335"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029077&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029077&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029077",
+                "gameLink": "1029077"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052811",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029077",
+                "gameLink": "1029077"
+              }
+            },
+            "row": {
+              "game_id": "1029077",
+              "date_with_day": "Fri, Oct 2",
+              "home_goal_count": "3",
+              "visiting_goal_count": "1",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Toronto",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "413"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029092&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029092&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029092",
+                "gameLink": "1029092"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052934",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029092",
+                "gameLink": "1029092"
+              }
+            },
+            "row": {
+              "game_id": "1029092",
+              "date_with_day": "Sun, Oct 4",
+              "home_goal_count": "3",
+              "visiting_goal_count": "2",
+              "game_status": "Final SO",
+              "home_team_city": "Belleville",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "324"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029108&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029108&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029108",
+                "gameLink": "1029108"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052127",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029108",
+                "gameLink": "1029108"
+              }
+            },
+            "row": {
+              "game_id": "1029108",
+              "date_with_day": "Fri, Oct 9",
+              "home_goal_count": "7",
+              "visiting_goal_count": "1",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Syracuse",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "390"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029122&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029122&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029122",
+                "gameLink": "1029122"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053086",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029122",
+                "gameLink": "1029122"
+              }
+            },
+            "row": {
+              "game_id": "1029122",
+              "date_with_day": "Sat, Oct 10",
+              "home_goal_count": "2",
+              "visiting_goal_count": "1",
+              "game_status": "Final",
+              "home_team_city": "Utica",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "457"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029140&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029140&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029140",
+                "gameLink": "1029140"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053707",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029140",
+                "gameLink": "1029140"
+              }
+            },
+            "row": {
+              "game_id": "1029140",
+              "date_with_day": "Fri, Oct 16",
+              "home_goal_count": "1",
+              "visiting_goal_count": "4",
+              "game_status": "Final",
+              "home_team_city": "Hamilton",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "324"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029158&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029158&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029158",
+                "gameLink": "1029158"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051750",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029158",
+                "gameLink": "1029158"
+              }
+            },
+            "row": {
+              "game_id": "1029158",
+              "date_with_day": "Sat, Oct 17",
+              "home_goal_count": "4",
+              "visiting_goal_count": "2",
+              "game_status": "Final",
+              "home_team_city": "Syracuse",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "390"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029172&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029172&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029172",
+                "gameLink": "1029172"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053087",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029172",
+                "gameLink": "1029172"
+              }
+            },
+            "row": {
+              "game_id": "1029172",
+              "date_with_day": "Wed, Oct 21",
+              "home_goal_count": "3",
+              "visiting_goal_count": "5",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Utica",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "324"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029184&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029184&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029184",
+                "gameLink": "1029184"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053261",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029184",
+                "gameLink": "1029184"
+              }
+            },
+            "row": {
+              "game_id": "1029184",
+              "date_with_day": "Fri, Oct 23",
+              "home_goal_count": "2",
+              "visiting_goal_count": "3",
+              "game_status": "Final OT",
+              "home_team_city": "Syracuse",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "319"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029211&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029211&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029211",
+                "gameLink": "1029211"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053588",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029211",
+                "gameLink": "1029211"
+              }
+            },
+            "row": {
+              "game_id": "1029211",
+              "date_with_day": "Wed, Oct 28",
+              "home_goal_count": "2",
+              "visiting_goal_count": "3",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Hershey",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "313"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029221&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029221&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029221",
+                "gameLink": "1029221"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052993",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029221",
+                "gameLink": "1029221"
+              }
+            },
+            "row": {
+              "game_id": "1029221",
+              "date_with_day": "Fri, Oct 30",
+              "home_goal_count": "6",
+              "visiting_goal_count": "3",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Lehigh Valley",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "373"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029248&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029248&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029248",
+                "gameLink": "1029248"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053226",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029248",
+                "gameLink": "1029248"
+              }
+            },
+            "row": {
+              "game_id": "1029248",
+              "date_with_day": "Wed, Nov 4",
+              "home_goal_count": "4",
+              "visiting_goal_count": "1",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Cleveland",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "307"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029259&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029259&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029259",
+                "gameLink": "1029259"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053378",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029259",
+                "gameLink": "1029259"
+              }
+            },
+            "row": {
+              "game_id": "1029259",
+              "date_with_day": "Fri, Nov 6",
+              "home_goal_count": "4",
+              "visiting_goal_count": "2",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Hartford",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "390"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029280&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029280&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029280",
+                "gameLink": "1029280"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052277",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029280",
+                "gameLink": "1029280"
+              }
+            },
+            "row": {
+              "game_id": "1029280",
+              "date_with_day": "Sat, Nov 7",
+              "home_goal_count": "4",
+              "visiting_goal_count": "1",
+              "game_status": "Final",
+              "home_team_city": "Utica",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "415"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029304&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029304&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029304",
+                "gameLink": "1029304"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052838",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029304",
+                "gameLink": "1029304"
+              }
+            },
+            "row": {
+              "game_id": "1029304",
+              "date_with_day": "Fri, Nov 13",
+              "home_goal_count": "1",
+              "visiting_goal_count": "3",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Laval",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "415"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029315&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029315&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029315",
+                "gameLink": "1029315"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053021",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029315",
+                "gameLink": "1029315"
+              }
+            },
+            "row": {
+              "game_id": "1029315",
+              "date_with_day": "Sat, Nov 14",
+              "home_goal_count": "5",
+              "visiting_goal_count": "4",
+              "game_status": "Final OT",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Laval",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "324"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029340&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029340&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029340",
+                "gameLink": "1029340"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052925",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029340",
+                "gameLink": "1029340"
+              }
+            },
+            "row": {
+              "game_id": "1029340",
+              "date_with_day": "Wed, Nov 18",
+              "home_goal_count": "1",
+              "visiting_goal_count": "2",
+              "game_status": "Final",
+              "home_team_city": "Syracuse",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "319"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029345&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029345&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029345",
+                "gameLink": "1029345"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053072",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029345",
+                "gameLink": "1029345"
+              }
+            },
+            "row": {
+              "game_id": "1029345",
+              "date_with_day": "Fri, Nov 20",
+              "home_goal_count": "4",
+              "visiting_goal_count": "5",
+              "game_status": "Final",
+              "home_team_city": "Hershey",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "316"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029364&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029364&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029364",
+                "gameLink": "1029364"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052656",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029364",
+                "gameLink": "1029364"
+              }
+            },
+            "row": {
+              "game_id": "1029364",
+              "date_with_day": "Sat, Nov 21",
+              "home_goal_count": "1",
+              "visiting_goal_count": "8",
+              "game_status": "Final",
+              "home_team_city": "Wilkes-Barre/Scranton",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "324"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029394&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029394&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029394",
+                "gameLink": "1029394"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051816",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029394",
+                "gameLink": "1029394"
+              }
+            },
+            "row": {
+              "game_id": "1029394",
+              "date_with_day": "Fri, Nov 27",
+              "home_goal_count": "3",
+              "visiting_goal_count": "1",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Syracuse",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "335"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029409&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029409&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029409",
+                "gameLink": "1029409"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053149",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029409",
+                "gameLink": "1029409"
+              }
+            },
+            "row": {
+              "game_id": "1029409",
+              "date_with_day": "Sat, Nov 28",
+              "home_goal_count": "7",
+              "visiting_goal_count": "2",
+              "game_status": "Final",
+              "home_team_city": "Toronto",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "335"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029416&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029416&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029416",
+                "gameLink": "1029416"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052420",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029416",
+                "gameLink": "1029416"
+              }
+            },
+            "row": {
+              "game_id": "1029416",
+              "date_with_day": "Sun, Nov 29",
+              "home_goal_count": "2",
+              "visiting_goal_count": "3",
+              "game_status": "Final SO",
+              "home_team_city": "Toronto",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "373"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029424&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029424&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029424",
+                "gameLink": "1029424"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053093",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029424",
+                "gameLink": "1029424"
+              }
+            },
+            "row": {
+              "game_id": "1029424",
+              "date_with_day": "Wed, Dec 2",
+              "home_goal_count": "2",
+              "visiting_goal_count": "4",
+              "game_status": "Final",
+              "home_team_city": "Cleveland",
+              "visiting_team_city": "Rochester",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "413"
+              },
+              "game_report": {
+                "link": "https://lscluster.hockeytech.com/game_reports/text-game-report.php?client_code=ahl&game_id=1029448&lang_id=1"
+              },
+              "game_sheet": {
+                "link": "https://lscluster.hockeytech.com/game_reports/official-game-report.php?client_code=ahl&game_id=1029448&lang_id=1"
+              },
+              "game_summary_long": {
+                "link": "/game-summary/?game_id=1029448",
+                "gameLink": "1029448"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052978",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029448",
+                "gameLink": "1029448"
+              }
+            },
+            "row": {
+              "game_id": "1029448",
+              "date_with_day": "Sat, Dec 5",
+              "home_goal_count": "3",
+              "visiting_goal_count": "4",
+              "game_status": "Final",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Belleville",
+              "game_report": "Game Report",
+              "game_sheet": "Game Sheet",
+              "game_summary_long": "GAME SUMMARY",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "307"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051867",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029477",
+                "gameLink": "1029477"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029477"
+              }
+            },
+            "row": {
+              "game_id": "1029477",
+              "date_with_day": "Fri, Dec 11",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Hartford",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "411"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053059",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029494",
+                "gameLink": "1029494"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029494"
+              }
+            },
+            "row": {
+              "game_id": "1029494",
+              "date_with_day": "Sat, Dec 12",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "6:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Springfield",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "309"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052083",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029503",
+                "gameLink": "1029503"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029503"
+              }
+            },
+            "row": {
+              "game_id": "1029503",
+              "date_with_day": "Sun, Dec 13",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Providence",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95D89050"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "324"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053180",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029518",
+                "gameLink": "1029518"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029518"
+              }
+            },
+            "row": {
+              "game_id": "1029518",
+              "date_with_day": "Wed, Dec 16",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Syracuse",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95DC905E"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "335"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053515",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029528",
+                "gameLink": "1029528"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029528"
+              }
+            },
+            "row": {
+              "game_id": "1029528",
+              "date_with_day": "Fri, Dec 18",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Toronto",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95E19078"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "457"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051670",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029541",
+                "gameLink": "1029541"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029541"
+              }
+            },
+            "row": {
+              "game_id": "1029541",
+              "date_with_day": "Sat, Dec 19",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Hamilton",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95E6908E"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "390"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051721",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029553",
+                "gameLink": "1029553"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029553"
+              }
+            },
+            "row": {
+              "game_id": "1029553",
+              "date_with_day": "Mon, Dec 21",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Utica",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95EB90A0"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "324"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052877",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029558",
+                "gameLink": "1029558"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029558"
+              }
+            },
+            "row": {
+              "game_id": "1029558",
+              "date_with_day": "Sun, Dec 27",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Syracuse",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/300065048EED2130"
+              },
+              "home_team_city": {
+                "teamLink": "313"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053548",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029571",
+                "gameLink": "1029571"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029571"
+              }
+            },
+            "row": {
+              "game_id": "1029571",
+              "date_with_day": "Tue, Dec 29",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Lehigh Valley",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/020064EFB68BEB66?CAMEFROM=CFC_GIANTCENTER_WEB_HOCKEYTECH_2026-27BEARS"
+              },
+              "home_team_city": {
+                "teamLink": "319"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052207",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029577",
+                "gameLink": "1029577"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029577"
+              }
+            },
+            "row": {
+              "game_id": "1029577",
+              "date_with_day": "Wed, Dec 30",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Hershey",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95478E07"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "390"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053655",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029600",
+                "gameLink": "1029600"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029600"
+              }
+            },
+            "row": {
+              "game_id": "1029600",
+              "date_with_day": "Sat, Jan 2",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Utica",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B954C8E0E"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "415"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052796",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029635",
+                "gameLink": "1029635"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029635"
+              }
+            },
+            "row": {
+              "game_id": "1029635",
+              "date_with_day": "Fri, Jan 8",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Laval",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95518E1E"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "413"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052559",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029647",
+                "gameLink": "1029647"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029647"
+              }
+            },
+            "row": {
+              "game_id": "1029647",
+              "date_with_day": "Sat, Jan 9",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Belleville",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "415"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053649",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029675",
+                "gameLink": "1029675"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029675"
+              }
+            },
+            "row": {
+              "game_id": "1029675",
+              "date_with_day": "Fri, Jan 15",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Laval",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "415"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052447",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029686",
+                "gameLink": "1029686"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029686"
+              }
+            },
+            "row": {
+              "game_id": "1029686",
+              "date_with_day": "Sat, Jan 16",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Laval",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "324"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051927",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029705",
+                "gameLink": "1029705"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029705"
+              }
+            },
+            "row": {
+              "game_id": "1029705",
+              "date_with_day": "Mon, Jan 18",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "1:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Syracuse",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95568E27"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "384"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052630",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029713",
+                "gameLink": "1029713"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029713"
+              }
+            },
+            "row": {
+              "game_id": "1029713",
+              "date_with_day": "Wed, Jan 20",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Charlotte",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B955B8E36"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "384"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052184",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029722",
+                "gameLink": "1029722"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029722"
+              }
+            },
+            "row": {
+              "game_id": "1029722",
+              "date_with_day": "Fri, Jan 22",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Charlotte",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95608E42"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "319"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16058817",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029734",
+                "gameLink": "1029734"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029734"
+              }
+            },
+            "row": {
+              "game_id": "1029734",
+              "date_with_day": "Sat, Jan 23",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Hershey",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95658E50"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "324"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051686",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029754",
+                "gameLink": "1029754"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029754"
+              }
+            },
+            "row": {
+              "game_id": "1029754",
+              "date_with_day": "Wed, Jan 27",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Syracuse",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "335"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053053",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029779",
+                "gameLink": "1029779"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029779"
+              }
+            },
+            "row": {
+              "game_id": "1029779",
+              "date_with_day": "Sat, Jan 30",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "4:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Toronto",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "457"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052361",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029785",
+                "gameLink": "1029785"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029785"
+              }
+            },
+            "row": {
+              "game_id": "1029785",
+              "date_with_day": "Sun, Jan 31",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Hamilton",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "324"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053002",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029796",
+                "gameLink": "1029796"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029796"
+              }
+            },
+            "row": {
+              "game_id": "1029796",
+              "date_with_day": "Wed, Feb 3",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Syracuse",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "413"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053519",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029802",
+                "gameLink": "1029802"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029802"
+              }
+            },
+            "row": {
+              "game_id": "1029802",
+              "date_with_day": "Fri, Feb 5",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Belleville",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "415"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052023",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029822",
+                "gameLink": "1029822"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029822"
+              }
+            },
+            "row": {
+              "game_id": "1029822",
+              "date_with_day": "Sat, Feb 6",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Laval",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B956A8E6B"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "411"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051953",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029836",
+                "gameLink": "1029836"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029836"
+              }
+            },
+            "row": {
+              "game_id": "1029836",
+              "date_with_day": "Fri, Feb 12",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Springfield",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B956E8E7E"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "309"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052263",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029848",
+                "gameLink": "1029848"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029848"
+              }
+            },
+            "row": {
+              "game_id": "1029848",
+              "date_with_day": "Sat, Feb 13",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Providence",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95738E93"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "373"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053281",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029868",
+                "gameLink": "1029868"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029868"
+              }
+            },
+            "row": {
+              "game_id": "1029868",
+              "date_with_day": "Wed, Feb 17",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Cleveland",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "390"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052871",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029897",
+                "gameLink": "1029897"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029897"
+              }
+            },
+            "row": {
+              "game_id": "1029897",
+              "date_with_day": "Sat, Feb 20",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "6:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Utica",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95788EA7"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "390"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052138",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029902",
+                "gameLink": "1029902"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029902"
+              }
+            },
+            "row": {
+              "game_id": "1029902",
+              "date_with_day": "Sun, Feb 21",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Utica",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "373"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053164",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029913",
+                "gameLink": "1029913"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029913"
+              }
+            },
+            "row": {
+              "game_id": "1029913",
+              "date_with_day": "Wed, Feb 24",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Cleveland",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B957D8EC4"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "457"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052734",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029930",
+                "gameLink": "1029930"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029930"
+              }
+            },
+            "row": {
+              "game_id": "1029930",
+              "date_with_day": "Fri, Feb 26",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Hamilton",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "457"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053259",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029937",
+                "gameLink": "1029937"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029937"
+              }
+            },
+            "row": {
+              "game_id": "1029937",
+              "date_with_day": "Sat, Feb 27",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Hamilton",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "413"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052942",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029965",
+                "gameLink": "1029965"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029965"
+              }
+            },
+            "row": {
+              "game_id": "1029965",
+              "date_with_day": "Fri, Mar 5",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Belleville",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "390"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052106",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1029994",
+                "gameLink": "1029994"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1029994"
+              }
+            },
+            "row": {
+              "game_id": "1029994",
+              "date_with_day": "Sun, Mar 7",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Utica",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95818EE8"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "413"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052268",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030005",
+                "gameLink": "1030005"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030005"
+              }
+            },
+            "row": {
+              "game_id": "1030005",
+              "date_with_day": "Wed, Mar 10",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Belleville",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95878EFF"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "324"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053549",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030017",
+                "gameLink": "1030017"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030017"
+              }
+            },
+            "row": {
+              "game_id": "1030017",
+              "date_with_day": "Fri, Mar 12",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Syracuse",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "390"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051924",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030032",
+                "gameLink": "1030032"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030032"
+              }
+            },
+            "row": {
+              "game_id": "1030032",
+              "date_with_day": "Sat, Mar 13",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "6:00 pm EST",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Utica",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "373"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053659",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030043",
+                "gameLink": "1030043"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030043"
+              }
+            },
+            "row": {
+              "game_id": "1030043",
+              "date_with_day": "Tue, Mar 16",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Cleveland",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "373"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053663",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030046",
+                "gameLink": "1030046"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030046"
+              }
+            },
+            "row": {
+              "game_id": "1030046",
+              "date_with_day": "Wed, Mar 17",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:00 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Cleveland",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B958B8F1B"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "316"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053568",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030075",
+                "gameLink": "1030075"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030075"
+              }
+            },
+            "row": {
+              "game_id": "1030075",
+              "date_with_day": "Sat, Mar 20",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:05 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Wilkes-Barre/Scranton",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95908F26"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "457"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053058",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030085",
+                "gameLink": "1030085"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030085"
+              }
+            },
+            "row": {
+              "game_id": "1030085",
+              "date_with_day": "Sun, Mar 21",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "3:05 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Hamilton",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95958F35"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "335"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16051717",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030111",
+                "gameLink": "1030111"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030111"
+              }
+            },
+            "row": {
+              "game_id": "1030111",
+              "date_with_day": "Fri, Mar 26",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Toronto",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B959A8F42"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "373"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052164",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030137",
+                "gameLink": "1030137"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030137"
+              }
+            },
+            "row": {
+              "game_id": "1030137",
+              "date_with_day": "Wed, Mar 31",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Cleveland",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "384"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052595",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030155",
+                "gameLink": "1030155"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030155"
+              }
+            },
+            "row": {
+              "game_id": "1030155",
+              "date_with_day": "Sat, Apr 3",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "4:00 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Charlotte",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "384"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16053347",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030169",
+                "gameLink": "1030169"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030169"
+              }
+            },
+            "row": {
+              "game_id": "1030169",
+              "date_with_day": "Sun, Apr 4",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "1:00 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Charlotte",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B959E8F76"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "390"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052358",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030185",
+                "gameLink": "1030185"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030185"
+              }
+            },
+            "row": {
+              "game_id": "1030185",
+              "date_with_day": "Wed, Apr 7",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Utica",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://www.ticketmaster.com/event/0000650B95A38F82"
+              },
+              "home_team_city": {
+                "teamLink": "323"
+              },
+              "visiting_team_city": {
+                "teamLink": "373"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052320",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030198",
+                "gameLink": "1030198"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030198"
+              }
+            },
+            "row": {
+              "game_id": "1030198",
+              "date_with_day": "Fri, Apr 9",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "7:05 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Rochester",
+              "visiting_team_city": "Cleveland",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          },
+          {
+            "prop": {
+              "tickets_url": {
+                "ticketsUrl": "https://theahl.com/tickets"
+              },
+              "home_team_city": {
+                "teamLink": "324"
+              },
+              "visiting_team_city": {
+                "teamLink": "323"
+              },
+              "flohockey_url": {
+                "link": "https://flohockey.tv/events/16052479",
+                "class": "ht-table-game-flohockey"
+              },
+              "game_center": {
+                "link": "/game-center/?game_id=1030214",
+                "gameLink": "1030214"
+              },
+              "mobile_calendar": {
+                "link": "https://lscluster.hockeytech.com/components/calendar/ical_add_games.php?client_code=ahl&game_ids=1030214"
+              }
+            },
+            "row": {
+              "game_id": "1030214",
+              "date_with_day": "Sat, Apr 10",
+              "home_goal_count": "-",
+              "visiting_goal_count": "-",
+              "game_status": "5:00 pm EDT",
+              "tickets_url": "Get Tickets",
+              "home_team_city": "Syracuse",
+              "visiting_team_city": "Rochester",
+              "flohockey_url": "Watch on FloHockey",
+              "game_center": "Game Center",
+              "mobile_calendar": "Add to Calendar"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]
