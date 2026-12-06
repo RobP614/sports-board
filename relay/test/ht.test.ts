@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyHockey } from "../src/board";
 import { etDay, etTime } from "../src/et";
-import { mapRoc, parseSchedule, pickHtGames, rocPoll, type RocInputs } from "../src/ht";
+import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, pickHtGames, rocPoll, type RocInputs } from "../src/ht";
 import { oppBg } from "../src/teams";
 import type { Json } from "../src/types";
 
@@ -404,5 +405,219 @@ describe("rocPoll", () => {
     expect(rocPoll("pre", true, st, st - 3 * 3600 - 1)).toBe(900);
     expect(rocPoll("post", false, st, st + 4 * 3600)).toBe(900);
     expect(rocPoll("none", false, NaN, st)).toBe(21600);
+  });
+});
+
+/* ---------- I/O ---------- */
+
+const KEY = "test-key-not-real";
+type Call = { feed: string; view: string; tab: string; gameId: string; key: string };
+interface HtUp {
+  calls: Call[];
+  clocks: Record<string, Json>;
+  summaries: Record<string, Json>;
+  raw?: string; // every call answers this 200 body
+  status?: number; // every call answers this status
+  hang?: boolean;
+}
+let ht: HtUp;
+const jsonp = (x: unknown): string => `(${JSON.stringify(x)})`;
+
+function installHtStub(): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const q = (k: string) => u.searchParams.get(k) ?? "";
+      const call = { feed: q("feed"), view: q("view"), tab: q("tab"), gameId: q("game_id"), key: q("key") };
+      ht.calls.push(call);
+      if (ht.hang) {
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error(`network error for ${u.href}`)));
+        });
+      }
+      if (ht.status) return Promise.resolve(new Response(`denied ${u.href}`, { status: ht.status }));
+      if (ht.raw !== undefined) return Promise.resolve(new Response(ht.raw, { status: 200 }));
+      let body: string | null = null;
+      if (call.feed === "statviewfeed" && call.view === "schedule") body = jsonp(scheduleRaw);
+      else if (call.feed === "modulekit" && q("type") === "standings") body = JSON.stringify(standingsRaw);
+      else if (call.feed === "gc" && call.tab === "clock" && ht.clocks[call.gameId]) body = JSON.stringify(ht.clocks[call.gameId]);
+      else if (call.feed === "statviewfeed" && call.view === "gameSummary" && ht.summaries[call.gameId]) body = jsonp(ht.summaries[call.gameId]);
+      return Promise.resolve(body === null ? new Response("not found", { status: 404 }) : new Response(body, { status: 200 }));
+    }),
+  );
+}
+const clockCalls = (id?: string) => ht.calls.filter((c) => c.tab === "clock" && (id === undefined || c.gameId === id)).length;
+const summaryCalls = () => ht.calls.filter((c) => c.view === "gameSummary").length;
+
+describe("fetchRoc", () => {
+  beforeEach(() => {
+    _resetHtCache();
+    ht = { calls: [], clocks: { "1029477": j(clock477) }, summaries: {} };
+    installHtStub();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("1. pre block for 2026-12-11 12:00 ET (the mapRoc case 1 block), using the vitest key binding", async () => {
+    expect(env.HOCKEYTECH_KEY).toBe(KEY);
+    const now = s("2026-12-11T12:00:00-05:00");
+    const b = await fetchRoc(now, env.HOCKEYTECH_KEY);
+    const r = rows();
+    expect(b).toEqual({
+      ...emptyHockey("ht"),
+      state: "pre",
+      detail: true,
+      home: false,
+      us: { score: 0, rec: REC },
+      opp: { abbr: "HFD", score: 0, bg: oppBg("ahl", "HFD") },
+      next: nextOf(r, "1029477", s("2026-12-11T19:00:00-05:00")),
+      poll: 900,
+    });
+    // schedule + standings + this game's clock; the following game (Dec 12, > 24 h away) gets no clock call (R-P1)
+    expect(ht.calls).toHaveLength(3);
+    expect(clockCalls("1029477")).toBe(1);
+    expect(clockCalls("1029494")).toBe(0);
+    expect(ht.calls.every((c) => c.key === KEY)).toBe(true);
+  });
+
+  it("2. no key rejects without a request", async () => {
+    await expect(fetchRoc(s("2026-12-11T12:00:00-05:00"), undefined)).rejects.toThrow();
+    await expect(fetchRoc(s("2026-12-11T12:00:00-05:00"), "")).rejects.toThrow();
+    expect(ht.calls).toHaveLength(0);
+  });
+
+  it("3. 'Invalid key.' (HTTP 200) rejects; the key and URL never reach the message or the console", async () => {
+    const spies = (["log", "warn", "error", "info", "debug"] as const).map((m) => vi.spyOn(console, m));
+    ht.raw = "Invalid key.";
+    const err = await fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY).then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(err!.message).toBe("ht schedule: not JSON");
+    for (const text of [err!.message, String(err!.stack), JSON.stringify(err), String((err as { cause?: unknown }).cause ?? "")]) {
+      expect(text).not.toContain(KEY);
+      expect(text).not.toContain("lscluster");
+    }
+    for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(KEY);
+  });
+
+  it("3b. HTTP errors and network failures name the call only", async () => {
+    ht.status = 403;
+    await expect(fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY)).rejects.toThrow(/^ht schedule: http 403$/);
+    ht.status = undefined;
+    ht.hang = true;
+    const err = await fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY).catch((e: Error) => e);
+    expect((err as Error).message).toBe("ht schedule: timeout");
+    expect(String((err as Error).stack)).not.toContain(KEY);
+  });
+
+  it("3c. a required clock (game window) failing rejects with a key-free message", async () => {
+    ht.clocks = {}; // clock answers 404
+    await expect(fetchRoc(s("2026-12-11T18:00:00-05:00"), KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
+    // outside the game window the clock is best-effort: the schedule row still gives the pre block
+    _resetHtCache();
+    const b = await fetchRoc(s("2026-12-11T09:00:00-05:00"), KEY);
+    expect(b.state).toBe("pre");
+    expect(b.next?.abbr).toBe("HFD");
+  });
+
+  it("4. idle day: 24 hourly builds on 2026-12-08 make <= 10 upstream requests", async () => {
+    const t0 = s("2026-12-08T00:00:00-05:00");
+    for (let i = 0; i < 24; i++) {
+      const b = await fetchRoc(t0 + i * 3600, KEY);
+      expect(b.next?.abbr).toBe("HFD");
+    }
+    expect(ht.calls.length).toBeLessThanOrEqual(10);
+    expect(clockCalls()).toBe(0);
+  });
+
+  it("5. live away game: clock cached 20 s", async () => {
+    ht.clocks = { "1029424": j(clock424Live) };
+    ht.summaries = { "1029424": j(sum424) };
+    const t = s("2026-12-02T20:00:00-05:00");
+    const b = await fetchRoc(t, KEY);
+    expect(b).toMatchObject({ state: "in", home: false, us: { score: 4 }, opp: { abbr: "CLE", score: 2 }, per: "2ND", clock: "8:05" });
+    expect(b.event?.type).toBe("GOAL");
+    await fetchRoc(t + 10, KEY);
+    expect(clockCalls("1029424")).toBe(1);
+    await fetchRoc(t + 25, KEY);
+    expect(clockCalls("1029424")).toBe(2);
+  });
+
+  it("5b. live home game: clock cached 300 s, no summary", async () => {
+    const c = j(clock448);
+    Object.assign(c.GC.Clock, { status: "2", started: "1", final: "0", period: "2", game_clock: "00:08:05", progress: "08:05 2nd" });
+    ht.clocks = { "1029448": c };
+    ht.summaries = { "1029448": j(sum448) };
+    const t = s("2026-12-05T18:00:00-05:00");
+    expect((await fetchRoc(t, KEY)).state).toBe("in");
+    await fetchRoc(t + 299, KEY);
+    expect(clockCalls("1029448")).toBe(1);
+    await fetchRoc(t + 300, KEY);
+    expect(clockCalls("1029448")).toBe(2);
+    expect(summaryCalls()).toBe(0);
+  });
+
+  it("6. summary once per our-goal-count change, not per build", async () => {
+    const live = (ours: string) => {
+      const c = j(clock424Live);
+      c.GC.Clock.visiting_goal_count = ours;
+      return c;
+    };
+    ht.summaries = { "1029424": j(sum424) };
+    const t = s("2026-12-02T20:00:00-05:00");
+    ht.clocks = { "1029424": live("0") };
+    await fetchRoc(t, KEY);
+    expect(summaryCalls()).toBe(0); // no goals of ours yet
+    ht.clocks = { "1029424": live("4") };
+    await fetchRoc(t + 25, KEY);
+    await fetchRoc(t + 50, KEY);
+    await fetchRoc(t + 75, KEY);
+    expect(clockCalls()).toBe(4);
+    expect(summaryCalls()).toBe(1);
+    ht.clocks = { "1029424": live("5") };
+    await fetchRoc(t + 100, KEY);
+    await fetchRoc(t + 125, KEY);
+    expect(summaryCalls()).toBe(2);
+  });
+
+  it("post away final: summary fetched (goal count keyed), clock cached 6 h", async () => {
+    ht.clocks = { "1029424": j(clock424) };
+    ht.summaries = { "1029424": j(sum424) };
+    const t = s("2026-12-02T23:30:00-05:00");
+    const b = await fetchRoc(t, KEY);
+    expect(b).toMatchObject({ state: "post", event: { id: "1029424-final", type: "WIN", who: "" } });
+    await fetchRoc(t + 3 * 3600, KEY);
+    expect(clockCalls("1029424")).toBe(1);
+    expect(summaryCalls()).toBe(1);
+  });
+
+  it("pre clock: 6 h TTL is cut short once the start is within 3 h", async () => {
+    await fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY);
+    await fetchRoc(s("2026-12-11T15:59:00-05:00"), KEY);
+    expect(clockCalls("1029477")).toBe(1);
+    await fetchRoc(s("2026-12-11T16:01:00-05:00"), KEY);
+    expect(clockCalls("1029477")).toBe(2);
+    await fetchRoc(s("2026-12-11T16:01:59-05:00"), KEY);
+    expect(clockCalls("1029477")).toBe(2);
+    await fetchRoc(s("2026-12-11T16:02:01-05:00"), KEY);
+    expect(clockCalls("1029477")).toBe(3);
+  });
+
+  it("next game's clock only when it starts within 24 h (R-P1)", async () => {
+    ht.clocks = { "1029448": j(clock448), "1029477": j(clock477) };
+    // Dec 5 20:00 ET: 1029448 final is current; next 1029477 is Dec 11 (> 24 h)
+    await fetchRoc(s("2026-12-05T20:00:00-05:00"), KEY);
+    expect(clockCalls("1029448")).toBe(1);
+    expect(clockCalls("1029477")).toBe(0);
+    // Dec 10 20:00 ET: no current; 1029477 is within 24 h -> its clock is the described game's
+    _resetHtCache();
+    const b = await fetchRoc(s("2026-12-10T20:00:00-05:00"), KEY);
+    expect(clockCalls("1029477")).toBe(1);
+    expect(b.next?.start).toBe(s("2026-12-11T19:00:00-05:00"));
   });
 });

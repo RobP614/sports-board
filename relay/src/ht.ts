@@ -1,5 +1,6 @@
 /** Amerks block from HockeyTech (AHL) — parsers are pure; I/O lives below. */
 import { emptyHockey, type HockeyBlock } from "./board";
+import { UPSTREAM_HEADERS } from "./http";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { b8Name } from "./names";
 import { AHL_IDS, oppBg } from "./teams";
@@ -307,4 +308,164 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
   block.so = block.fin === "SO" ? shootoutOf(summary, false) : null;
   if (block.us.score > block.opp.score) block.event = { id: `${game.gameId}-final`, type: "WIN", who: "" };
   return block;
+}
+
+/* ---------- I/O ---------- */
+
+const HT_BASE = "https://lscluster.hockeytech.com/feed/index.php";
+const HT_COMMON = "client_code=ahl&site_id=3&league_id=4&lang=en";
+/** The only four HockeyTech calls (plan R1; SPEC §4: one team, low poll rate). Game ids come from the schedule. */
+const HT_QUERY = {
+  schedule: "feed=statviewfeed&view=schedule&team=323&season=94&month=-1&location=homeaway&conference_id=-1&division_id=-1",
+  standings: "feed=modulekit&view=statviewtype&type=standings&stat=conference&season_id=94&fmt=json",
+  clock: (id: string) => `feed=gc&tab=clock&game_id=${encodeURIComponent(id)}&fmt=json`,
+  summary: (id: string) => `feed=statviewfeed&view=gameSummary&game_id=${encodeURIComponent(id)}`,
+};
+const HT_HEADERS = { "User-Agent": UPSTREAM_HEADERS["User-Agent"] };
+const HT_TIMEOUT_MS = 1500;
+const HOUR_S = 3600;
+const LONG_TTL_S = 6 * HOUR_S; // schedule, standings, summaries, finished / far-off clocks
+/** R-P1: the next game's clock is fetched only when it starts within this long. */
+const NEXT_CLOCK_LEAD_S = 24 * HOUR_S;
+const CLOCK_TTL_S = { liveAway: 20, liveHome: 300, preSoon: 60 };
+
+/**
+ * Upstream memory cache, per isolate. Map keys are key-free ids ("schedule", "clock:1029477", "summary:1029424:4"); the
+ * API key never enters a key, a value or a message. Only validated bodies are stored. Entries keep their fetch time, and
+ * freshness is judged at lookup against the cached body (a pre-game clock's 6 h drops to 60 s once the start is near).
+ */
+const htCache = new Map<string, { json: Json; atMs: number }>();
+
+/** Test hook. */
+export function _resetHtCache(): void {
+  htCache.clear();
+}
+
+/**
+ * One HockeyTech call. Errors name the call only (e.g. "ht clock 1029477: http 403"): never the URL (it carries the key)
+ * and never the body (gc/modulekit bodies echo the key in Parameters.key). No `cause` is attached for the same reason.
+ */
+async function htGet(name: string, query: string, key: string): Promise<Json> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), HT_TIMEOUT_MS);
+  let text: string;
+  try {
+    let res: Response;
+    try {
+      res = await fetch(`${HT_BASE}?${query}&${HT_COMMON}&key=${encodeURIComponent(key)}`, { signal: ctrl.signal, headers: HT_HEADERS });
+    } catch {
+      throw new Error(`ht ${name}: ${ctrl.signal.aborted ? "timeout" : "fetch failed"}`);
+    }
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new Error(`ht ${name}: http ${res.status}`);
+    }
+    try {
+      text = await res.text();
+    } catch {
+      throw new Error(`ht ${name}: ${ctrl.signal.aborted ? "timeout" : "read failed"}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  // statviewfeed answers JSONP "( ... )"; an invalid key answers HTTP 200 "Invalid key." (not JSON -> rejected here).
+  let body = text.trim();
+  if (body.startsWith("(")) body = body.slice(1).replace(/\)\s*;?\s*$/, "");
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error(`ht ${name}: not JSON`);
+  }
+}
+
+/** Cached body for `id` while `ttlS(body)` says it is fresh; else fetch, validate (throws to reject), store. */
+async function htCached(
+  id: string,
+  nowS: number,
+  ttlS: (json: Json) => number,
+  load: () => Promise<Json>,
+): Promise<Json> {
+  const nowMs = nowS * 1000;
+  const hit = htCache.get(id);
+  if (hit && nowMs >= hit.atMs && nowMs < hit.atMs + ttlS(hit.json) * 1000) return hit.json;
+  const json = await load();
+  for (const [k, e] of htCache) if (nowMs - e.atMs >= LONG_TTL_S * 1000) htCache.delete(k); // nothing outlives 6 h
+  htCache.set(id, { json, atMs: nowMs });
+  return json;
+}
+
+/** Clock TTL from the cached clock's own state, else from the schedule row (when the clock carries no state). */
+function clockTtlS(json: Json, row: HtRow, nowS: number): number {
+  const c = clockFor(json, row.gameId);
+  const known = !!c && ["final", "status", "started"].some((k) => str(c[k]) !== "");
+  const state = known ? stateOf(c, row) : row.final ? "post" : nowS >= row.guessStartS ? "in" : "pre";
+  if (state === "post") return LONG_TTL_S;
+  if (state === "in") return row.home ? CLOCK_TTL_S.liveHome : CLOCK_TTL_S.liveAway;
+  const iso = isoS(c?.game_date_iso_8601);
+  const start = Number.isFinite(iso) ? iso : row.guessStartS;
+  return start - nowS <= PRE_SOON_S ? CLOCK_TTL_S.preSoon : LONG_TTL_S;
+}
+
+function getClock(row: HtRow, nowS: number, key: string): Promise<Json> {
+  const name = `clock ${row.gameId}`;
+  return htCached(
+    `clock:${row.gameId}`,
+    nowS,
+    (j) => clockTtlS(j, row, nowS),
+    async () => {
+      const j = await htGet(name, HT_QUERY.clock(row.gameId), key);
+      if (!clockFor(j, row.gameId)) throw new Error(`ht ${name}: unexpected shape`);
+      return j;
+    },
+  );
+}
+
+/**
+ * Amerks block from HockeyTech. Throws (no key, HTTP error, non-JSON such as "Invalid key.", timeout, bad shape) so the
+ * caller can fall back. Schedule is required; standings, a far-off clock, the next game's clock and the summary are
+ * best-effort; the described game's clock is required from 3 h before its start until the schedule says final.
+ */
+export async function fetchRoc(nowS: number, key: string | undefined): Promise<HockeyBlock> {
+  if (!key) throw new Error("ht: no key");
+  const [schedule, standings] = await Promise.all([
+    htCached("schedule", nowS, () => LONG_TTL_S, async () => {
+      const j = await htGet("schedule", HT_QUERY.schedule, key);
+      parseSchedule(j, nowS); // validate before caching (throws on a bad shape)
+      return j;
+    }),
+    htCached("standings", nowS, () => LONG_TTL_S, async () => {
+      const j = await htGet("standings", HT_QUERY.standings, key);
+      if (!Array.isArray(j?.SiteKit?.Statviewtype)) throw new Error("ht standings: unexpected shape");
+      return j;
+    }).catch(() => null),
+  ]);
+  const rows = parseSchedule(schedule, nowS).filter((r) => /^\d+$/.test(r.gameId));
+  const { current, next } = pickHtGames(rows, nowS);
+  const soon = (r: HtRow) => r.guessStartS - nowS <= NEXT_CLOCK_LEAD_S;
+  // The described game: today's / last night's game, or the next game when it starts within 24 h (R-P1).
+  const game = current ?? (next && soon(next) ? next : null);
+  const following = current && next && next !== current && soon(next) ? next : null;
+  const required = !!game && !game.final && nowS >= game.guessStartS - PRE_SOON_S;
+
+  const [clock, nextClock] = await Promise.all([
+    game ? (required ? getClock(game, nowS, key) : getClock(game, nowS, key).catch(() => null)) : null,
+    following ? getClock(following, nowS, key).catch(() => null) : null,
+  ]);
+
+  // Away games only (home games carry no live detail): when we have scored, or for the final. Keyed by our goal count.
+  let summary: Json | null = null;
+  if (game && !game.home) {
+    const c = clockFor(clock, game.gameId);
+    const state = c ? stateOf(c, game) : game.final ? "post" : "pre";
+    const ours = c ? goals(c.visiting_goal_count) : game.usGoals;
+    if (ours > 0 || state === "post") {
+      const name = `summary ${game.gameId}`;
+      summary = await htCached(`summary:${game.gameId}:${ours}`, nowS, () => LONG_TTL_S, async () => {
+        const j = await htGet(name, HT_QUERY.summary(game.gameId), key);
+        if (!j || typeof j !== "object" || Array.isArray(j) || (!j.details && !j.periods)) throw new Error(`ht ${name}: unexpected shape`);
+        return j;
+      }).catch(() => null);
+    }
+  }
+  return mapRoc({ rows, clock, nextClock, summary, standings }, nowS);
 }
