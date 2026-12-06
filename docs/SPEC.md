@@ -223,14 +223,15 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 Each block computes its own `poll`; the top-level `poll` is the minimum (board clamps 5..21600).
 | Block state | `poll` |
 |---|---|
-| `in`, Bills or Sabres | 10 s |
+| `in`, Bills | 5 s |
+| `in`, Sabres | 10 s |
 | `in`, Amerks away (`detail:true`) | 20 s |
 | `in`, Amerks home (`detail:false`) | 300 s; 120 s once 2 h 15 min past the start |
 | `pre`, start within 3 h | 60 s |
 | `pre` otherwise, and `post` | 900 s |
 | `none` | 21600 s |
 
-Upstream cache TTL per source: ESPN NFL 5 s; NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
+Upstream cache TTL per source: ESPN NFL 2 s (the Bills block is also kept fresh 2 s); NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
 20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 

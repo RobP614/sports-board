@@ -18,7 +18,7 @@ function json(data: unknown | string, status = 200, cacheControl = "max-age=5", 
   return new Response(typeof data === "string" ? data : JSON.stringify(data), { status, headers });
 }
 
-const BILLS_FRESH_TTL_S = 5;
+const BILLS_FRESH_TTL_S = 2;
 const SABRES_FRESH_TTL_S = 8; // NHL landing TTL (SPEC §7.3)
 const ROC_FRESH_TTL_S = 20; // HockeyTech live-away clock TTL (SPEC §7.3)
 /** HockeyTech's share of the 3 s block deadline; amerks.com gets 1.3 s after it (fix round 1, option a). */

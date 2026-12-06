@@ -17,7 +17,7 @@ const FUTURE_SKEW_S = 60;
 /** Plays without a wallclock only qualify if among this many most-recent plays. */
 const NO_WALLCLOCK_TAIL = 6;
 
-const POLL = { in: 10, preSoon: 60, pre: 900, post: 900, none: 21600 } as const;
+const POLL = { in: 5, preSoon: 60, pre: 900, post: 900, none: 21600 } as const;
 
 const TAKEAWAY_RE = /interception|fumble recovery \(opponent\)|opp fumble recovery|fumble return/i;
 
