@@ -6,6 +6,8 @@ import { composeBoard, emptyHockey, type HockeyBlock } from "./board";
 import { getBlock } from "./blocks";
 import { fetchSabres } from "./nhl";
 import { fetchSabresEspn } from "./espn_nhl";
+import { fetchRoc } from "./ht";
+import { fetchRocWeb } from "./web_roc";
 
 type Env = Cloudflare.Env;
 
@@ -19,6 +21,7 @@ function json(data: unknown | string, status = 200, cacheControl = "max-age=5", 
 
 const BILLS_FRESH_TTL_S = 5;
 const SABRES_FRESH_TTL_S = 8; // NHL landing TTL (SPEC §7.3)
+const ROC_FRESH_TTL_S = 20; // HockeyTech live-away clock TTL (SPEC §7.3)
 
 /** NHL API, else the ESPN scoreboard (SPEC §7.4). If both fail the error propagates and getBlock serves last-good. */
 async function buildSabres(nowS: number): Promise<HockeyBlock> {
@@ -30,21 +33,36 @@ async function buildSabres(nowS: number): Promise<HockeyBlock> {
   }
 }
 
+/**
+ * HockeyTech, else amerks.com (SPEC §7.4 Amerks ladder). fetchRoc's messages are key-free by contract; never log a
+ * HockeyTech URL. If both fail the error propagates and getBlock serves last-good.
+ */
+async function buildRoc(nowS: number, env: Env): Promise<HockeyBlock> {
+  try {
+    return await fetchRoc(nowS, env.HOCKEYTECH_KEY);
+  } catch (err) {
+    console.warn("roc: HockeyTech failed, trying amerks.com:", err instanceof Error ? err.message : "unknown error");
+    return fetchRocWeb(nowS);
+  }
+}
+
 async function handleBoard(url: URL, env: Env): Promise<Response> {
   if (url.searchParams.has("mock")) return handleMock(url, env);
 
   const nowMs = Date.now();
-  // Blocks are fetched in parallel, each with its own deadline and last-good copy. The Amerks block is a placeholder.
-  const [bills, sabres] = await Promise.all([
+  const nowS = Math.floor(nowMs / 1000);
+  // Blocks are fetched in parallel, each with its own deadline and last-good copy.
+  const [bills, sabres, roc] = await Promise.all([
     getBlock<BillsResponse>(
       "bills",
       BILLS_FRESH_TTL_S,
       async () => buildBills(await fetchInputs(), nowMs),
       () => ({ ...emptyResponse(nowMs), poll: 60 }),
     ),
-    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => buildSabres(Math.floor(nowMs / 1000)), () => ({ ...emptyHockey("nhl"), poll: 60 })), // failure fallback: retry soon (a genuine none keeps 21600)
+    getBlock<HockeyBlock>("sabres", SABRES_FRESH_TTL_S, () => buildSabres(nowS), () => ({ ...emptyHockey("nhl"), poll: 60 })), // failure fallback: retry soon (a genuine none keeps 21600)
+    getBlock<HockeyBlock>("roc", ROC_FRESH_TTL_S, () => buildRoc(nowS, env), () => ({ ...emptyHockey("ht"), poll: 60 })),
   ]);
-  return json(composeBoard({ bills, sabres, roc: emptyHockey("web") }, nowMs)); // always 200 for the board
+  return json(composeBoard({ bills, sabres, roc }, nowMs)); // always 200 for the board
 }
 
 function handleMock(url: URL, env: Env): Response {

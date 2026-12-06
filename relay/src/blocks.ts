@@ -3,6 +3,8 @@
 import type { TeamKey } from "./board";
 
 export const LAST_GOOD_TTL_S = 7 * 24 * 3600;
+/** Upper bound on `poll` for a block served stale (R7). */
+export const STALE_MAX_POLL_S = 300;
 export const freshKey = (key: TeamKey): string => `https://relay.internal/board-${key}`;
 export const lastGoodKey = (key: TeamKey): string => `https://relay.internal/board-${key}-last-good`;
 
@@ -68,7 +70,7 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
 
 /**
  * Fresh hit -> that. Else build under a deadline and store as fresh + last-good. On throw/timeout:
- * last-good with stale:true, else empty() with stale:true. Never throws.
+ * last-good with stale:true and poll <= 300, else empty() with stale:true. Never throws.
  */
 export async function getBlock<T>(
   key: TeamKey,
@@ -101,7 +103,10 @@ export async function getBlock<T>(
     console.warn(`block ${key}: build failed, serving stale:`, err instanceof Error ? err.message : err);
     let last: T | null = m.lastGood ? parseBlock<T>(m.lastGood) : null;
     if (!last) last = await readCache<T>(cache, lastGoodKey(key));
-    const stale = { ...(last ?? empty()), stale: true } as T;
+    const base = (last ?? empty()) as T & { poll?: unknown };
+    // R7: a stale block asks the board back within 5 min, whatever the last-good poll said (SPEC §7.4).
+    const poll = typeof base.poll === "number" ? Math.min(base.poll, STALE_MAX_POLL_S) : base.poll;
+    const stale = { ...base, poll, stale: true } as T;
     // Hold the stale block briefly so a flapping upstream is not hammered by every board.
     const body = JSON.stringify(stale);
     m.fresh = { body, expiresMs: nowMs + freshTtlS * 1000 };

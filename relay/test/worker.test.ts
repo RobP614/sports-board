@@ -8,6 +8,8 @@ import { ESPN_URLS } from "../src/espn";
 import { MOCK_NAMES } from "../src/mocks";
 import { ESPN_NHL } from "../src/espn_nhl";
 import { NHL } from "../src/nhl";
+import { _resetHtCache } from "../src/ht";
+import { AMERKS_URL, _resetWebCache } from "../src/web_roc";
 import { caseByName, expectValidContract } from "./helpers";
 import type { BillsResponse } from "../src/types";
 
@@ -16,6 +18,9 @@ import nhlSchedule from "./fixtures/nhl/club-schedule-season-BUF.json";
 import nhlLanding462 from "./fixtures/nhl/landing-2026020462.json";
 import nhlStandings from "./fixtures/nhl/standings-now.json";
 import espnNhlScoreboard from "./fixtures/nhl-espn/scoreboard.json";
+import amerksExcerpt from "./fixtures/ahl/amerks-games-excerpt.html?raw";
+
+const HT_HOST = "https://lscluster.hockeytech.com/";
 
 type Mode = "ok" | "500" | "badjson" | "hang" | "stuck"; // hang: rejects on abort; stuck: never settles, ignores abort
 interface Upstream {
@@ -30,11 +35,16 @@ interface Upstream {
   espnNhlMode?: Mode; // overrides mode for the ESPN NHL scoreboard
   espnNhlRaw?: string; // raw 200 text body for the ESPN NHL scoreboard
   espnNhlDelayMs?: number; // ESPN NHL scoreboard answers after this delay
+  ht?: string; // raw 200 text for every HockeyTech call; missing -> 404
+  amerks?: string; // raw 200 text for amerks.com/games; missing -> 404
   mode: Mode;
   calls: string[];
 }
 
 let up: Upstream;
+
+/** R7: a block served stale carries poll <= 300 (SPEC §7.4). */
+const staleOf = <T extends { poll: number }>(good: T): T => ({ ...good, poll: Math.min(good.poll, 300), stale: true });
 
 function installFetchStub() {
   vi.stubGlobal(
@@ -55,6 +65,12 @@ function installFetchStub() {
         const ms = up.espnNhlDelayMs;
         up.espnNhlDelayMs = undefined;
         return new Promise<Response>((r) => setTimeout(r, ms)).then(() => (fetch as (i: string, n?: RequestInit) => Promise<Response>)(url, init));
+      }
+      if (url.startsWith(HT_HOST) || url === AMERKS_URL) {
+        const raw = url === AMERKS_URL ? up.amerks : up.ht;
+        if (raw === undefined) return Promise.resolve(new Response("not found", { status: 404 }));
+        if (mode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
+        return Promise.resolve(new Response(raw, { status: 200 }));
       }
       if (isNhl && up.nhlRaw && Object.hasOwn(up.nhlRaw, url)) return Promise.resolve(new Response(up.nhlRaw[url], { status: 200 }));
       if (isEspnNhl && up.espnNhlRaw !== undefined) return Promise.resolve(new Response(up.espnNhlRaw, { status: 200 }));
@@ -92,7 +108,9 @@ beforeEach(async () => {
   up = { scoreboard: pre.scoreboard, team: pre.team, schedule: espnSchedule, nhl: {}, mode: "ok", calls: [] };
   installFetchStub();
   _resetBlockMemory();
-  for (const k of ["bills", "sabres"] as const) {
+  _resetHtCache();
+  _resetWebCache();
+  for (const k of ["bills", "sabres", "roc"] as const) {
     await caches.default.delete(freshKey(k));
     await caches.default.delete(lastGoodKey(k));
   }
@@ -141,7 +159,7 @@ describe("GET /board", () => {
     expect(res.status).toBe(200);
     const body = ((await res.json()) as BoardResponse).bills;
     expect(body.stale).toBe(true);
-    expect(body).toEqual({ ...good, stale: true });
+    expect(body).toEqual(staleOf(good));
   });
 
   it("workers.dev (Cache API no-op): memory layer serves fresh hits and stale fallback", async () => {
@@ -153,7 +171,7 @@ describe("GET /board", () => {
     _expireBlockFresh();
     up.mode = "500";
     const body = ((await (await get("/board")).json()) as BoardResponse).bills;
-    expect(body).toEqual({ ...good, stale: true });
+    expect(body).toEqual(staleOf(good));
   });
 
   it("Cache API layer serves a fresh hit when the isolate memory is empty", async () => {
@@ -255,7 +273,7 @@ describe("GET /board sabres block", () => {
     await caches.default.delete(freshKey("bills"));
     up.nhlMode = "500";
     const body = (await (await get("/board")).json()) as BoardResponse;
-    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.sabres).toEqual(staleOf(good));
     expect(body.bills.stale).toBeUndefined();
     expect(body.stale).toBeUndefined();
   });
@@ -283,7 +301,7 @@ describe("GET /board sabres block", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as BoardResponse;
     expect(body.sabres.stale).toBe(true);
-    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.sabres).toEqual(staleOf(good));
     expect(body.bills.stale).toBeUndefined();
     expect(body.stale).toBeUndefined();
   });
@@ -311,7 +329,7 @@ describe("GET /board sabres block", () => {
       res = await get("/board");
       expect(res.status, garbage).toBe(200);
       body = (await res.json()) as BoardResponse;
-      expect(body.sabres, garbage).toEqual({ ...good, stale: true });
+      expect(body.sabres, garbage).toEqual(staleOf(good));
     }
   });
 
@@ -328,10 +346,9 @@ describe("GET /board sabres block", () => {
     expect(body.sabres.stale).toBe(true);
     expect(body.sabres).toEqual({ ...emptyHockey("nhl"), poll: 60, stale: true });
     expect(body.poll).toBe(60); // a failure fallback must not tell the board to wait 6 h
-    // In Phase 1 the roc block is a fresh emptyHockey placeholder (never stale), so the top-level stale (all three
-    // blocks last-good, SPEC §7.4) cannot fire until the Amerks block is built in Phase 2.
-    expect(body.roc.stale).toBeUndefined();
-    expect(body.stale).toBeUndefined();
+    // HockeyTech and amerks.com both down too: the Amerks block is the empty failure fallback, so all three are stale.
+    expect(body.roc).toEqual({ ...emptyHockey("ht"), poll: 60, stale: true });
+    expect(body.stale).toBe(true);
   });
 
   it("deadline_3s: NHL hangs -> ESPN fallback within 3.5 s", async () => {
@@ -368,7 +385,7 @@ describe("GET /board sabres block", () => {
     await waitOnExecutionContext(ctx);
     expect(res.status).toBe(200);
     const body = (await res.json()) as BoardResponse;
-    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.sabres).toEqual(staleOf(good));
     expect(body.bills.stale).toBeUndefined();
   });
 
@@ -385,7 +402,7 @@ describe("GET /board sabres block", () => {
     expect(up.calls).toContain(ESPN_NHL.scoreboard);
     expect(body.sabres.stale).toBe(true);
     expect(body.sabres.next).toEqual(good.next);
-    expect(body.sabres).toEqual({ ...good, stale: true });
+    expect(body.sabres).toEqual(staleOf(good));
   });
 
   it("deadline_3s: NHL hangs, slow ESPN (1.2 s) still lands inside the 3 s block deadline", async () => {
@@ -440,6 +457,65 @@ describe("GET /board sabres block", () => {
       expect(cf).not.toHaveProperty("cacheTtl");
     }
     expect(cfFor(NHL.schedule)?.cacheTtlByStatus).toMatchObject({ "200-299": expect.any(Number) });
+  });
+});
+
+describe("GET /board roc block (HockeyTech -> amerks.com -> last-good)", () => {
+  const ET = (iso: string) => Date.parse(`${iso}-05:00`);
+  const KEY = "test-key-not-real";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(ET("2026-12-05T18:00:00")); // BEL at home, started 17:05
+  });
+
+  it("HockeyTech 'Invalid key.' -> amerks.com fallback: src web, at-game, detail false; the key is never logged", async () => {
+    const spies = (["log", "warn", "error", "info", "debug"] as const).map((m) => vi.spyOn(console, m));
+    up.ht = "Invalid key.";
+    up.amerks = amerksExcerpt;
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.roc).toMatchObject({ src: "web", state: "in", detail: false, home: true, opp: { abbr: "BEL" }, us: { rec: "" } });
+    expect(body.roc.stale).toBeUndefined();
+    expect(up.calls).toContain(AMERKS_URL);
+    const warn = spies[1].mock.calls.map((c) => c.join(" "));
+    expect(warn).toContain("roc: HockeyTech failed, trying amerks.com: ht schedule: not JSON");
+    for (const spy of spies) {
+      const text = JSON.stringify(spy.mock.calls);
+      expect(text).not.toContain(KEY);
+      expect(text).not.toContain("lscluster");
+    }
+    expect(JSON.stringify(body)).not.toContain(KEY);
+  });
+
+  it("both failing with a primed last-good -> stale, poll <= 300", async () => {
+    vi.setSystemTime(ET("2026-12-05T11:00:00")); // pre, poll 900
+    up.ht = "Invalid key.";
+    up.amerks = amerksExcerpt;
+    const good = ((await (await get("/board")).json()) as BoardResponse).roc;
+    expect(good).toMatchObject({ src: "web", state: "pre", poll: 900 });
+    _expireBlockFresh();
+    await caches.default.delete(freshKey("roc"));
+    _resetWebCache(); // the amerks.com page cache expired too
+    up.amerks = undefined; // 404
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.roc.stale).toBe(true);
+    expect(body.roc.poll).toBeLessThanOrEqual(300);
+    expect(body.roc).toEqual(staleOf(good));
+    expect(body.bills.stale).toBeUndefined();
+  });
+
+  it("both failing cold -> empty block, poll 60, stale", async () => {
+    up.ht = "Invalid key.";
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.roc).toEqual({ ...emptyHockey("ht"), poll: 60, stale: true });
+    expect(body.roc.poll).toBe(60);
+  });
+
+  it("an unparseable amerks.com page counts as a failure", async () => {
+    up.ht = "Invalid key.";
+    up.amerks = "<html><body>Site maintenance</body></html>";
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.roc).toMatchObject({ state: "none", stale: true, poll: 60 });
   });
 });
 

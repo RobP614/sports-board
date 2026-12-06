@@ -8,6 +8,8 @@ import nhlSchedule from "./fixtures/nhl/club-schedule-season-BUF.json";
 import nhlLandingLive from "./fixtures/nhl/landing-LIVE-462.json";
 import nhlStandings from "./fixtures/nhl/standings-now.json";
 import type { BillsResponse } from "../src/types";
+import { mapRocWeb, parseAmerksGames } from "../src/web_roc";
+import amerksExcerpt from "./fixtures/ahl/amerks-games-excerpt.html?raw";
 
 const NOW = Date.parse("2026-12-05T18:00:00Z");
 
@@ -81,5 +83,15 @@ describe("composeBoard", () => {
     const board = composeBoard({ bills: largest, sabres: worst, roc: { ...worst, src: "ht" } }, NOW);
     const size = JSON.stringify(board).length;
     expect(size).toBeLessThanOrEqual(2048);
+  });
+
+  it("roc_web_block_composes", () => {
+    const nowS = Math.floor(Date.parse("2026-12-05T18:00:00-05:00") / 1000);
+    const roc = mapRocWeb(parseAmerksGames(amerksExcerpt, nowS), nowS);
+    const board = composeBoard({ bills: { ...billsOf(Object.values(cases)[0]), poll: 900 }, sabres: emptyHockey("nhl"), roc }, nowS * 1000);
+    expect(board.roc).toEqual(roc);
+    expect(board.roc).toMatchObject({ src: "web", state: "in", detail: false });
+    expect(board.poll).toBe(roc.poll);
+    expect(JSON.stringify(board).length).toBeLessThanOrEqual(2048);
   });
 });

@@ -111,6 +111,42 @@ export const AHL_IDS: Record<string, string> = {
   "457": "HAM",
 };
 
+/** Full team name (as amerks.com writes it, e.g. in img alt) -> AHL code. From HockeyTech teams.json (city + nickname), 2026-12-05. */
+export const AHL_NAMES: Record<string, string> = {
+  "Abbotsford Canucks": "ABB",
+  "Bakersfield Condors": "BAK",
+  "Belleville Senators": "BEL",
+  "Calgary Wranglers": "CGY",
+  "Charlotte Checkers": "CLT",
+  "Chicago Wolves": "CHI",
+  "Cleveland Monsters": "CLE",
+  "Coachella Valley Firebirds": "CV",
+  "Colorado Eagles": "COL",
+  "Grand Rapids Griffins": "GR",
+  "Hamilton Hammers": "HAM",
+  "Hartford Wolf Pack": "HFD",
+  "Henderson Silver Knights": "HSK",
+  "Hershey Bears": "HER",
+  "Iowa Wild": "IA",
+  "Laval Rocket": "LAV",
+  "Lehigh Valley Phantoms": "LV",
+  "Manitoba Moose": "MB",
+  "Milwaukee Admirals": "MIL",
+  "Ontario Reign": "ONT",
+  "Providence Bruins": "PRO",
+  "Rochester Americans": "ROC",
+  "Rockford IceHogs": "RFD",
+  "San Diego Gulls": "SD",
+  "San Jose Barracuda": "SJ",
+  "Springfield Thunderbirds": "SPR",
+  "Syracuse Crunch": "SYR",
+  "Texas Stars": "TEX",
+  "Toronto Marlies": "TOR",
+  "Tucson Roadrunners": "TUC",
+  "Utica Comets": "UTC",
+  "Wilkes-Barre/Scranton Penguins": "WBS",
+};
+
 /** LED-tuned opponent header background (hex, no '#'); gray for unknown teams. */
 export function oppBg(league: "nhl" | "ahl", abbr: string): string {
   const table = league === "nhl" ? NHL_TEAMS : AHL_TEAMS;
