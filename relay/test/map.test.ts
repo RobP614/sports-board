@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_WINDOW_S, buildBills, emptyResponse, findNextGame } from "../src/map";
+import { EVENT_WINDOW_S, buildBills, emptyResponse, findNextGame, redZoneOver } from "../src/map";
 import { caseByName, cases, expectValidContract } from "./helpers";
 import type { Case } from "./helpers";
 import type { Json } from "../src/types";
@@ -23,7 +23,7 @@ describe("fixture cases", () => {
     const names = entries.map(([p]) => p.replace(/^.*\/(.+)\.json$/, "$1")).sort();
     expect(names).toEqual(
       [
-        "pregame-gameday", "pregame-week", "live-bills-ball", "live-opp-ball", "redzone", "opp-redzone", "halftime", "bills-td",
+        "pregame-gameday", "pregame-week", "live-bills-ball", "live-opp-ball", "redzone", "redzone-after-fg", "redzone-after-td", "opp-redzone", "halftime", "bills-td",
         "bills-td-old", "bills-fg", "bills-safety", "takeaway-int", "takeaway-fumble", "opp-td", "opp-int", "overtime", "final-win",
         "final-loss", "bye-week", "summary-missing",
       ].sort(),
@@ -337,5 +337,43 @@ describe("real ESPN summaries (BUF @ HOU 401872660)", () => {
   it("other real summaries map without throwing", () => {
     expectValidContract(at(summaryNeBuf, "401872971", "2026-10-04T18:00:00Z"));
     expectValidContract(at(summaryLive, "401873096", "2026-12-04T03:30:00Z"));
+  });
+});
+
+describe("redZoneOver", () => {
+  const sit = (lastPlay: Json, possessionText = "NE 8"): Json => ({ lastPlay, possessionText, isRedZone: true });
+  const snap = { type: { text: "Rush" }, start: { team: { id: "2" } }, end: { team: { id: "2" } } };
+
+  it("a normal snap inside the 20 is not over", () => {
+    expect(redZoneOver(sit(snap), "NE")).toBe(false);
+  });
+  it("a scoring play is over (scoringPlay or scoreValue)", () => {
+    expect(redZoneOver(sit({ ...snap, scoringPlay: true }), "NE")).toBe(true);
+    expect(redZoneOver(sit({ ...snap, scoreValue: 3 }), "NE")).toBe(true);
+  });
+  it("kick, score and turnover play types are over", () => {
+    for (const t of ["Field Goal Good", "Extra Point Good", "Two-Point Pass", "Kickoff", "Rushing Touchdown", "Pass Interception Return", "Punt", "Safety", "Turnover on Downs"])
+      expect(redZoneOver(sit({ ...snap, type: { text: t } }), "NE"), t).toBe(true);
+  });
+  it("a fumble is over unless the offence kept it", () => {
+    expect(redZoneOver(sit({ type: { text: "Fumble Recovery (Opponent)" } }), "NE")).toBe(true); // no teams given
+    expect(redZoneOver(sit({ ...snap, type: { text: "Fumble Recovery (Own)" } }), "NE")).toBe(false);
+    expect(redZoneOver(sit({ type: { text: "Fumble Recovery (Opponent)" }, start: { team: { id: "2" } }, end: { team: { id: "17" } } }), "NE")).toBe(true);
+  });
+  it("a possession change is over", () => {
+    expect(redZoneOver(sit({ ...snap, end: { team: { id: "17" } } }), "NE")).toBe(true);
+    expect(redZoneOver(sit({ type: { text: "Rush" }, start: { team: { id: "2" } } }), "NE")).toBe(false); // one team missing: ignored
+  });
+  it("the spot decides: inside the opponent 20 only", () => {
+    expect(redZoneOver(sit(snap, "NE 8"), "NE")).toBe(false);
+    expect(redZoneOver(sit(snap, "NE 20"), "NE")).toBe(false);
+    expect(redZoneOver(sit(snap, "NE 35"), "NE")).toBe(true);
+    expect(redZoneOver(sit(snap, "BUF 40"), "NE")).toBe(true);
+    expect(redZoneOver(sit(snap, "50"), "NE")).toBe(false);
+    expect(redZoneOver(sit(snap, "garbage"), "NE")).toBe(false);
+  });
+  it("missing lastPlay and situation are tolerated", () => {
+    expect(redZoneOver({ possessionText: "NE 8" }, "NE")).toBe(false);
+    expect(redZoneOver({}, "NE")).toBe(false);
   });
 });

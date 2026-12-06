@@ -379,6 +379,34 @@ function eventFromLastPlay(situation: Json, bufId: string): EventOut | null {
   return null;
 }
 
+const RED_ZONE_OVER_RE = /field goal|extra point|two-point|kickoff|touchdown|interception|punt|safety|turnover/i;
+
+/**
+ * ESPN keeps situation.isRedZone true after a score or turnover until it logs the next snap. True = show the red zone OFF
+ * although isRedZone is true: the last play scored or changed possession, or the spot is not inside the opponent's 20.
+ */
+export function redZoneOver(situation: Json, oppAbbr: string): boolean {
+  const lp = situation?.lastPlay;
+  if (lp && typeof lp === "object") {
+    if (lp.scoringPlay === true || num(lp.scoreValue) > 0) return true;
+    const typeText = str(lp.type?.text);
+    const startTeam = str(lp.start?.team?.id);
+    const endTeam = str(lp.end?.team?.id);
+    const teamsDiffer = startTeam !== "" && endTeam !== "" && startTeam !== endTeam;
+    if (RED_ZONE_OVER_RE.test(typeText)) return true;
+    // A fumble the offence recovers keeps the ball (still a red-zone snap); only call it over when the teams differ
+    // (covered below) or when ESPN gives no teams to tell ("Fumble Recovery (Opponent)" is a turnover).
+    if (/fumble/i.test(typeText) && (teamsDiffer || startTeam === "" || endTeam === "")) return true;
+    if (teamsDiffer) return true;
+  }
+  const m = /^([A-Za-z]{2,4})\s+(\d{1,2})$/.exec(str(situation?.possessionText).trim());
+  if (m && oppAbbr) {
+    if (m[1].toUpperCase() !== oppAbbr.toUpperCase()) return true; // BUF's own half
+    if (Number(m[2]) > 20) return true; // opponent's side, but outside the 20
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Build
 
@@ -460,7 +488,7 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
     out.poss = poss && poss === bufId ? "BUF" : poss && poss === oppId ? "OPP" : null;
     out.dd = str(situation.shortDownDistanceText).toUpperCase().slice(0, 10);
     out.spot = str(situation.possessionText).toUpperCase().slice(0, 6);
-    out.redzone = situation.isRedZone === true && out.poss === "BUF";
+    out.redzone = situation.isRedZone === true && out.poss === "BUF" && !redZoneOver(situation, out.opp.abbr);
   }
 
   // Next game

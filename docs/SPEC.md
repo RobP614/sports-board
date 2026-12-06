@@ -235,6 +235,9 @@ Upstream cache TTL per source: ESPN NFL 2 s (the Bills block is also kept fresh 
 20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
+Bills `redzone` is true only while ESPN says `isRedZone`, the Bills have the ball, and the last play was not a score, kick or turnover, no
+possession change, and the spot is inside the opponent's 20 (ESPN leaves `isRedZone` on until the next snap is logged).
+
 ### 7.4 Failure behavior
 - Each block is fetched in parallel with its own 3 s deadline (board HTTP timeout 5 s) and has its own last-good copy (7 days).
 - One upstream failing affects one block: served from last-good with `"stale": true`; the other two stay fresh. Never a 5xx if any
