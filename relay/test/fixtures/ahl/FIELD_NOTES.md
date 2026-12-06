@@ -149,3 +149,9 @@ The live strings (`progress`, `progress_short`, `period_name` "SO") and the R3 i
 - lazy `import()` of the mocks in `handleMock`;
 - isolate caches of the derived ESPN/NHL results;
 - keeping the parsed schedule rows in `htCache`.
+
+**After the CPU fixes (deploy c8f498bc, commits 9e0a37d..ea40757; 10 requests, 60 s apart):**
+- **Warm isolate:** 2-9 ms. Under target; it was 18-21 ms.
+- **Cold isolate:** 14-29 ms, each with 3 HockeyTech calls. 6 of the 10 requests landed on a cold isolate.
+- **Summary:** average 14.7 ms (was 19), max 29 ms, wall max 517 ms. All outcomes `ok`.
+- **What is left is cold start:** the bundle is 1.15 MB because the mocks are wrapped lazily but still shipped, plus first `Intl` and the HockeyTech refetch. `minify = true` would roughly halve the bundle (628 KB). It isn't done: it's a config change, for later.
