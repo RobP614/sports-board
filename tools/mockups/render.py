@@ -42,6 +42,21 @@ def dim(c, f):
     return tuple(int(round(v * f)) for v in c)
 
 
+LIGHT_LUMA = 150             # same threshold as relay/src/colors.ts and firmware frame.h
+LIGHT_DIM_SCALE = 0.5
+
+
+def is_light(c):
+    return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > LIGHT_LUMA
+
+
+def opp_dim(c, f, pre=None):
+    """Opponent header bar colour: light team colours get half the dim factor so white text stays readable.
+    The light test uses the RAW colour; `pre` (Bills win: 0.30) pre-dims first, like firmware drawHeader."""
+    base = dim(c, pre) if pre else c
+    return dim(base, f * LIGHT_DIM_SCALE if is_light(c) else f)
+
+
 class Canvas:
     def __init__(self, bg=BLK):
         self.img = Image.new("RGB", (W, H), bg)
@@ -113,7 +128,7 @@ def ball(cv, x, y):
 
 def header(cv, opp_abbr, to_b, to_o, opp_bg=OPP):
     cv.rect(0, 0, 31, 9, dim(BLUE, HEADER_DIM))
-    cv.rect(32, 0, 63, 9, dim(opp_bg, HEADER_DIM))
+    cv.rect(32, 0, 63, 9, opp_dim(opp_bg, HEADER_DIM))
     cv.text("BUF", 2, 1, WHT, B8)
     cv.text(opp_abbr, 34, 1, WHT, B8)
     for i in range(3):   # timeouts: yellow = left, dark = used

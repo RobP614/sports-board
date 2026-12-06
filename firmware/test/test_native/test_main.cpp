@@ -41,22 +41,7 @@ void setUp() {}
 void tearDown() {}
 
 // ------------------------------------------------------------------ helpers
-// The mockup goldens predate the light-colour rule (oppBarColor): their SEA (0x99D9D9) header bar is drawn at the
-// plain 0.35 / 0.105 dim. Remap those bar pixels (rows 0-9 only) to the deliberately darker 0.175 / 0.0525.
-static void assertFrameEquals(const uint8_t *goldenIn, const Frame &f, const char *name) {
-  static uint8_t remapped[FRAME_W * FRAME_H * 3];
-  memcpy(remapped, goldenIn, sizeof remapped);
-  const uint32_t oldC[2] = {dimColor(0x99D9D9, 0.35), dimColor(0x99D9D9, 0.105)};
-  const uint32_t newC[2] = {dimColor(0x99D9D9, 0.175), dimColor(0x99D9D9, 0.0525)};
-  for (int y = 0; y < 10; y++)
-    for (int x = 0; x < FRAME_W; x++) {
-      uint8_t *px = &remapped[(y * FRAME_W + x) * 3];
-      for (int k = 0; k < 2; k++)
-        if (rgb(px[0], px[1], px[2]) == oldC[k]) {
-          px[0] = rgbR(newC[k]); px[1] = rgbG(newC[k]); px[2] = rgbB(newC[k]);
-        }
-    }
-  const uint8_t *expected = remapped;
+static void assertFrameEquals(const uint8_t *expected, const Frame &f, const char *name) {
   int diffs = 0;
   char first[200] = "";   // first differing pixels, shown in the failure message
   size_t used = 0;

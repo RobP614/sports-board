@@ -25,7 +25,7 @@ AMERKS = dict(abbr="ROC", word="AMERKS", bar=ARED, text=WHT, pipe=[(25, WHT), (2
 # ---- hockey live pieces ----
 def hk_header(cv, t, opp, opp_bg, opp_dim=HEADER_DIM):
     cv.rect(0, 0, 31, 9, dim(t["bar"], HEADER_DIM))
-    cv.rect(32, 0, 63, 9, dim(opp_bg, opp_dim))
+    cv.rect(32, 0, 63, 9, R.opp_dim(opp_bg, opp_dim))
     cv.text(t["abbr"], 2, 1, t["text"], B8)
     for x, c in t["pipe"]:                       # 2-px vertical piping, full height of the bar
         cv.rect(x, 0, x + 1, 9, c)
@@ -87,7 +87,7 @@ def hk_final(t, us, them, line, col, opp="SEA", opp_bg=SEA):
 # ---- idle cards ----
 def hk_next_header(cv, t, opp, away, opp_bg):
     cv.rect(0, 0, 20, 9, dim(t["bar"], HEADER_DIM))
-    cv.rect(21, 0, 63, 9, dim(opp_bg, HEADER_DIM))
+    cv.rect(21, 0, 63, 9, R.opp_dim(opp_bg, HEADER_DIM))
     cv.text(t["abbr"], 2, 1, t["text"], B8)
     ctext(cv, ("AT " if away else "VS ") + opp, 1, WHT, B8, 1, 42)
 
@@ -216,7 +216,7 @@ def sys_two_line(a, b, ca=BLUE, cb=WHT, bar=None):
 
 def _band(cv, oy, t_bar, abbr, text, pipe, opp_bg, dots=False):
     cv.rect(0, oy, 31, oy + 9, dim(t_bar, HEADER_DIM))
-    cv.rect(32, oy, 63, oy + 9, dim(opp_bg, HEADER_DIM))
+    cv.rect(32, oy, 63, oy + 9, R.opp_dim(opp_bg, HEADER_DIM))
     cv.text(abbr, 2, oy + 1, text, B8)
     for x, c in pipe:
         cv.rect(x, oy, x + 1, oy + 9, c)
