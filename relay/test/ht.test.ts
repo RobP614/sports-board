@@ -420,6 +420,7 @@ interface HtUp {
   status?: number; // every call answers this status
   hang?: boolean;
   fail?: Set<string>; // call kinds ("schedule" | "standings" | "clock" | "summary") answering 404
+  failStatus?: number; // status for the `fail` kinds instead of 404
   delays?: Record<string, number>; // call kind -> answer after this many ms (aborts honoured)
   schedule?: Json; // schedule body instead of the fixture
 }
@@ -429,7 +430,7 @@ const jsonp = (x: unknown): string => `(${JSON.stringify(x)})`;
 function htResponse(call: Call, q: (k: string) => string, href: string): Response {
   const kind =
     call.view === "schedule" ? "schedule" : call.feed === "modulekit" ? "standings" : call.tab === "clock" ? "clock" : call.view === "gameSummary" ? "summary" : "";
-  if (ht.fail?.has(kind)) return new Response("nope", { status: 404 });
+  if (ht.fail?.has(kind)) return new Response("nope", { status: ht.failStatus ?? 404 });
   if (ht.status) return new Response(`denied ${href}`, { status: ht.status });
   if (ht.raw !== undefined) return new Response(ht.raw, { status: 200 });
   let body: string | null = null;
@@ -838,15 +839,25 @@ describe("final review fixes (fetchRoc)", () => {
     await expect(fetchRoc(t0 + 24 * 3600, KEY)).rejects.toThrow(/^ht schedule: http 500$/);
   });
 
-  it("F2d. a failing required clock backs off too (10 min; 30 min for 'not JSON')", async () => {
+  it("F2d. a failing required clock backs off too: 10 min for a home game, 20 s (doubling) for an away game", async () => {
     ht.fail = new Set(["clock"]);
-    const g = s("2026-12-11T18:00:00-05:00"); // 1 h before HFD: the clock is required
-    await expect(fetchRoc(g, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
-    await expect(fetchRoc(g + 20, KEY)).rejects.toThrow(/^ht clock 1029477: backing off$/);
-    await expect(fetchRoc(g + 599, KEY)).rejects.toThrow(/^ht clock 1029477: backing off$/);
-    expect(clockCalls("1029477")).toBe(1);
+    ht.schedule = schedule448Unplayed();
+    const h = s("2026-12-05T16:00:00-05:00"); // 65 min before BEL at home: the clock is required
+    await expect(fetchRoc(h, KEY)).rejects.toThrow(/^ht clock 1029448: http 404$/);
+    await expect(fetchRoc(h + 20, KEY)).rejects.toThrow(/^ht clock 1029448: backing off$/);
+    await expect(fetchRoc(h + 599, KEY)).rejects.toThrow(/^ht clock 1029448: backing off$/);
+    expect(clockCalls("1029448")).toBe(1);
+    ht.clocks = { "1029448": clock448As("pre") };
     ht.fail = undefined;
-    expect((await fetchRoc(g + 600, KEY)).state).toBe("pre");
+    expect((await fetchRoc(h + 600, KEY)).state).toBe("pre");
+    expect(clockCalls("1029448")).toBe(2);
+    // away (1029477, 1 h before HFD): 20 s
+    ht.schedule = undefined;
+    ht.fail = new Set(["clock"]);
+    const g = s("2026-12-11T18:00:00-05:00");
+    await expect(fetchRoc(g, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
+    await expect(fetchRoc(g + 19, KEY)).rejects.toThrow(/^ht clock 1029477: backing off$/);
+    await expect(fetchRoc(g + 20, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
     expect(clockCalls("1029477")).toBe(2);
   });
 
@@ -923,6 +934,93 @@ describe("final review fixes (fetchRoc)", () => {
     expect(log).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(log.mock.calls)).not.toContain(KEY);
     expect(JSON.stringify(log.mock.calls)).not.toContain("lscluster");
+  });
+});
+
+describe("final review fix A (live away clock blips)", () => {
+  beforeEach(() => {
+    _resetHtCache();
+    // the schedule as it was before 1029424 (Dec 2 at CLE) went final: its clock is a required call
+    const sched = j(scheduleRaw);
+    Object.assign(sched[0].sections[0].data.find((x: Json) => x.row.game_id === "1029424").row, { game_status: "7:00 pm EST", home_goal_count: "-", visiting_goal_count: "-" });
+    ht = { calls: [], clocks: { "1029424": j(clock424Live) }, summaries: { "1029424": j(sum424) }, schedule: sched };
+    installHtStub();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const t = s("2026-12-02T20:00:00-05:00");
+
+  it("A1. one 500 on a live away clock: that build reuses the <= 60 s cached clock (src ht, detail true); 20 s later it fetches again", async () => {
+    expect(await fetchRoc(t, KEY, 1600)).toMatchObject({ src: "ht", state: "in", detail: true, clock: "8:05" });
+    ht.fail = new Set(["clock"]);
+    ht.failStatus = 500;
+    expect(await fetchRoc(t + 20, KEY, 1600)).toMatchObject({ src: "ht", state: "in", detail: true, clock: "8:05" });
+    expect(clockCalls("1029424")).toBe(2);
+    ht.fail = undefined;
+    expect(await fetchRoc(t + 40, KEY, 1600)).toMatchObject({ src: "ht", state: "in", detail: true });
+    expect(clockCalls("1029424")).toBe(3);
+    // success reset the streak: the next failure backs off 20 s again
+    ht.fail = new Set(["clock"]);
+    await fetchRoc(t + 60, KEY, 1600);
+    await fetchRoc(t + 79, KEY, 1600);
+    expect(clockCalls("1029424")).toBe(4);
+    await fetchRoc(t + 80, KEY, 1600);
+    expect(clockCalls("1029424")).toBe(5);
+  });
+
+  it("A2. consecutive failures back off 20 -> 40 -> 80 s (cap 300); without a fresh cached clock the build throws", async () => {
+    await fetchRoc(t, KEY, 1600);
+    ht.fail = new Set(["clock"]);
+    ht.failStatus = 503;
+    const at = async (dt: number) => fetchRoc(t + dt, KEY, 1600).then((b) => b.src, (e: Error) => e.message);
+    expect(await at(20)).toBe("ht"); // fail #1 -> 20 s
+    expect(clockCalls()).toBe(2);
+    expect(await at(39)).toBe("ht"); // backing off, cache 39 s old
+    expect(clockCalls()).toBe(2);
+    expect(await at(40)).toBe("ht"); // fail #2 -> 40 s
+    expect(clockCalls()).toBe(3);
+    expect(await at(79)).toBe("ht clock 1029424: backing off"); // cache 79 s old: no reuse
+    expect(clockCalls()).toBe(3);
+    expect(await at(80)).toBe("ht clock 1029424: http 503"); // fail #3 -> 80 s
+    expect(clockCalls()).toBe(4);
+    expect(await at(159)).toBe("ht clock 1029424: backing off");
+    expect(clockCalls()).toBe(4);
+    await at(160); // fail #4 -> 160 s
+    await at(319);
+    expect(clockCalls()).toBe(5);
+    await at(320); // fail #5 -> 300 s (cap)
+    await at(619);
+    expect(clockCalls()).toBe(6);
+    await at(620);
+    expect(clockCalls()).toBe(7);
+  });
+
+  it("A3. a bad-key signature on the away clock still backs off 30 min; a home game's required clock still 10 min", async () => {
+    await fetchRoc(t, KEY, 1600);
+    ht.fail = new Set(["clock"]);
+    ht.failStatus = 403;
+    await fetchRoc(t + 20, KEY, 1600);
+    await fetchRoc(t + 20 + 1799, KEY, 1600).catch(() => undefined);
+    expect(clockCalls()).toBe(2);
+    await fetchRoc(t + 20 + 1800, KEY, 1600).catch(() => undefined);
+    expect(clockCalls()).toBe(3);
+    // home: 1029448 live at 18:00 Dec 5
+    _resetHtCache();
+    ht.calls = [];
+    ht.schedule = schedule448Unplayed();
+    ht.fail = undefined;
+    ht.clocks = { "1029448": clock448As("in") };
+    const h = s("2026-12-05T18:00:00-05:00");
+    await fetchRoc(h, KEY, 1600);
+    ht.fail = new Set(["clock"]);
+    ht.failStatus = 500;
+    await fetchRoc(h + 300, KEY, 1600).catch(() => undefined);
+    await fetchRoc(h + 300 + 599, KEY, 1600).catch(() => undefined);
+    expect(clockCalls("1029448")).toBe(2);
+    await fetchRoc(h + 900, KEY, 1600).catch(() => undefined);
+    expect(clockCalls("1029448")).toBe(3);
   });
 });
 

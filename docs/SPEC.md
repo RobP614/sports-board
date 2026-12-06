@@ -231,7 +231,7 @@ Each block computes its own `poll`; the top-level `poll` is the minimum (board c
 | `none` | 21600 s |
 
 Upstream cache TTL per source: ESPN NFL 5 s; NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
-20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 40 for a home game, under 10 on an idle day);
+20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
 ### 7.4 Failure behavior

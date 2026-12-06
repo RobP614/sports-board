@@ -342,6 +342,10 @@ const SUMMARY_MIN_MS = 500;
 const FAIL_BACKOFF_S = 600;
 /** A failed required call (schedule, described game's clock) is not retried for this long... */
 const REQUIRED_BACKOFF_S = 600;
+/** An away game's required clock (pre within 3 h, or live): a blip backs off 20 s, doubling per consecutive failure, capped. */
+const AWAY_CLOCK_BACKOFF = { firstS: 20, maxS: 300 };
+/** ...and a failing or backed-off away clock answers its cached body up to this old, so one blip does not switch source. */
+const AWAY_CLOCK_REUSE_S = 60;
 /** ...or this long when it looks like an invalid or rotated key ("Invalid key." is HTTP 200 and not JSON; or 401/403). */
 const KEY_BACKOFF_S = 1800;
 /** A failed summary is retried soon: it carries the goal event. */
@@ -369,11 +373,14 @@ const CLOCK_TTL_S = { liveAway: 20, liveHome: 300, preSoon: 60 };
 const htCache = new Map<string, { json: Json; atMs: number }>();
 /** id -> when a call last failed and for how long it is not retried. */
 const htFailed = new Map<string, { atS: number; forS: number }>();
+/** id -> consecutive failures of a required call (cleared on its success); drives the doubling away-clock backoff. */
+const htStreak = new Map<string, number>();
 
 /** Test hook. */
 export function _resetHtCache(): void {
   htCache.clear();
   htFailed.clear();
+  htStreak.clear();
 }
 
 /** Ran out of the build's time budget: not the endpoint's fault, so the call is not backed off. */
@@ -393,6 +400,7 @@ async function htGet(name: string, query: string, key: string, deadlineMs: numbe
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   // Rejects on abort, so a fetch or body read that ignores the signal still ends at the timeout.
   const aborted = new Promise<never>((_, reject) => ctrl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+  aborted.catch(() => undefined); // an abort after the race settled (e.g. during body cancel) is not an unhandled rejection
   let text: string;
   try {
     let res: Response;
@@ -445,6 +453,7 @@ async function htLoad(id: string, nowS: number, load: () => Promise<Json>): Prom
   for (const [k, f] of htFailed) if (nowS - f.atS >= f.forS) htFailed.delete(k);
   htCache.set(id, { json, atMs: nowMs });
   htFailed.delete(id);
+  htStreak.delete(id);
   return json;
 }
 
@@ -468,10 +477,19 @@ const looksLikeBadKey = (e: unknown): boolean => e instanceof Error && /: (?:not
 
 /**
  * Required call: throws so the caller can fall back. After a failure (budget cut-offs excepted) no request is made for
- * 10 min, 30 min when the failure looks like a bad key; meanwhile it throws "ht <name>: backing off". With `reuseS`, a
- * failing or backed-off call answers the last cached body up to that old instead of throwing.
+ * 10 min, 30 min when the failure looks like a bad key; meanwhile it throws "ht <name>: backing off". With `soft` (an away
+ * game's clock), other failures back off 20 s doubling to 300 s instead of 10 min. With `reuseS`, a failing or backed-off
+ * call answers the last cached body up to that old instead of throwing.
  */
-async function htRequired(id: string, name: string, nowS: number, ttlS: (json: Json) => number, load: () => Promise<Json>, reuseS = 0): Promise<Json> {
+async function htRequired(
+  id: string,
+  name: string,
+  nowS: number,
+  ttlS: (json: Json) => number,
+  load: () => Promise<Json>,
+  reuseS = 0,
+  soft = false,
+): Promise<Json> {
   const fresh = htFresh(id, nowS, ttlS);
   if (fresh !== undefined) return fresh;
   const reuse = (): Json | undefined => {
@@ -486,7 +504,16 @@ async function htRequired(id: string, name: string, nowS: number, ttlS: (json: J
   try {
     return await htLoad(id, nowS, load);
   } catch (e) {
-    if (!(e instanceof HtBudgetError)) htFailed.set(id, { atS: nowS, forS: looksLikeBadKey(e) ? KEY_BACKOFF_S : REQUIRED_BACKOFF_S });
+    if (!(e instanceof HtBudgetError)) {
+      const n = (htStreak.get(id) ?? 0) + 1;
+      htStreak.set(id, n);
+      const forS = looksLikeBadKey(e)
+        ? KEY_BACKOFF_S
+        : soft
+          ? Math.min(AWAY_CLOCK_BACKOFF.firstS * 2 ** (n - 1), AWAY_CLOCK_BACKOFF.maxS)
+          : REQUIRED_BACKOFF_S;
+      htFailed.set(id, { atS: nowS, forS });
+    }
     const old = reuse();
     if (old !== undefined) return old;
     throw e;
@@ -528,7 +555,10 @@ function getClock(row: HtRow, nowS: number, key: string, deadlineMs: number, req
     return j;
   };
   const ttl = (j: Json) => clockTtlS(j, row, nowS);
-  return required ? htRequired(`clock:${row.gameId}`, name, nowS, ttl, load) : htBest(`clock:${row.gameId}`, nowS, ttl, load);
+  const id = `clock:${row.gameId}`;
+  if (!required) return htBest(id, nowS, ttl, load);
+  // Required = not final and within 3 h of the start, i.e. pre-soon or live: an away game gets the soft backoff and reuse.
+  return row.home ? htRequired(id, name, nowS, ttl, load) : htRequired(id, name, nowS, ttl, load, AWAY_CLOCK_REUSE_S, true);
 }
 
 /** The most recently fetched cached body whose id starts with `prefix`, else null. */

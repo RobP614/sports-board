@@ -245,10 +245,14 @@ const HOUR_S = 3600;
  * hold every later build hostage (two boards, so concurrent builds are rare and a duplicate fetch is cheap).
  */
 let webCache: { parsed: ReturnType<typeof parseAmerksGames>; atS: number } | null = null;
+/** nowS of the last failed fetch or parse: no request for WEB_BACKOFF_S after it (both sources down: not every build). */
+let webFailedAtS: number | null = null;
+const WEB_BACKOFF_S = 60;
 
 /** Test hook. */
 export function _resetWebCache(): void {
   webCache = null;
+  webFailedAtS = null;
 }
 
 /** SPEC §7.3: 60 min; 10 min from 2 h to 4 h after a listed scheduled start (the final is due). */
@@ -262,6 +266,7 @@ async function load(nowS: number): Promise<ReturnType<typeof parseAmerksGames>> 
   const timer = setTimeout(() => ctrl.abort(), WEB_TIMEOUT_MS);
   // Rejects on abort, so a fetch or body read that ignores the signal still ends at the timeout.
   const aborted = new Promise<never>((_, reject) => ctrl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+  aborted.catch(() => undefined); // an abort after the race settled (e.g. during body cancel) is not an unhandled rejection
   let html: string;
   try {
     let res: Response;
@@ -293,14 +298,21 @@ async function load(nowS: number): Promise<ReturnType<typeof parseAmerksGames>> 
   return parseAmerksGames(html, nowS);
 }
 
-/** Amerks block from amerks.com. Throws on any failure (fetch, HTTP, parse) so the caller serves last-good. */
+/** Amerks block from amerks.com. Throws on any failure (fetch, HTTP, parse; then "backing off" for 60 s) so the caller serves last-good. */
 export async function fetchRocWeb(nowS: number): Promise<HockeyBlock> {
   let parsed: ReturnType<typeof parseAmerksGames>;
   if (webCache && nowS >= webCache.atS && nowS < webCache.atS + ttlS(webCache.parsed, nowS)) {
     parsed = webCache.parsed;
   } else {
-    parsed = await load(nowS);
+    if (webFailedAtS !== null && nowS >= webFailedAtS && nowS - webFailedAtS < WEB_BACKOFF_S) throw new Error("amerks.com: backing off");
+    try {
+      parsed = await load(nowS);
+    } catch (e) {
+      webFailedAtS = nowS;
+      throw e;
+    }
     webCache = { parsed, atS: nowS };
+    webFailedAtS = null;
   }
   return mapRocWeb(parsed, nowS);
 }

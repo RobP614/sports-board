@@ -262,9 +262,20 @@ describe("fetchRocWeb", () => {
     await expect(fetchRocWeb(NOW)).rejects.toThrow(/amerks\.com: http 503/);
     status = 200;
     body = "<html>maintenance</html>";
-    await expect(fetchRocWeb(NOW)).rejects.toThrow();
+    await expect(fetchRocWeb(NOW + 60)).rejects.toThrow();
     body = excerpt;
-    await expect(fetchRocWeb(NOW)).resolves.toMatchObject({ src: "web" });
+    await expect(fetchRocWeb(NOW + 120)).resolves.toMatchObject({ src: "web" });
     expect(calls).toHaveLength(3);
+  });
+
+  it("C. a failure backs off 60 s without a request", async () => {
+    status = 503;
+    await expect(fetchRocWeb(NOW)).rejects.toThrow(/^amerks\.com: http 503$/);
+    status = 200;
+    await expect(fetchRocWeb(NOW + 20)).rejects.toThrow(/^amerks\.com: backing off$/);
+    await expect(fetchRocWeb(NOW + 59)).rejects.toThrow(/^amerks\.com: backing off$/);
+    expect(calls).toHaveLength(1);
+    await expect(fetchRocWeb(NOW + 60)).resolves.toMatchObject({ src: "web" });
+    expect(calls).toHaveLength(2);
   });
 });
