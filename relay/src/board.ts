@@ -34,7 +34,7 @@ export interface BoardResponse {
   roc: HockeyBlock;
 }
 
-export const MIN_POLL_S = 5;
+export const MIN_POLL_S = 3;
 export const MAX_POLL_S = 21600;
 
 export function emptyHockey(src: HockeySrc): HockeyBlock {

@@ -43,7 +43,7 @@ struct BillsState {
   char nextTv[8] = "";
   int64_t nextKickoff = 0;   // epoch seconds, 0 = unknown
 
-  int poll = 30;             // seconds until the next poll (clamped to 5..21600)
+  int poll = 30;             // seconds until the next poll (clamped to 3..21600)
   int64_t ts = 0;            // relay time, epoch seconds, 0 = unknown
   bool stale = false;
 };
@@ -59,7 +59,7 @@ bool parseBoard(const char *json, size_t len, BillsState &out);
 // One /board body, each block parsed independently (SPEC 7.1).
 struct BoardState {
   int64_t ts = 0;            // relay time, epoch seconds, 0 = unknown
-  int poll = 30;             // clamped to 5..21600
+  int poll = 30;             // clamped to 3..21600
   bool billsOk = false;      // the bills block parsed
   BillsState bills;
   HockeyState sabres, roc;   // valid=false when the block is missing or bad
@@ -87,7 +87,7 @@ const char *quarterText(const char *q);
 // "2ND & 7" -> "2ND AND 7". If the result is wider than maxWidth px (B8), " AND" is dropped
 // ("4TH & GOAL" -> "4TH GOAL"). Output is NUL-terminated and truncated to outSize.
 void downLineText(const char *dd, char *out, size_t outSize, int maxWidth = 62);
-// Clamp the relay's poll hint to 5..21600 s.
+// Clamp the relay's poll hint to 3..21600 s.
 int clampPollSeconds(int poll);
 // "none" / "pre" / "in" / "post"
 const char *gameStateName(GameState s);

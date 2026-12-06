@@ -42,7 +42,7 @@ struct HockeyState {
   char nextAbbr[6] = "";
   uint32_t nextBg = COLOR_GRAY;
 
-  int poll = 30;                 // clamped to 5..21600
+  int poll = 30;                 // clamped to 3..21600
   char src[6] = "";              // nhl | espn | ht | web
   bool stale = false;
 };

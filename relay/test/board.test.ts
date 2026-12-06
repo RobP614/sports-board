@@ -43,7 +43,8 @@ describe("composeBoard", () => {
 
   it("poll_is_min", () => {
     expect(mk(900, 10, 21600).poll).toBe(10);
-    expect(mk(1, 2, 3).poll).toBe(5);
+    expect(mk(1, 2, 3).poll).toBe(3);
+    expect(mk(900, 3, 900).poll).toBe(3);
     expect(mk(99999, 99999, 99999).poll).toBe(21600);
   });
 

@@ -624,12 +624,13 @@ static void test_parse_extras() {
   BillsState s = parseStr("{\"state\":\"in\",\"stale\":true,\"unknown\":{\"a\":[1,2,3]},\"poll\":1,"
                           "\"ts\":1796590000,\"opp\":{\"abbr\":\"WAYTOOLONGABBR\",\"bg\":\"#00FF10\"}}");
   TEST_ASSERT_TRUE(s.stale);
-  TEST_ASSERT_EQUAL(5, s.poll);   // clamped up
+  TEST_ASSERT_EQUAL(3, s.poll);   // clamped up
   TEST_ASSERT_EQUAL_INT64(1796590000, s.ts);
   TEST_ASSERT_EQUAL_STRING("WAYTO", s.oppAbbr);   // truncated to the buffer, still terminated
   TEST_ASSERT_EQUAL_HEX32(0x00FF10, s.oppBg);
   TEST_ASSERT_EQUAL(21600, parseStr("{\"state\":\"none\",\"poll\":99999999}").poll);
-  TEST_ASSERT_EQUAL(5, clampPollSeconds(-3));
+  TEST_ASSERT_EQUAL(3, clampPollSeconds(-3));
+  TEST_ASSERT_EQUAL(3, clampPollSeconds(3));
   TEST_ASSERT_EQUAL(10, clampPollSeconds(10));
 }
 
@@ -2686,7 +2687,7 @@ void test_board_uses_top_level_poll_and_ts() {
   // top-level poll goes through the clamp
   const char *k = R"({"ts":5,"poll":1,"bills":{"state":"none","poll":900,"ts":7}})";
   TEST_ASSERT_TRUE(parseBoard(k, strlen(k), s));
-  TEST_ASSERT_EQUAL(5, s.poll);
+  TEST_ASSERT_EQUAL(3, s.poll);
   TEST_ASSERT_EQUAL_INT64(5, s.ts);
   // no top-level values: the block's stay
   const char *m = R"({"bills":{"state":"none","poll":900,"ts":7,"stale":true}})";
@@ -3288,7 +3289,7 @@ void test_hockey_wrong_types_and_long_strings() {
   TEST_ASSERT_EQUAL(16, (int)strlen(s.who));
   // Block poll below the floor is clamped.
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","poll":1})", b));
-  TEST_ASSERT_EQUAL(5, b.sabres.poll);
+  TEST_ASSERT_EQUAL(3, b.sabres.poll);
 }
 
 void test_hockey_team_style_values() {

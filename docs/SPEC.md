@@ -220,10 +220,10 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - Overturned goals may be celebrated, then waved off; accepted.
 
 ### 7.3 Poll schedule
-Each block computes its own `poll`; the top-level `poll` is the minimum (board clamps 5..21600).
+Each block computes its own `poll`; the top-level `poll` is the minimum (relay and board clamp 3..21600).
 | Block state | `poll` |
 |---|---|
-| `in`, Bills | 5 s |
+| `in`, Bills | 3 s |
 | `in`, Sabres | 10 s |
 | `in`, Amerks away (`detail:true`) | 20 s |
 | `in`, Amerks home (`detail:false`) | 300 s; 120 s once 2 h 15 min past the start |
