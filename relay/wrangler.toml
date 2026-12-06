@@ -1,6 +1,8 @@
 name = "sports-board-relay"
 main = "src/index.ts"
 compatibility_date = "2026-08-01"
+# Smaller bundle = less cold-start CPU (1.15 MB -> about 0.6 MB; FIELD_NOTES ahl §11).
+minify = true
 
 # Fixture HTML (the dev-only Amerks mock) is imported as a string.
 [[rules]]

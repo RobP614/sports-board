@@ -155,3 +155,9 @@ The live strings (`progress`, `progress_short`, `period_name` "SO") and the R3 i
 - **Cold isolate:** 14-29 ms, each with 3 HockeyTech calls. 6 of the 10 requests landed on a cold isolate.
 - **Summary:** average 14.7 ms (was 19), max 29 ms, wall max 517 ms. All outcomes `ok`.
 - **What is left is cold start:** the bundle is 1.15 MB because the mocks are wrapped lazily but still shipped, plus first `Intl` and the HockeyTech refetch. `minify = true` would roughly halve the bundle (628 KB). It isn't done: it's a config change, for later.
+
+**After `minify = true` (deploy cefed9c0; bundle 629 KB; 9 requests, 60 s apart):**
+- **Cold:** 14-27 ms (7 of 9 requests). Before minify it was 14-29 ms.
+- **Warm:** 5-9 ms.
+- **Summary:** average 17.6 ms. All outcomes `ok`.
+- **Conclusion:** minify barely moved cold CPU. The cold cost is refilling every cache: three HockeyTech fetches plus the ESPN/NHL bodies and first `Intl`, not script size. With 60 s spacing most requests land on a cold isolate.
