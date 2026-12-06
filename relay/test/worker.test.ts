@@ -502,6 +502,10 @@ describe("GET /board roc block (HockeyTech -> amerks.com -> last-good)", () => {
     expect(up.calls).toContain(AMERKS_URL);
     const warn = spies[1].mock.calls.map((c) => c.join(" "));
     expect(warn).toContain("roc: HockeyTech failed, trying amerks.com: ht schedule: not JSON");
+    const logs = spies[0].mock.calls.map((c) => c.join(" "));
+    expect(logs).toContain("ht call schedule"); // key-free call counting for the deploy check
+    expect(logs).toContain("web call");
+    for (const line of logs.filter((l) => l.startsWith("ht call") || l === "web call")) expect(line).toMatch(/^(ht call (schedule|standings|clock \d+|summary \d+)|web call)$/);
     for (const spy of spies) {
       const text = JSON.stringify(spy.mock.calls);
       expect(text).not.toContain(KEY);

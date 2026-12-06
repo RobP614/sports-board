@@ -240,14 +240,15 @@ const TTL_S = 3600;
 const TTL_FINAL_DUE_S = 600;
 const HOUR_S = 3600;
 
-/** Parsed page, per isolate. Only successful parses are stored. */
+/**
+ * Parsed page, per isolate. Only successful parses are stored. No in-flight sharing: a fetch that never settled would
+ * hold every later build hostage (two boards, so concurrent builds are rare and a duplicate fetch is cheap).
+ */
 let webCache: { parsed: ReturnType<typeof parseAmerksGames>; atS: number } | null = null;
-let webInflight: Promise<ReturnType<typeof parseAmerksGames>> | null = null;
 
 /** Test hook. */
 export function _resetWebCache(): void {
   webCache = null;
-  webInflight = null;
 }
 
 /** SPEC §7.3: 60 min; 10 min from 2 h to 4 h after a listed scheduled start (the final is due). */
@@ -259,15 +260,21 @@ function ttlS(parsed: ReturnType<typeof parseAmerksGames>, nowS: number): number
 async function load(nowS: number): Promise<ReturnType<typeof parseAmerksGames>> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), WEB_TIMEOUT_MS);
+  // Rejects on abort, so a fetch or body read that ignores the signal still ends at the timeout.
+  const aborted = new Promise<never>((_, reject) => ctrl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
   let html: string;
   try {
     let res: Response;
     try {
-      res = await fetch(AMERKS_URL, {
-        signal: ctrl.signal,
-        redirect: "follow",
-        headers: { "User-Agent": UPSTREAM_HEADERS["User-Agent"], Accept: "text/html" },
-      });
+      console.log("web call"); // key-free call count for the deploy check
+      res = await Promise.race([
+        fetch(AMERKS_URL, {
+          signal: ctrl.signal,
+          redirect: "follow",
+          headers: { "User-Agent": UPSTREAM_HEADERS["User-Agent"], Accept: "text/html" },
+        }),
+        aborted,
+      ]);
     } catch {
       throw new Error(ctrl.signal.aborted ? "amerks.com: timeout" : "amerks.com: fetch failed");
     }
@@ -276,7 +283,7 @@ async function load(nowS: number): Promise<ReturnType<typeof parseAmerksGames>> 
       throw new Error(`amerks.com: http ${res.status}`);
     }
     try {
-      html = await res.text();
+      html = await Promise.race([res.text(), aborted]);
     } catch {
       throw new Error(ctrl.signal.aborted ? "amerks.com: timeout" : "amerks.com: read failed");
     }
@@ -292,13 +299,8 @@ export async function fetchRocWeb(nowS: number): Promise<HockeyBlock> {
   if (webCache && nowS >= webCache.atS && nowS < webCache.atS + ttlS(webCache.parsed, nowS)) {
     parsed = webCache.parsed;
   } else {
-    webInflight ??= load(nowS)
-      .then((p) => {
-        webCache = { parsed: p, atS: nowS };
-        return p;
-      })
-      .finally(() => (webInflight = null));
-    parsed = await webInflight;
+    parsed = await load(nowS);
+    webCache = { parsed, atS: nowS };
   }
   return mapRocWeb(parsed, nowS);
 }

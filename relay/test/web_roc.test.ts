@@ -217,6 +217,46 @@ describe("fetchRocWeb", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("F1. a first load that never settles does not block a later fetchRocWeb", async () => {
+    const inner = globalThis.fetch;
+    let n = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        n++;
+        if (n === 1) return new Promise<Response>(() => undefined); // never settles, abort or not
+        return inner(input, init);
+      }),
+    );
+    void fetchRocWeb(NOW).catch(() => undefined);
+    const t0 = Date.now();
+    const got = await Promise.race([
+      fetchRocWeb(NOW).then(
+        (b) => b.src,
+        (e: Error) => `rejected: ${e.message}`,
+      ),
+      new Promise<string>((r) => setTimeout(() => r("blocked"), 2000)),
+    ]);
+    expect(got).toBe("web");
+    expect(Date.now() - t0).toBeLessThan(1300);
+    expect(calls).toEqual([AMERKS_URL]);
+  });
+
+  it("F1b. a fetch that ignores the abort signal still times out at 1300 ms", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    const t0 = Date.now();
+    await expect(fetchRocWeb(NOW)).rejects.toThrow(/^amerks\.com: timeout$/);
+    expect(Date.now() - t0).toBeLessThan(1700);
+  });
+
+  it("F8. each real request logs 'web call'; cache hits log nothing", async () => {
+    const log = vi.spyOn(console, "log");
+    await fetchRocWeb(NOW);
+    await fetchRocWeb(NOW + 60);
+    expect(log.mock.calls).toEqual([["web call"]]);
+    log.mockRestore();
+  });
+
   it("HTTP error and unparseable page throw and are not cached", async () => {
     status = 503;
     await expect(fetchRocWeb(NOW)).rejects.toThrow(/amerks\.com: http 503/);

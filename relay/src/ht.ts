@@ -188,9 +188,11 @@ function recordOf(standings: Json | null): string {
 
 const isShootoutText = (x: unknown): boolean => /shoot|^\s*SO\s*$/i.test(str(x));
 
+/** An explicit hasShootout, or at least one shootout attempt listed (empty attempt arrays do not count). */
 function hasShootout(summary: Json | null): boolean {
   const d = summary?.shootoutDetails;
-  return summary?.hasShootout === true || (!!d && typeof d === "object" && (Array.isArray(d.homeTeamShots) || Array.isArray(d.visitingTeamShots)));
+  const some = (xs: unknown): boolean => Array.isArray(xs) && xs.length > 0;
+  return summary?.hasShootout === true || (!!d && typeof d === "object" && (some(d.homeTeamShots) || some(d.visitingTeamShots)));
 }
 
 function perOf(c: Json, summary: Json | null): string {
@@ -219,18 +221,26 @@ const elapsedS = (t: unknown): number => {
   return mt ? Number(mt[1]) * 60 + Number(mt[2]) : -1;
 };
 
-/** Our latest goal by (period, elapsed time) in the summary's periods[].goals[] (shootout attempts are not listed there). */
-function latestGoal(gameId: string, summary: Json | null): HockeyBlock["event"] {
+/** Our goals (with an id) in the summary's periods[].goals[], each with its period entry. */
+function ourGoals(summary: Json | null): { g: Json; per: Json }[] {
   const periods: Json[] = Array.isArray(summary?.periods) ? summary.periods : [];
-  let best: { p: number; t: number; g: Json } | null = null;
+  const out: { g: Json; per: Json }[] = [];
   for (const per of periods) {
     for (const g of Array.isArray(per?.goals) ? per.goals : []) {
       const ours = g?.team?.id === US_NUM || str(g?.team?.id) === US_ID || str(g?.team?.abbreviation) === "ROC";
-      if (!ours || !str(g?.game_goal_id)) continue;
-      const p = goals(g?.period?.id ?? per?.info?.id);
-      const t = elapsedS(g?.time);
-      if (!best || p > best.p || (p === best.p && t >= best.t)) best = { p, t, g };
+      if (ours && str(g?.game_goal_id)) out.push({ g, per });
     }
+  }
+  return out;
+}
+
+/** Our latest goal by (period, elapsed time) in the summary's periods[].goals[] (shootout attempts are not listed there). */
+function latestGoal(gameId: string, summary: Json | null): HockeyBlock["event"] {
+  let best: { p: number; t: number; g: Json } | null = null;
+  for (const { g, per } of ourGoals(summary)) {
+    const p = goals(g?.period?.id ?? per?.info?.id);
+    const t = elapsedS(g?.time);
+    if (!best || p > best.p || (p === best.p && t >= best.t)) best = { p, t, g };
   }
   if (!best) return null;
   return { id: `${gameId}-${str(best.g.game_goal_id)}`, type: "GOAL", who: b8Name(str(best.g?.scoredBy?.lastName)) };
@@ -274,7 +284,8 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
   block.state = state;
   block.home = game.home;
   block.detail = !game.home;
-  const oppCode = game.oppCode || str((game.home ? clock?.visiting_team : clock?.home_team)?.team_code);
+  const upCode = str((game.home ? clock?.visiting_team : clock?.home_team)?.team_code);
+  const oppCode = game.oppCode || (/^[A-Z]{2,4}$/.test(upCode) ? upCode : ""); // an unknown opponent: a plain code or nothing
   block.opp = { abbr: oppCode, score: 0, bg: oppBg("ahl", oppCode) };
   block.poll = rocPoll(state, game.home, start, nowS);
   if (state === "pre") return block;
@@ -329,8 +340,21 @@ export const HT_BUDGET_MS = 2500;
 const SUMMARY_MIN_MS = 500;
 /** A failed best-effort call is not retried for this long (SPEC §7.3 budget: a broken endpoint is not hit every 20 s). */
 const FAIL_BACKOFF_S = 600;
+/** A failed required call (schedule, described game's clock) is not retried for this long... */
+const REQUIRED_BACKOFF_S = 600;
+/** ...or this long when it looks like an invalid or rotated key ("Invalid key." is HTTP 200 and not JSON; or 401/403). */
+const KEY_BACKOFF_S = 1800;
+/** A failed summary is retried soon: it carries the goal event. */
+const SUMMARY_BACKOFF_S = 60;
+/** A summary that does not yet list every goal of ours the clock counts is refetched after this long. */
+const SUMMARY_LAG_TTL_S = 60;
 const HOUR_S = 3600;
 const LONG_TTL_S = 6 * HOUR_S; // schedule, standings, summaries, finished / far-off clocks
+/** While a game of today (or of last night, before 06:00) is this far past its start and not final, the final is due. */
+const FINAL_DUE_S = 9000;
+const SCHEDULE_FINAL_DUE_TTL_S = 900;
+/** A failing schedule answers the last cached one up to this old. */
+const SCHEDULE_REUSE_S = 24 * HOUR_S;
 /** R-P1: the next game's clock is fetched only when it starts within this long. */
 const NEXT_CLOCK_LEAD_S = 24 * HOUR_S;
 const CLOCK_TTL_S = { liveAway: 20, liveHome: 300, preSoon: 60 };
@@ -339,27 +363,27 @@ const CLOCK_TTL_S = { liveAway: 20, liveHome: 300, preSoon: 60 };
  * Upstream memory cache, per isolate. Map keys are key-free ids ("schedule", "clock:1029477", "summary:1029424:4"); the
  * API key never enters a key, a value or a message. Only validated bodies are stored. Entries keep their fetch time, and
  * freshness is judged at lookup against the cached body (a pre-game clock's 6 h drops to 60 s once the start is near).
+ * There is no in-flight sharing: a fetch that never settled would hold every later build hostage (two boards, so
+ * concurrent builds are rare and a duplicate call is cheap).
  */
 const htCache = new Map<string, { json: Json; atMs: number }>();
-/** id -> nowS of the last failure of a best-effort call (required calls are never marked). */
-const htFailed = new Map<string, number>();
-/** id -> the fetch in flight, shared by concurrent builds. */
-const htInflight = new Map<string, Promise<Json>>();
+/** id -> when a call last failed and for how long it is not retried. */
+const htFailed = new Map<string, { atS: number; forS: number }>();
 
 /** Test hook. */
 export function _resetHtCache(): void {
   htCache.clear();
   htFailed.clear();
-  htInflight.clear();
 }
 
-/** Ran out of the build's time budget: not the endpoint's fault, so a best-effort call is not marked failed. */
+/** Ran out of the build's time budget: not the endpoint's fault, so the call is not backed off. */
 class HtBudgetError extends Error {}
 
 /**
  * One HockeyTech call, timed out at min(1500 ms, what is left of the build budget). Errors name the call only (e.g.
  * "ht clock 1029477: http 403"): never the URL (it carries the key) and never the body (gc/modulekit bodies echo the key
- * in Parameters.key). No `cause` is attached for the same reason.
+ * in Parameters.key). No `cause` is attached for the same reason. Each real request logs "ht call <name>" (key-free) so
+ * the deploy check can count calls.
  */
 async function htGet(name: string, query: string, key: string, deadlineMs: number): Promise<Json> {
   const timeoutMs = Math.min(HT_TIMEOUT_MS, deadlineMs - Date.now());
@@ -367,11 +391,14 @@ async function htGet(name: string, query: string, key: string, deadlineMs: numbe
   if (timeoutMs <= 0) throw timeoutErr();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  // Rejects on abort, so a fetch or body read that ignores the signal still ends at the timeout.
+  const aborted = new Promise<never>((_, reject) => ctrl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
   let text: string;
   try {
     let res: Response;
     try {
-      res = await fetch(`${HT_BASE}?${query}&${HT_COMMON}&key=${encodeURIComponent(key)}`, { signal: ctrl.signal, headers: HT_HEADERS });
+      console.log("ht call", name);
+      res = await Promise.race([fetch(`${HT_BASE}?${query}&${HT_COMMON}&key=${encodeURIComponent(key)}`, { signal: ctrl.signal, headers: HT_HEADERS }), aborted]);
     } catch {
       throw ctrl.signal.aborted ? timeoutErr() : new Error(`ht ${name}: fetch failed`);
     }
@@ -380,7 +407,7 @@ async function htGet(name: string, query: string, key: string, deadlineMs: numbe
       throw new Error(`ht ${name}: http ${res.status}`);
     }
     try {
-      text = await res.text();
+      text = await Promise.race([res.text(), aborted]);
     } catch {
       throw ctrl.signal.aborted ? timeoutErr() : new Error(`ht ${name}: read failed`);
     }
@@ -397,39 +424,87 @@ async function htGet(name: string, query: string, key: string, deadlineMs: numbe
   }
 }
 
-/** Cached body for `id` while `ttlS(body)` says it is fresh; else join the fetch in flight, or fetch, validate (throws to reject), store. */
-function htCached(id: string, nowS: number, ttlS: (json: Json) => number, load: () => Promise<Json>): Promise<Json> {
+/** Cached body for `id` while `ttlS(body)` says it is fresh, else undefined. */
+function htFresh(id: string, nowS: number, ttlS: (json: Json) => number): Json | undefined {
   const nowMs = nowS * 1000;
   const hit = htCache.get(id);
-  if (hit && nowMs >= hit.atMs && nowMs < hit.atMs + ttlS(hit.json) * 1000) return Promise.resolve(hit.json);
-  const pending = htInflight.get(id);
-  if (pending) return pending;
-  const p = load()
-    .then((json) => {
-      for (const [k, e] of htCache) if (nowMs - e.atMs >= LONG_TTL_S * 1000) htCache.delete(k); // nothing outlives 6 h
-      for (const [k, at] of htFailed) if (nowS - at >= FAIL_BACKOFF_S) htFailed.delete(k);
-      htCache.set(id, { json, atMs: nowMs });
-      htFailed.delete(id);
-      return json;
-    })
-    .finally(() => htInflight.delete(id));
-  htInflight.set(id, p);
-  return p;
+  return hit && nowMs >= hit.atMs && nowMs < hit.atMs + ttlS(hit.json) * 1000 ? hit.json : undefined;
+}
+
+/** True while `id` is backed off after a failure. */
+function htBackingOff(id: string, nowS: number): boolean {
+  const f = htFailed.get(id);
+  return f !== undefined && nowS >= f.atS && nowS - f.atS < f.forS;
+}
+
+/** Fetch, validate (load throws to reject) and store; a success clears the id's backoff and prunes old entries. */
+async function htLoad(id: string, nowS: number, load: () => Promise<Json>): Promise<Json> {
+  const json = await load();
+  const nowMs = nowS * 1000;
+  for (const [k, e] of htCache) if (nowMs - e.atMs >= (k === "schedule" ? SCHEDULE_REUSE_S : LONG_TTL_S) * 1000) htCache.delete(k);
+  for (const [k, f] of htFailed) if (nowS - f.atS >= f.forS) htFailed.delete(k);
+  htCache.set(id, { json, atMs: nowMs });
+  htFailed.delete(id);
+  return json;
 }
 
 /**
- * Best-effort call: never throws. After a failure the call is skipped for FAIL_BACKOFF_S (budget cut-offs excepted); while
+ * Best-effort call: never throws. After a failure the call is skipped for `backoffS` (budget cut-offs excepted); while
  * skipped or failed it answers the last cached body, if any, else null.
  */
-async function htBest(id: string, nowS: number, ttlS: (json: Json) => number, load: () => Promise<Json>): Promise<Json | null> {
-  const failedAt = htFailed.get(id);
-  if (failedAt !== undefined && nowS >= failedAt && nowS - failedAt < FAIL_BACKOFF_S) return htCache.get(id)?.json ?? null;
+async function htBest(id: string, nowS: number, ttlS: (json: Json) => number, load: () => Promise<Json>, backoffS = FAIL_BACKOFF_S): Promise<Json | null> {
+  const fresh = htFresh(id, nowS, ttlS);
+  if (fresh !== undefined) return fresh;
+  if (htBackingOff(id, nowS)) return htCache.get(id)?.json ?? null;
   try {
-    return await htCached(id, nowS, ttlS, load);
+    return await htLoad(id, nowS, load);
   } catch (e) {
-    if (!(e instanceof HtBudgetError)) htFailed.set(id, nowS);
+    if (!(e instanceof HtBudgetError)) htFailed.set(id, { atS: nowS, forS: backoffS });
     return htCache.get(id)?.json ?? null;
   }
+}
+
+const looksLikeBadKey = (e: unknown): boolean => e instanceof Error && /: (?:not JSON|http 40[13])$/.test(e.message);
+
+/**
+ * Required call: throws so the caller can fall back. After a failure (budget cut-offs excepted) no request is made for
+ * 10 min, 30 min when the failure looks like a bad key; meanwhile it throws "ht <name>: backing off". With `reuseS`, a
+ * failing or backed-off call answers the last cached body up to that old instead of throwing.
+ */
+async function htRequired(id: string, name: string, nowS: number, ttlS: (json: Json) => number, load: () => Promise<Json>, reuseS = 0): Promise<Json> {
+  const fresh = htFresh(id, nowS, ttlS);
+  if (fresh !== undefined) return fresh;
+  const reuse = (): Json | undefined => {
+    const hit = htCache.get(id);
+    return hit && reuseS > 0 && nowS * 1000 >= hit.atMs && nowS * 1000 - hit.atMs < reuseS * 1000 ? hit.json : undefined;
+  };
+  if (htBackingOff(id, nowS)) {
+    const old = reuse();
+    if (old !== undefined) return old;
+    throw new Error(`ht ${name}: backing off`);
+  }
+  try {
+    return await htLoad(id, nowS, load);
+  } catch (e) {
+    if (!(e instanceof HtBudgetError)) htFailed.set(id, { atS: nowS, forS: looksLikeBadKey(e) ? KEY_BACKOFF_S : REQUIRED_BACKOFF_S });
+    const old = reuse();
+    if (old !== undefined) return old;
+    throw e;
+  }
+}
+
+/** Schedule TTL: 15 min while a final is due (a game of today or last night, 2.5 h past its start, not final), else 6 h. */
+function scheduleTtlS(json: Json, nowS: number): number {
+  let rows: HtRow[];
+  try {
+    rows = parseSchedule(json, nowS);
+  } catch {
+    return 0;
+  }
+  const today = etDateKey(nowS);
+  const yesterday = etHour(nowS) < POST_UNTIL_HOUR ? etDateKey(nowS - 86400) : null;
+  const due = rows.some((r) => !r.final && (r.dateKey === today || r.dateKey === yesterday) && nowS > r.guessStartS + FINAL_DUE_S);
+  return due ? SCHEDULE_FINAL_DUE_TTL_S : LONG_TTL_S;
 }
 
 /** Clock TTL from the cached clock's own state, else from the schedule row (when the clock carries no state). */
@@ -441,7 +516,8 @@ function clockTtlS(json: Json, row: HtRow, nowS: number): number {
   if (state === "in") return row.home ? CLOCK_TTL_S.liveHome : CLOCK_TTL_S.liveAway;
   const iso = isoS(c?.game_date_iso_8601);
   const start = Number.isFinite(iso) ? iso : row.guessStartS;
-  return start - nowS <= PRE_SOON_S ? CLOCK_TTL_S.preSoon : LONG_TTL_S;
+  if (start - nowS > PRE_SOON_S) return LONG_TTL_S;
+  return row.home ? CLOCK_TTL_S.liveHome : CLOCK_TTL_S.preSoon; // a home game shows no live detail: its 5 min window
 }
 
 function getClock(row: HtRow, nowS: number, key: string, deadlineMs: number, required: boolean): Promise<Json | null> {
@@ -452,24 +528,45 @@ function getClock(row: HtRow, nowS: number, key: string, deadlineMs: number, req
     return j;
   };
   const ttl = (j: Json) => clockTtlS(j, row, nowS);
-  return required ? htCached(`clock:${row.gameId}`, nowS, ttl, load) : htBest(`clock:${row.gameId}`, nowS, ttl, load);
+  return required ? htRequired(`clock:${row.gameId}`, name, nowS, ttl, load) : htBest(`clock:${row.gameId}`, nowS, ttl, load);
+}
+
+/** The most recently fetched cached body whose id starts with `prefix`, else null. */
+function newestCached(prefix: string): Json | null {
+  let best: { json: Json; atMs: number } | null = null;
+  for (const [k, e] of htCache) if (k.startsWith(prefix) && (!best || e.atMs >= best.atMs)) best = e;
+  return best?.json ?? null;
 }
 
 /**
- * Amerks block from HockeyTech. Throws (no key, HTTP error, non-JSON such as "Invalid key.", timeout, bad shape) so the
- * caller can fall back. Required: the schedule, and the described game's clock from 3 h before its start until the
- * schedule says final (failures are not cached; the caller's fallback bounds retries). Everything else is best-effort.
- * The whole build is bounded by `budgetMs` (default HT_BUDGET_MS; /board passes less so its amerks.com fallback still fits).
+ * Amerks block from HockeyTech. Throws (no key, HTTP error, non-JSON such as "Invalid key.", timeout, bad shape, or
+ * "backing off") so the caller can fall back. Required: the schedule, and the described game's clock from 3 h before its
+ * start until the schedule says final. A failed required call is backed off (10 min; 30 min for a bad-key signature) and
+ * a failing schedule answers the last cached one (up to 24 h old). Everything else is best-effort. The whole build is
+ * bounded by `budgetMs` (default HT_BUDGET_MS; /board passes less so its amerks.com fallback still fits).
  */
 export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: number = HT_BUDGET_MS): Promise<HockeyBlock> {
   if (!key) throw new Error("ht: no key");
   const deadlineMs = Date.now() + budgetMs;
+  const scheduleTtl = (j: Json) => scheduleTtlS(j, nowS);
+  // Backing off with nothing to reuse: fail before any request (standings included).
+  const cachedSchedule = htCache.get("schedule");
+  if (htBackingOff("schedule", nowS) && htFresh("schedule", nowS, scheduleTtl) === undefined && !(cachedSchedule && nowS * 1000 - cachedSchedule.atMs < SCHEDULE_REUSE_S * 1000)) {
+    throw new Error("ht schedule: backing off");
+  }
   const [schedule, standings] = await Promise.all([
-    htCached("schedule", nowS, () => LONG_TTL_S, async () => {
-      const j = await htGet("schedule", HT_QUERY.schedule, key, deadlineMs);
-      parseSchedule(j, nowS); // validate before caching (throws on a bad shape)
-      return j;
-    }),
+    htRequired(
+      "schedule",
+      "schedule",
+      nowS,
+      scheduleTtl,
+      async () => {
+        const j = await htGet("schedule", HT_QUERY.schedule, key, deadlineMs);
+        parseSchedule(j, nowS); // validate before caching (throws on a bad shape)
+        return j;
+      },
+      SCHEDULE_REUSE_S,
+    ),
     htBest("standings", nowS, () => LONG_TTL_S, async () => {
       const j = await htGet("standings", HT_QUERY.standings, key, deadlineMs);
       if (!Array.isArray(j?.SiteKit?.Statviewtype)) throw new Error("ht standings: unexpected shape");
@@ -497,12 +594,22 @@ export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: 
     const ours = c ? goals(c.visiting_goal_count) : game.usGoals;
     if (ours > 0 || state === "post") {
       const name = `summary ${game.gameId}`;
-      summary = await htBest(`summary:${game.gameId}:${ours}`, nowS, () => LONG_TTL_S, async () => {
-        if (deadlineMs - Date.now() < SUMMARY_MIN_MS) throw new HtBudgetError(`ht ${name}: no time left`);
-        const j = await htGet(name, HT_QUERY.summary(game.gameId), key, deadlineMs);
-        if (!j || typeof j !== "object" || Array.isArray(j) || (!j.details && !j.periods)) throw new Error(`ht ${name}: unexpected shape`);
-        return j;
-      });
+      // 6 h once it lists every goal of ours the clock counts (or the game is over); a lagging summary is refetched in 60 s.
+      const ttl = (j: Json) => (state === "post" || ourGoals(j).length >= ours ? LONG_TTL_S : SUMMARY_LAG_TTL_S);
+      summary = await htBest(
+        `summary:${game.gameId}:${ours}`,
+        nowS,
+        ttl,
+        async () => {
+          if (deadlineMs - Date.now() < SUMMARY_MIN_MS) throw new HtBudgetError(`ht ${name}: no time left`);
+          const j = await htGet(name, HT_QUERY.summary(game.gameId), key, deadlineMs);
+          if (!j || typeof j !== "object" || Array.isArray(j) || (!j.details && !j.periods)) throw new Error(`ht ${name}: unexpected shape`);
+          return j;
+        },
+        SUMMARY_BACKOFF_S,
+      );
+      // Skipped, failed or backing off: the newest summary of this game (a lower goal count) keeps the event we have.
+      summary ??= newestCached(`summary:${game.gameId}:`);
     }
   }
   return mapRoc({ rows, clock, nextClock, summary, standings }, nowS);

@@ -421,6 +421,7 @@ interface HtUp {
   hang?: boolean;
   fail?: Set<string>; // call kinds ("schedule" | "standings" | "clock" | "summary") answering 404
   delays?: Record<string, number>; // call kind -> answer after this many ms (aborts honoured)
+  schedule?: Json; // schedule body instead of the fixture
 }
 let ht: HtUp;
 const jsonp = (x: unknown): string => `(${JSON.stringify(x)})`;
@@ -432,7 +433,7 @@ function htResponse(call: Call, q: (k: string) => string, href: string): Respons
   if (ht.status) return new Response(`denied ${href}`, { status: ht.status });
   if (ht.raw !== undefined) return new Response(ht.raw, { status: 200 });
   let body: string | null = null;
-  if (kind === "schedule") body = jsonp(scheduleRaw);
+  if (kind === "schedule") body = jsonp(ht.schedule ?? scheduleRaw);
   else if (kind === "standings" && q("type") === "standings") body = JSON.stringify(standingsRaw);
   else if (kind === "clock" && ht.clocks[call.gameId]) body = JSON.stringify(ht.clocks[call.gameId]);
   else if (kind === "summary" && ht.summaries[call.gameId]) body = jsonp(ht.summaries[call.gameId]);
@@ -525,6 +526,7 @@ describe("fetchRoc", () => {
     await expect(fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY)).rejects.toThrow(/^ht schedule: http 403$/);
     ht.status = undefined;
     ht.hang = true;
+    _resetHtCache(); // the 403 backs the schedule off for 30 min
     const err = await fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY).catch((e: Error) => e);
     expect((err as Error).message).toBe("ht schedule: timeout");
     expect(String((err as Error).stack)).not.toContain(KEY);
@@ -651,19 +653,19 @@ describe("fetchRoc", () => {
     expect(standingsCalls()).toBe(2);
   });
 
-  it("fix 1b. a failed summary is backed off too; a required clock failure is not cached", async () => {
+  it("fix 1b. a failed summary is backed off too; a required clock failure is backed off without a request", async () => {
     ht.clocks = { "1029424": j(clock424Live) };
     ht.fail = new Set(["summary"]);
     const t = s("2026-12-02T20:00:00-05:00");
     await fetchRoc(t, KEY);
     await fetchRoc(t + 25, KEY);
     expect(summaryCalls()).toBe(1);
-    // 1029477 at 18:00 Dec 11: unplayed, inside 3 h of its start -> its clock is required: every build retries and throws
+    // 1029477 at 18:00 Dec 11: unplayed, inside 3 h of its start -> its clock is required: it throws, then backs off
     ht.fail = new Set(["clock"]);
     const g = s("2026-12-11T18:00:00-05:00");
     await expect(fetchRoc(g, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
-    await expect(fetchRoc(g + 1, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
-    expect(clockCalls("1029477")).toBe(2);
+    await expect(fetchRoc(g + 1, KEY)).rejects.toThrow(/^ht clock 1029477: backing off$/);
+    expect(clockCalls("1029477")).toBe(1);
   });
 
   it("fix 2. slow schedule + clock: the summary is skipped to stay inside the 2.5 s budget, and retried next build", async () => {
@@ -719,12 +721,238 @@ describe("fetchRoc", () => {
     expect(Date.now() - t0).toBeLessThan(900);
   });
 
-  it("fix 3. concurrent builds share in-flight fetches", async () => {
+  it("fix 3 (superseded by final fix F1). concurrent builds no longer share in-flight fetches: each makes its own calls", async () => {
     const now = s("2026-12-11T12:00:00-05:00");
     const [a, b] = await Promise.all([fetchRoc(now, KEY), fetchRoc(now, KEY)]);
     expect(a).toEqual(b);
+    expect(scheduleCalls()).toBe(2);
+  });
+});
+
+/* ---------- final whole-branch review fixes ---------- */
+
+/** The schedule body before 1029448 (Dec 5, 17:05 home vs BEL) was played. */
+const schedule448Unplayed = (): Json => {
+  const raw = j(scheduleRaw);
+  const item = raw[0].sections[0].data.find((x: Json) => x.row.game_id === "1029448");
+  Object.assign(item.row, { game_status: "5:05 pm EST", home_goal_count: "-", visiting_goal_count: "-" });
+  return raw;
+};
+const clock448As = (state: "pre" | "in" | "post"): Json => {
+  const c = j(clock448);
+  if (state === "pre") Object.assign(c.GC.Clock, { status: "1", started: "0", final: "0", period: "1", game_clock: "00:20:00", progress: " 5:05 PM", home_goal_count: "0", visiting_goal_count: "0" });
+  if (state === "in") Object.assign(c.GC.Clock, { status: "2", started: "1", final: "0", period: "2", game_clock: "00:08:05", progress: "08:05 2nd", home_goal_count: "2", visiting_goal_count: "1" });
+  return c;
+};
+/** sum424 without ROC's 4th goal (155634 McDonough, 2nd 8:02): the summary lagging the clock by one goal. */
+const sum424Lagging = (): Json => {
+  const sm = j(sum424);
+  for (const p of sm.periods) p.goals = p.goals.filter((g: Json) => g.game_goal_id !== "155634");
+  return sm;
+};
+const live424 = (ours: string): Json => {
+  const c = j(clock424Live);
+  c.GC.Clock.visiting_goal_count = ours;
+  return c;
+};
+
+describe("final review fixes (fetchRoc)", () => {
+  beforeEach(() => {
+    _resetHtCache();
+    ht = { calls: [], clocks: { "1029477": j(clock477) }, summaries: {} };
+    installHtStub();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("F1. a first load that never settles does not block a later fetchRoc(…, 1600)", async () => {
+    const now = s("2026-12-11T12:00:00-05:00");
+    const inner = globalThis.fetch;
+    let n = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        n++;
+        if (n === 1) return new Promise<Response>(() => undefined); // the first schedule call never settles, abort or not
+        return inner(input, init);
+      }),
+    );
+    void fetchRoc(now, KEY, 1600).catch(() => undefined);
+    const t0 = Date.now();
+    const got = await Promise.race([
+      fetchRoc(now, KEY, 1600).then(
+        (b) => b.state,
+        (e: Error) => `rejected: ${e.message}`,
+      ),
+      new Promise<string>((r) => setTimeout(() => r("blocked"), 2500)),
+    ]);
+    expect(got).toBe("pre");
+    expect(Date.now() - t0).toBeLessThan(1700);
+    expect(scheduleCalls()).toBe(1); // the later build's own schedule request (the stuck one never reached the stub)
+  });
+
+  it("F2. 'Invalid key.': 180 builds 20 s apart (1 h) make <= 3 schedule requests, then back off without a request", async () => {
+    ht.raw = "Invalid key.";
+    const t0 = s("2026-12-08T12:00:00-05:00");
+    const msgs = new Set<string>();
+    for (let i = 0; i < 180; i++) msgs.add(((await fetchRoc(t0 + i * 20, KEY, 1600).catch((e: Error) => e)) as Error).message);
+    expect(scheduleCalls()).toBeLessThanOrEqual(3);
+    expect(ht.calls.length).toBeLessThanOrEqual(6); // standings is not hit while the schedule backs off
+    expect([...msgs].sort()).toEqual(["ht schedule: backing off", "ht schedule: not JSON"]);
+  });
+
+  it("F2b. HTTP 500 backs off 10 min, HTTP 403 30 min", async () => {
+    const t0 = s("2026-12-08T12:00:00-05:00");
+    ht.status = 500;
+    await expect(fetchRoc(t0, KEY)).rejects.toThrow(/^ht schedule: http 500$/);
+    await expect(fetchRoc(t0 + 599, KEY)).rejects.toThrow(/^ht schedule: backing off$/);
     expect(scheduleCalls()).toBe(1);
-    expect(standingsCalls()).toBe(1);
+    ht.status = 403;
+    await expect(fetchRoc(t0 + 600, KEY)).rejects.toThrow(/^ht schedule: http 403$/);
+    expect(scheduleCalls()).toBe(2);
+    await expect(fetchRoc(t0 + 600 + 1799, KEY)).rejects.toThrow(/^ht schedule: backing off$/);
+    expect(scheduleCalls()).toBe(2);
+    ht.status = undefined;
+    expect((await fetchRoc(t0 + 600 + 1800, KEY)).next?.abbr).toBe("HFD");
+    expect(scheduleCalls()).toBe(3);
+  });
+
+  it("F2c. a failing schedule reuses the last cached one (any age up to 24 h) and is retried only after the backoff", async () => {
+    const t0 = s("2026-12-08T12:00:00-05:00");
+    await fetchRoc(t0, KEY);
+    ht.status = 500;
+    const t1 = t0 + 7 * 3600; // past the 6 h TTL
+    expect((await fetchRoc(t1, KEY)).next?.abbr).toBe("HFD");
+    expect(scheduleCalls()).toBe(2);
+    expect((await fetchRoc(t1 + 599, KEY)).next?.abbr).toBe("HFD");
+    expect(scheduleCalls()).toBe(2);
+    expect((await fetchRoc(t1 + 600, KEY)).next?.abbr).toBe("HFD");
+    expect(scheduleCalls()).toBe(3);
+    // older than 24 h: no reuse
+    _resetHtCache();
+    ht.status = undefined;
+    await fetchRoc(t0, KEY);
+    ht.status = 500;
+    await expect(fetchRoc(t0 + 24 * 3600, KEY)).rejects.toThrow(/^ht schedule: http 500$/);
+  });
+
+  it("F2d. a failing required clock backs off too (10 min; 30 min for 'not JSON')", async () => {
+    ht.fail = new Set(["clock"]);
+    const g = s("2026-12-11T18:00:00-05:00"); // 1 h before HFD: the clock is required
+    await expect(fetchRoc(g, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
+    await expect(fetchRoc(g + 20, KEY)).rejects.toThrow(/^ht clock 1029477: backing off$/);
+    await expect(fetchRoc(g + 599, KEY)).rejects.toThrow(/^ht clock 1029477: backing off$/);
     expect(clockCalls("1029477")).toBe(1);
+    ht.fail = undefined;
+    expect((await fetchRoc(g + 600, KEY)).state).toBe("pre");
+    expect(clockCalls("1029477")).toBe(2);
+  });
+
+  it("F3. a summary lagging the clock: its latest goal now, refetched after 60 s, then the new goal (6 h once caught up)", async () => {
+    const t = s("2026-12-02T20:00:00-05:00");
+    ht.clocks = { "1029424": live424("4") };
+    ht.summaries = { "1029424": sum424Lagging() };
+    expect((await fetchRoc(t, KEY)).event).toEqual({ id: "1029424-155632", type: "GOAL", who: "KUNTAR" });
+    ht.summaries = { "1029424": j(sum424) };
+    expect((await fetchRoc(t + 40, KEY)).event?.id).toBe("1029424-155632");
+    expect(summaryCalls()).toBe(1);
+    expect((await fetchRoc(t + 60, KEY)).event).toEqual({ id: "1029424-155634", type: "GOAL", who: "MCDONOUGH" });
+    expect(summaryCalls()).toBe(2);
+    await fetchRoc(t + 200, KEY);
+    expect(summaryCalls()).toBe(2);
+  });
+
+  it("F3b. a failing summary keeps the previous summary's event and is retried after 60 s", async () => {
+    const t = s("2026-12-02T20:00:00-05:00");
+    ht.clocks = { "1029424": live424("3") };
+    ht.summaries = { "1029424": sum424Lagging() };
+    expect((await fetchRoc(t, KEY)).event?.id).toBe("1029424-155632");
+    ht.clocks = { "1029424": live424("4") };
+    ht.fail = new Set(["summary"]);
+    expect((await fetchRoc(t + 25, KEY)).event?.id).toBe("1029424-155632");
+    expect(summaryCalls()).toBe(2);
+    expect((await fetchRoc(t + 50, KEY)).event?.id).toBe("1029424-155632");
+    expect(summaryCalls()).toBe(2);
+    ht.fail = undefined;
+    ht.summaries = { "1029424": j(sum424) };
+    expect((await fetchRoc(t + 85, KEY)).event?.id).toBe("1029424-155634");
+    expect(summaryCalls()).toBe(3);
+  });
+
+  it("F4. a home game night built every 20 s: pre 3 h + 2.5 h live + 30 min post <= 70 HockeyTech calls; to 06:00 adds only 6-hourly refreshes", async () => {
+    const start = s("2026-12-05T17:05:00-05:00");
+    const end = start + 9000;
+    ht.schedule = schedule448Unplayed();
+    let last = "";
+    let inWindow = -1;
+    for (let t = start - 3 * 3600; t < s("2026-12-06T06:00:00-05:00"); t += 20) {
+      if (t >= end + 1800 && inWindow < 0) inWindow = ht.calls.length;
+      ht.clocks = { "1029448": clock448As(t < start ? "pre" : t < end ? "in" : "post") };
+      if (t >= end) ht.schedule = undefined; // the final reaches the schedule with the clock
+      last = (await fetchRoc(t, KEY, 1600)).state;
+    }
+    expect(last).toBe("post");
+    expect(inWindow).toBeLessThanOrEqual(70); // 36 pre clocks + 30 live + 1 final + schedule 2 + standings 1
+    expect(ht.calls.length).toBeLessThanOrEqual(inWindow + 4); // overnight: standings, schedule, final clock at 6 h
+    expect(clockCalls("1029448")).toBeLessThanOrEqual(68);
+    expect(summaryCalls()).toBe(0);
+  });
+
+  it("F5. post until 06:00 survives midnight when the cached schedule predates the final (15 min refresh)", async () => {
+    ht.schedule = schedule448Unplayed();
+    ht.clocks = { "1029448": clock448As("in") };
+    expect((await fetchRoc(s("2026-12-05T19:00:00-05:00"), KEY)).state).toBe("in");
+    expect((await fetchRoc(s("2026-12-05T19:30:00-05:00"), KEY)).state).toBe("in"); // < 2.5 h past the start: 6 h TTL
+    expect(scheduleCalls()).toBe(1);
+    ht.schedule = undefined; // the schedule now shows the final
+    ht.clocks = { "1029448": clock448As("post") };
+    const b = await fetchRoc(s("2026-12-06T00:30:00-05:00"), KEY);
+    expect(b).toMatchObject({ state: "post", home: true, us: { score: 3 }, opp: { abbr: "BEL", score: 4 } });
+    expect(scheduleCalls()).toBe(2);
+  });
+
+  it("F8. every real HockeyTech request logs 'ht call <name>' (key-free); cache hits log nothing", async () => {
+    const log = vi.spyOn(console, "log");
+    const now = s("2026-12-11T12:00:00-05:00");
+    await fetchRoc(now, KEY);
+    const lines = log.mock.calls.map((c) => c.join(" ")).sort();
+    expect(lines).toEqual(["ht call clock 1029477", "ht call schedule", "ht call standings"]);
+    await fetchRoc(now + 60, KEY);
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(KEY);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("lscluster");
+  });
+});
+
+describe("final review fixes (mapRoc)", () => {
+  it("F6. empty shootoutDetails arrays (hasShootout false) do not force SO", () => {
+    const now = s("2026-12-02T21:30:00-05:00");
+    const r = rowsAt("2026-12-02T21:30:00-05:00", ["1029424", "1029448"]);
+    const c = j(clock424Live);
+    Object.assign(c.GC.Clock, { period: "4", period_name: "OT", progress: "04:40 OT", game_clock: "00:04:40" });
+    const sm = j(sum424);
+    sm.hasShootout = false;
+    sm.shootoutDetails = { homeTeamShots: [], visitingTeamShots: [], winningTeam: null };
+    expect(mapRoc(inputs({ rows: r, clock: c, summary: sm }), now)).toMatchObject({ per: "OT", clock: "4:40", so: null });
+    sm.hasShootout = true;
+    expect(mapRoc(inputs({ rows: r, clock: c, summary: sm }), now).per).toBe("SO");
+  });
+
+  it("F7. an unknown opponent's upstream team_code is used only when it is 2-4 capital letters", () => {
+    const now = s("2026-12-02T20:00:00-05:00");
+    const r = rowsAt("2026-12-02T20:00:00-05:00", ["1029424", "1029448"]).map((x) => (x.gameId === "1029424" ? { ...x, oppCode: "" } : x));
+    const at = (team_code: unknown) => {
+      const c = j(clock424Live);
+      c.GC.Clock.home_team = { ...c.GC.Clock.home_team, team_code };
+      return mapRoc(inputs({ rows: r, clock: c }), now).opp.abbr;
+    };
+    expect(at("XYZ")).toBe("XYZ");
+    expect(at("CL")).toBe("CL");
+    expect(at("<b>CLE</b>")).toBe("");
+    expect(at("cle")).toBe("");
+    expect(at("ABCDE")).toBe("");
+    expect(at(42)).toBe("");
   });
 });
