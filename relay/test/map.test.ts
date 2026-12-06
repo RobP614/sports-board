@@ -377,3 +377,31 @@ describe("redZoneOver", () => {
     expect(redZoneOver({}, "NE")).toBe(false);
   });
 });
+
+describe("redZoneOver: stoppages and the missing spot", () => {
+  const snap = { type: { text: "Rush" }, start: { team: { id: "2" } }, end: { team: { id: "2" } } };
+  const tv = { id: "9", type: { text: "Official Timeout" }, start: { team: { id: "2" } }, end: { team: { id: "2" } } };
+  const summaryWith = (...plays: Json[]): Json => ({
+    drives: { previous: [{ plays: plays.map((p, i) => ({ id: `401${i + 1}`, sequenceNumber: String((i + 1) * 100), ...p })) }] },
+  });
+
+  it("isRedZone with no possessionText is over", () => {
+    expect(redZoneOver({ lastPlay: snap, isRedZone: true }, "NE")).toBe(true);
+    expect(redZoneOver({ lastPlay: snap, isRedZone: true, possessionText: "" }, "NE")).toBe(true);
+    expect(redZoneOver({ lastPlay: snap, isRedZone: true, possessionText: "NE 8" }, "NE")).toBe(false);
+  });
+  it("a stoppage lastPlay is skipped: the latest real play in the summary decides", () => {
+    const sit = { lastPlay: tv, isRedZone: true, possessionText: "NE 8" };
+    for (const t of ["Official Timeout", "Timeout", "Two-minute warning", "End Period", "End of Half"]) {
+      expect(redZoneOver({ ...sit, lastPlay: { ...tv, type: { text: t } } }, "NE", summaryWith({ ...snap, type: { text: "Passing Touchdown" } })), t).toBe(true);
+    }
+    expect(redZoneOver(sit, "NE", summaryWith({ ...snap, type: { text: "Passing Touchdown" } }, tv))).toBe(true);
+    expect(redZoneOver(sit, "NE", summaryWith({ ...snap, type: { text: "Kickoff" } }, snap, tv))).toBe(false); // a snap after the kick
+    expect(redZoneOver(sit, "NE", summaryWith(tv))).toBe(false); // only stoppages: falls back to lastPlay
+    expect(redZoneOver(sit, "NE")).toBe(false); // no summary: plain lastPlay rules
+  });
+  it("a real lastPlay wins over an older summary", () => {
+    const sit = { lastPlay: snap, isRedZone: true, possessionText: "NE 8" };
+    expect(redZoneOver(sit, "NE", summaryWith({ ...snap, type: { text: "Pass Interception Return" } }))).toBe(false);
+  });
+});

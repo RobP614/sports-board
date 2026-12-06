@@ -381,12 +381,45 @@ function eventFromLastPlay(situation: Json, bufId: string): EventOut | null {
 
 const RED_ZONE_OVER_RE = /field goal|extra point|two-point|kickoff|touchdown|interception|punt|safety|turnover/i;
 
+/** Administrative plays: the clock stops but nothing happens on the field (ESPN logs one after nearly every score). */
+const STOPPAGE_RE = /^(official timeout|timeout|two-minute warning|end period|end of half)$/i;
+
+export function isStoppage(play: Json): boolean {
+  return STOPPAGE_RE.test(str(play?.type?.text).trim());
+}
+
+/** Raw play objects from the summary's drives, oldest first by sequence (same shape as situation.lastPlay). */
+function summaryPlays(summary: Json, gameId: string): Json[] {
+  const drives = [...arr(summary?.drives?.previous), ...arr(summary?.drives?.current)];
+  const plays: Array<{ p: Json; seq: number }> = [];
+  for (const d of drives) {
+    for (const p of arr(d?.plays)) {
+      const id = str(p?.id);
+      if (id) plays.push({ p, seq: num(p?.sequenceNumber, NaN) || seqFromId(id, gameId) });
+    }
+  }
+  return plays.sort((a, b) => a.seq - b.seq).map((x) => x.p);
+}
+
+/**
+ * The play the red-zone rules look at: situation.lastPlay, unless it is a stoppage and the summary has plays; then the
+ * latest non-stoppage play in the summary (the post-TD "Official Timeout" must not hide the touchdown).
+ */
+export function redZonePlay(situation: Json, summary?: Json, gameId = ""): Json {
+  const lp = situation?.lastPlay;
+  if (lp && typeof lp === "object" && !isStoppage(lp)) return lp;
+  const plays = summaryPlays(summary, gameId);
+  for (let i = plays.length - 1; i >= 0; i--) if (!isStoppage(plays[i])) return plays[i];
+  return lp;
+}
+
 /**
  * ESPN keeps situation.isRedZone true after a score or turnover until it logs the next snap. True = show the red zone OFF
- * although isRedZone is true: the last play scored or changed possession, or the spot is not inside the opponent's 20.
+ * although isRedZone is true: the play (redZonePlay: the latest non-stoppage play) scored or changed possession, there is
+ * no spot (a real red-zone snap always has one, e.g. "NE 8"), or the spot is not inside the opponent's 20.
  */
-export function redZoneOver(situation: Json, oppAbbr: string): boolean {
-  const lp = situation?.lastPlay;
+export function redZoneOver(situation: Json, oppAbbr: string, summary?: Json, gameId = ""): boolean {
+  const lp = redZonePlay(situation, summary, gameId);
   if (lp && typeof lp === "object") {
     if (lp.scoringPlay === true || num(lp.scoreValue) > 0) return true;
     const typeText = str(lp.type?.text);
@@ -399,7 +432,9 @@ export function redZoneOver(situation: Json, oppAbbr: string): boolean {
     if (/fumble/i.test(typeText) && (teamsDiffer || startTeam === "" || endTeam === "")) return true;
     if (teamsDiffer) return true;
   }
-  const m = /^([A-Za-z]{2,4})\s+(\d{1,2})$/.exec(str(situation?.possessionText).trim());
+  const spot = str(situation?.possessionText).trim();
+  if (situation?.isRedZone === true && !spot) return true; // 2026-12-06: isRedZone + no spot during the post-TD break
+  const m = /^([A-Za-z]{2,4})\s+(\d{1,2})$/.exec(spot);
   if (m && oppAbbr) {
     if (m[1].toUpperCase() !== oppAbbr.toUpperCase()) return true; // BUF's own half
     if (Number(m[2]) > 20) return true; // opponent's side, but outside the 20
@@ -488,7 +523,10 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
     out.poss = poss && poss === bufId ? "BUF" : poss && poss === oppId ? "OPP" : null;
     out.dd = str(situation.shortDownDistanceText).toUpperCase().slice(0, 10);
     out.spot = str(situation.possessionText).toUpperCase().slice(0, 6);
-    out.redzone = situation.isRedZone === true && out.poss === "BUF" && !redZoneOver(situation, out.opp.abbr);
+    out.redzone =
+      situation.isRedZone === true &&
+      out.poss === "BUF" &&
+      !redZoneOver(situation, out.opp.abbr, summaryUsable(summary) ? summary : undefined, gameId);
   }
 
   // Next game

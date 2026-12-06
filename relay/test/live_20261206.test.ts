@@ -1,0 +1,65 @@
+/** Real ESPN bodies captured during BUF @ NE (401873105) on 2026-12-06; see fixtures/espn-live-20261206/README.md. */
+import { describe, expect, it } from "vitest";
+import { buildBills, redZoneOver, redZonePlay } from "../src/map";
+import { expectValidContract } from "./helpers";
+import type { Json } from "../src/types";
+
+import sb183104 from "./fixtures/espn-live-20261206/sb-183104.json";
+import sum183104 from "./fixtures/espn-live-20261206/sum-183104.json";
+import sb183137 from "./fixtures/espn-live-20261206/sb-183137.json";
+import sum183137 from "./fixtures/espn-live-20261206/sum-183137.json";
+import sb183445 from "./fixtures/espn-live-20261206/sb-183445.json";
+import sum183445 from "./fixtures/espn-live-20261206/sum-183445.json";
+import sb184604 from "./fixtures/espn-live-20261206/sb-184604.json";
+
+/** File names are local (EST) capture times: 183104 = 18:31:04 EST = 23:31:04Z. */
+const at = (hhmmss: string): number =>
+  Date.parse(`2026-12-06T${Number(hhmmss.slice(0, 2)) + 5}:${hhmmss.slice(2, 4)}:${hhmmss.slice(4, 6)}Z`);
+
+const situationOf = (sb: Json): Json =>
+  sb.events.find((e: Json) => e.id === "401873105").competitions[0].situation;
+
+describe("real live captures 2026-12-06: red zone", () => {
+  it("183104 (TD just logged, isRedZone still true, no possession): red zone off", () => {
+    const out = buildBills({ scoreboard: sb183104, summary: sum183104 }, at("183104"));
+    expectValidContract(out);
+    expect(out.state).toBe("in");
+    expect(out.redzone).toBe(false);
+  });
+
+  it("183137 (Official Timeout after the TD, isRedZone true, BUF possession, no spot): red zone off", () => {
+    const sit = situationOf(sb183137);
+    expect(sit.isRedZone).toBe(true); // the trap: ESPN still says red zone ...
+    expect(sit.possession).toBe("2"); // ... with BUF on the ball
+    for (const summary of [sum183137, undefined]) {
+      const out = buildBills({ scoreboard: sb183137, summary }, at("183137"));
+      expectValidContract(out);
+      expect(out.poss).toBe("BUF");
+      expect(out.redzone).toBe(false);
+    }
+  });
+
+  it("183137: each part of the fix alone turns it off", () => {
+    const sit = situationOf(sb183137);
+    // (a) no spot, no summary
+    expect(redZoneOver(sit, "NE")).toBe(true);
+    // (b) with the summary the rules see the touchdown, not the Official Timeout (even with a spot)
+    expect(redZonePlay(sit, sum183137, "401873105").type.text).toBe("Passing Touchdown");
+    expect(redZoneOver({ ...sit, possessionText: "NE 8" }, "NE", sum183137, "401873105")).toBe(true);
+    // without the summary and with a spot, the old rule would have shown it
+    expect(redZoneOver({ ...sit, possessionText: "NE 8" }, "NE")).toBe(false);
+  });
+
+  it("184604 (End Period, BUF ball at its own 33): red zone off and valid", () => {
+    const out = buildBills({ scoreboard: sb184604 }, at("184604"));
+    expectValidContract(out);
+    expect(out.redzone).toBe(false);
+    expect(out.q).toBe("Q4");
+  });
+
+  it("183445 (kickoff after the PAT): valid, red zone off", () => {
+    const out = buildBills({ scoreboard: sb183445, summary: sum183445 }, at("183445"));
+    expectValidContract(out);
+    expect(out.redzone).toBe(false);
+  });
+});

@@ -236,7 +236,10 @@ Upstream cache TTL per source: ESPN NFL 1 s (the Bills block is also kept fresh 
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
 Bills `redzone` is true only while ESPN says `isRedZone`, the Bills have the ball, and the last play was not a score, kick or turnover, no
-possession change, and the spot is inside the opponent's 20 (ESPN leaves `isRedZone` on until the next snap is logged).
+possession change, and the spot is inside the opponent's 20 (ESPN leaves `isRedZone` on until the next snap is logged). "The last play" skips
+stoppages (Official Timeout, Timeout, Two-minute warning, End Period, End of Half): when `situation.lastPlay` is one, the latest other play in the
+summary is used (fallback: `lastPlay`). No spot (`possessionText` empty) = off: a real red-zone snap always has one ("NE 8"); seen 2026-12-06
+during the TV timeout after a Bills TD (`isRedZone` true, `possession` BUF, no spot).
 
 ### 7.4 Failure behavior
 - Each block is fetched in parallel with its own 3 s deadline (board HTTP timeout 5 s) and has its own last-good copy (7 days).
