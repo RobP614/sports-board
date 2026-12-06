@@ -130,3 +130,22 @@ No live Amerks payload exists yet, so three gc-clock files are copies of real fi
 
 The live strings (`progress`, `progress_short`, `period_name` "SO") and the R3 intermission shape (live + period 1-3 + clock
 "00:00:00") are guesses; whether goal counts include the SO winner during a live shootout is unknown.
+
+## 11. Edge CPU and HockeyTech calls (Task 2.7, deploy 0febb4a5, 2026-12-06)
+`wrangler tail` covered 9 `/board` requests, 60 s apart, with roc in `post`. Only the numbers were kept.
+
+- **CPU:** 9-29 ms per request, average 19 ms. All 9 outcomes were `ok`, none `exceededCpu`. **Target is under 10 ms: not met.**
+- **Wall time:** 51-476 ms.
+- **HockeyTech calls:** 12 in all. 4 requests made schedule + standings + the clock of the last game; 5 made none.
+
+**Cause, from local profiling with the real fixtures:**
+- Warm JavaScript per request is about 1-3 ms locally, roughly 3-8 ms on the edge. Bills and Sabres re-fetch and re-parse their ESPN/NHL bodies each request; there is no isolate cache for them.
+- The rest is cold-isolate cost:
+  - static import of the mock fixtures: about 7 ms locally, bundle 1.04 MB vs 77 KB without;
+  - the first `Intl.DateTimeFormat`: about 10 ms locally.
+- On workers.dev the only cache is isolate memory, so isolate churn, not the TTLs, sets the HockeyTech call count. Each cold isolate costs 3 calls.
+
+**Proposed, not done:**
+- lazy `import()` of the mocks in `handleMock`;
+- isolate caches of the derived ESPN/NHL results;
+- keeping the parsed schedule rows in `htCache`.
