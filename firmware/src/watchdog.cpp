@@ -4,6 +4,7 @@
 #include <esp_task_wdt.h>
 
 #include "config.h"
+#include "console.h"
 #include "model/block_guard.h"
 
 static BlockGuard guard;
@@ -17,14 +18,14 @@ void wdtBegin() {
   cfg.trigger_panic = true;
   esp_err_t e = esp_task_wdt_reconfigure(&cfg);
   if (e == ESP_ERR_INVALID_STATE) e = esp_task_wdt_init(&cfg);   // not initialised by the core
-  if (e != ESP_OK) Serial.printf("watchdog: configure failed (%s)\n", esp_err_to_name(e));
+  if (e != ESP_OK) Con.printf("watchdog: configure failed (%s)\n", esp_err_to_name(e));
   wdtSubscribeSelf();
-  Serial.printf("watchdog: %u s task watchdog on loop, relay and OTA tasks\n", (unsigned)WDT_TIMEOUT_S);
+  Con.printf("watchdog: %u s task watchdog on loop, relay and OTA tasks\n", (unsigned)WDT_TIMEOUT_S);
 }
 
 void wdtSubscribeSelf() {
   const esp_err_t e = esp_task_wdt_add(nullptr);
-  if (e != ESP_OK && e != ESP_ERR_INVALID_ARG) Serial.printf("watchdog: subscribe failed (%s)\n", esp_err_to_name(e));
+  if (e != ESP_OK && e != ESP_ERR_INVALID_ARG) Con.printf("watchdog: subscribe failed (%s)\n", esp_err_to_name(e));
 }
 
 void wdtFeed() { esp_task_wdt_reset(); }
@@ -32,7 +33,7 @@ void wdtFeed() { esp_task_wdt_reset(); }
 void wdtSupervise() {
   const int s = guard.overdue(millis(), WDT_BLOCKING_MAX_MS);
   if (s < 0) return;
-  Serial.printf("watchdog: %s task blocked for more than %u s in a network/flash call: resetting\n",
+  Con.printf("watchdog: %s task blocked for more than %u s in a network/flash call: resetting\n",
                 s == WDT_SLOT_POLL ? "relay" : (s == WDT_SLOT_OTA ? "OTA" : "?"), (unsigned)(WDT_BLOCKING_MAX_MS / 1000));
   Serial.flush();
   abort();   // panic reset: counted as a crash by the crash guard

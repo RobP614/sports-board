@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "config.h"
+#include "console.h"
 #include "pins.h"
 
 static WiFiManager wm;
@@ -65,7 +66,7 @@ static void clearVerified() {
 }
 
 static void startPortal() {
-  Serial.printf("WiFi: no saved network, opening portal \"%s\" (open, no password)\n", WIFI_AP_SSID);
+  Con.printf("WiFi: no saved network, opening portal \"%s\" (open, no password)\n", WIFI_AP_SSID);
   wm.setDebugOutput(false);
   wm.setConfigPortalBlocking(false);
   wm.setConfigPortalTimeout(0);        // never time out: the board has nothing else to do
@@ -92,7 +93,7 @@ void netBegin() {
   beginMs = millis();
   if (netHasSavedCredentials()) {
     verified = loadVerified();
-    Serial.printf("WiFi: connecting with saved credentials (background), verified=%d\n", (int)verified);
+    Con.printf("WiFi: connecting with saved credentials (background), verified=%d\n", (int)verified);
     WiFi.begin();   // uses the stored network; never opens the portal on its own
   } else {
     startPortal();
@@ -109,12 +110,12 @@ void netSetClockFromRelay(int64_t ts) {
   if (ntpSynced || ts < PLAUSIBLE_EPOCH) return;
   struct timeval tv = {(time_t)ts, 0};
   settimeofday(&tv, nullptr);
-  if (!relayClockSet) Serial.printf("clock: NTP not synced, set from relay ts=%lld\n", (long long)ts);
+  if (!relayClockSet) Con.printf("clock: NTP not synced, set from relay ts=%lld\n", (long long)ts);
   relayClockSet = true;
 }
 
 void netEraseAndReboot() {
-  Serial.println("WiFi: erasing saved credentials, rebooting into the setup portal");
+  Con.println("WiFi: erasing saved credentials, rebooting into the setup portal");
   clearVerified();
   WiFi.disconnect(true, true);   // wifioff + erase stored network
   esp_wifi_restore();            // belt and braces: factory-reset the WiFi NVS settings
@@ -140,9 +141,9 @@ void netLoop() {
     if (!verified) {
       verified = true;   // first successful connect with these credentials
       storeVerified(savedSsid());
-      Serial.println("WiFi: network verified (portal will not reopen on outages)");
+      Con.println("WiFi: network verified (portal will not reopen on outages)");
     }
-    Serial.printf("WiFi: connected to \"%s\" ip=%s rssi=%d\n", WiFi.SSID().c_str(),
+    Con.printf("WiFi: connected to \"%s\" ip=%s rssi=%d\n", WiFi.SSID().c_str(),
                   WiFi.localIP().toString().c_str(), WiFi.RSSI());
     if (!timeConfigured) {
       configTzTime(TZ_INFO, NTP_SERVER_1, NTP_SERVER_2);
@@ -150,12 +151,12 @@ void netLoop() {
     }
   } else if (!up && connectedSince) {
     connectedSince = 0;
-    Serial.println("WiFi: connection lost (auto-reconnect is on)");
+    Con.println("WiFi: connection lost (auto-reconnect is on)");
   }
 
   // ---- wrong-password recovery: saved credentials that have NEVER connected, 3 min after boot
   if (!portalOpen && !verified && !up && now - beginMs >= UNVERIFIED_PORTAL_MS && netHasSavedCredentials()) {
-    Serial.println("WiFi: saved network never connected (wrong password?): reopening the setup portal");
+    Con.println("WiFi: saved network never connected (wrong password?): reopening the setup portal");
     startPortal();
   }
 
@@ -167,7 +168,7 @@ void netLoop() {
       // "saved" page, then reboot so everything (hostname, time, TLS) starts from a clean state.
       if (!portalSuccessAt) portalSuccessAt = now ? now : 1;
       else if (now - portalSuccessAt >= 4000) {
-        Serial.println("WiFi: setup done, rebooting");
+        Con.println("WiFi: setup done, rebooting");
         delay(100);
         ESP.restart();
       }

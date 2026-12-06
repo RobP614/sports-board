@@ -13,6 +13,7 @@
 #include <time.h>
 
 #include "config.h"
+#include "console.h"
 #include "model/ota_policy.h"
 #include "model/semver.h"
 #include "net.h"
@@ -51,7 +52,7 @@ static void setResult(const char *fmt, ...) {
   memcpy(lastResult, tmp, sizeof lastResult);
   lastResultMs = millis() ? millis() : 1;
   portEXIT_CRITICAL(&infoMux);
-  Serial.printf("ota: %s\n", tmp);
+  Con.printf("ota: %s\n", tmp);
 }
 
 // ---------------------------------------------------------------- NVS (namespace "ota")
@@ -228,7 +229,7 @@ static DlResult downloadAndFlash(const OtaManifest &m) {
   mbedtls_sha256_init(&sha);
   mbedtls_sha256_starts(&sha, 0);
 
-  Serial.printf("ota: downloading %d bytes into %s (heap %u)\n", total, next->label, (unsigned)ESP.getFreeHeap());
+  Con.printf("ota: downloading %d bytes into %s (heap %u)\n", total, next->label, (unsigned)ESP.getFreeHeap());
   DlResult result = DlResult::NetFail;
   bool begun = false;
   if (!Update.begin((size_t)total, U_FLASH)) {
@@ -396,7 +397,7 @@ static void otaTask(void *) {
     if (!netConnected() || !netClockPlausible()) continue;
     const int64_t now = (int64_t)time(nullptr);
     if (!otaCheckDue(now, jitterS, lastDoneNight, lastFailedAttempt)) continue;
-    Serial.printf("ota: nightly check (03:00 + %d min)\n", jitterS / 60);
+    Con.printf("ota: nightly check (03:00 + %d min)\n", jitterS / 60);
     const CheckResult r = runCheck(false, false);
     if (r == CheckResult::NetFail) {
       lastFailedAttempt = now;   // try again in 10 min, until 04:30 ET, then give up for the night
@@ -420,7 +421,7 @@ void otaBegin() {
   gate.begin(millis(), otaStatePending, BB_FAIL_VALIDATION != 0);
 
   if (otaStatePending) {
-    Serial.printf("ota: running a NEW image (%s), pending verify: needs a screen + one good /bills within %u s%s\n",
+    Con.printf("ota: running a NEW image (%s), pending verify: needs a screen + one good /bills within %u s%s\n",
                   FW_VERSION, (unsigned)(OTA_VALIDATE_TIMEOUT_MS / 1000),
                   BB_FAIL_VALIDATION ? " -- BB_FAIL_VALIDATION build: will NOT validate, expect a rollback" : "");
   }
@@ -436,12 +437,12 @@ bool otaPendingVerify() { return gate.pending(); }
 
 void otaRequestCheck(bool force) {
   if (updating) {
-    Serial.println("ota: an update is already running");
+    Con.println("ota: an update is already running");
     return;
   }
   checkForce = force;
   checkRequested = true;
-  Serial.printf("ota: checking %s now%s\n", OTA_MANIFEST_URL, force ? " (forced: ignoring game/kickoff guards)" : "");
+  Con.printf("ota: checking %s now%s\n", OTA_MANIFEST_URL, force ? " (forced: ignoring game/kickoff guards)" : "");
 }
 
 void otaPrintInfo() {
@@ -449,19 +450,19 @@ void otaPrintInfo() {
   const esp_partition_t *boot = esp_ota_get_boot_partition();
   esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
   const bool haveState = run && esp_ota_get_state_partition(run, &st) == ESP_OK;
-  Serial.printf("version %s, channel %s%s\n", FW_VERSION, BB_CHANNEL, BB_FAIL_VALIDATION ? " [BB_FAIL_VALIDATION build]" : "");
+  Con.printf("version %s, channel %s%s\n", FW_VERSION, BB_CHANNEL, BB_FAIL_VALIDATION ? " [BB_FAIL_VALIDATION build]" : "");
   if (run) {
-    Serial.printf("running partition %s (subtype 0x%02x) at 0x%x, %u KB; boot partition %s\n", run->label, run->subtype,
+    Con.printf("running partition %s (subtype 0x%02x) at 0x%x, %u KB; boot partition %s\n", run->label, run->subtype,
                   (unsigned)run->address, (unsigned)(run->size / 1024), boot ? boot->label : "?");
   }
-  Serial.printf("OTA state: %s%s\n", haveState ? stateName(st) : "n/a (USB-flashed / no otadata)",
+  Con.printf("OTA state: %s%s\n", haveState ? stateName(st) : "n/a (USB-flashed / no otadata)",
                 gate.pending() ? " (waiting to validate)" : "");
   if (gate.pending() || otaStatePending) {
-    Serial.printf("rollback gate: screen=%d goodPoll=%d, reverts after %u s\n", (int)gate.screenSeen(), (int)gate.pollSeen(),
+    Con.printf("rollback gate: screen=%d goodPoll=%d, reverts after %u s\n", (int)gate.screenSeen(), (int)gate.pollSeen(),
                   (unsigned)(OTA_VALIDATE_TIMEOUT_MS / 1000));
   }
   const OtaAttempts att = nvsGetAttempts();
-  Serial.printf("install attempts without validation: %s\n",
+  Con.printf("install attempts without validation: %s\n",
                 att.count ? (String(att.version) + " x" + String(att.count) + " (skipped at " + String(OTA_MAX_ATTEMPTS) + ")").c_str() : "(none)");
   char res[sizeof lastResult];
   uint32_t resMs;
@@ -469,7 +470,7 @@ void otaPrintInfo() {
   memcpy(res, lastResult, sizeof res);
   resMs = lastResultMs;
   portEXIT_CRITICAL(&infoMux);
-  Serial.printf("last check: %s%s\n", res, resMs ? (String(" (") + String((millis() - resMs) / 1000) + " s ago)").c_str() : "");
-  Serial.printf("schedule: nightly 03:00 ET + %d min (random this boot), last completed night %d, manifest %s\n",
+  Con.printf("last check: %s%s\n", res, resMs ? (String(" (") + String((millis() - resMs) / 1000) + " s ago)").c_str() : "");
+  Con.printf("schedule: nightly 03:00 ET + %d min (random this boot), last completed night %d, manifest %s\n",
                 jitterS / 60, lastDoneNight, OTA_MANIFEST_URL);
 }

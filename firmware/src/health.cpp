@@ -6,6 +6,7 @@
 #include <esp_timer.h>
 
 #include "config.h"
+#include "console.h"
 #include "model/crash_guard.h"
 #include "model/soak_stats.h"
 #include "relay.h"
@@ -43,13 +44,13 @@ void healthBegin() {
 }
 
 void healthLogBoot() {
-  Serial.printf("reset reason: %s%s\n", resetReasonName(reason), boot.abnormal ? " (abnormal)" : "");
-  if (boot.brownout) Serial.println("BROWNOUT \xE2\x80\x94 power supply or brightness too high");
-  if (boot.recordReset) Serial.println("crash history: started fresh (power-on, reset button, new firmware or lost memory)");
-  else Serial.printf("crash history: %d abnormal reset(s) in the last %u min, %u since power-on\n", boot.recentCrashes,
+  Con.printf("reset reason: %s%s\n", resetReasonName(reason), boot.abnormal ? " (abnormal)" : "");
+  if (boot.brownout) Con.println("BROWNOUT \xE2\x80\x94 power supply or brightness too high");
+  if (boot.recordReset) Con.println("crash history: started fresh (power-on, reset button, new firmware or lost memory)");
+  else Con.printf("crash history: %d abnormal reset(s) in the last %u min, %u since power-on\n", boot.recentCrashes,
                      (unsigned)(CRASH_WINDOW_S / 60), (unsigned)rec.abnormalTotal);
   if (rec.safe) {
-    Serial.printf("SAFE MODE: %d abnormal resets within %u min. Showing SPORTS BOARD, animations off; WiFi, polling and OTA "
+    Con.printf("SAFE MODE: %d abnormal resets within %u min. Showing SPORTS BOARD, animations off; WiFi, polling and OTA "
                   "keep running. Back to normal after %u min without a crash (%u min left)\n",
                   boot.recentCrashes >= CRASH_LIMIT ? boot.recentCrashes : CRASH_LIMIT, (unsigned)(CRASH_WINDOW_S / 60),
                   (unsigned)(SAFE_EXIT_S / 60), (unsigned)((crashSafeRemainingS(rec, 0) + 59) / 60));
@@ -78,24 +79,24 @@ void healthLoop(uint32_t nowMs) {
   gaps.note(nowMs);
   if (nowMs - lastTickMs >= 1000) {
     lastTickMs = nowMs;
-    if (crashGuardTick(rec, uptimeS())) Serial.printf("safe mode: %u min without a crash, resuming the normal display\n",
+    if (crashGuardTick(rec, uptimeS())) Con.printf("safe mode: %u min without a crash, resuming the normal display\n",
                                                         (unsigned)(SAFE_EXIT_S / 60));
   }
   if (nowMs - lastStatsMs >= STATS_LINE_MS) {
     lastStatsMs = nowMs;
     char line[220];
     formatStatsLine(collect(), line, sizeof line);
-    Serial.println(line);
+    Con.println(line);
   }
 }
 
 void healthPrintSummary() {
   char buf[600];
   formatStatsSummary(collect(), buf, sizeof buf);
-  Serial.println(buf);
+  Con.println(buf);
   // Review M3: free stack never touched since boot, in bytes. Called from the loop task (serial S), so nullptr = loop.
-  Serial.printf("stack headroom: loop=%u B relay=%u B\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+  Con.printf("stack headroom: loop=%u B relay=%u B\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr),
                 (unsigned)relayStackHeadroom());
-  if (rec.safe) Serial.printf("safe mode ends in about %u min (if no further crash)\n",
+  if (rec.safe) Con.printf("safe mode ends in about %u min (if no further crash)\n",
                               (unsigned)((crashSafeRemainingS(rec, uptimeS()) + 59) / 60));
 }

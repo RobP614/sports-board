@@ -8,6 +8,7 @@
 
 #include "colors.h"
 #include "config.h"
+#include "console.h"
 #include "display.h"
 #include "health.h"
 #include "model/bills_state.h"
@@ -159,41 +160,41 @@ static void drawColorBars(Frame &f) {
 
 // ---------------------------------------------------------------- serial
 static void printHelp() {
-  Serial.println("Commands:");
-  Serial.println("  h          help");
-  Serial.println("  s          status: one line per team, current card, featured team, mode, WiFi, last poll");
-  Serial.println("  S          soak stats: uptime, reset reason, min heap, max loop gap, polls, safe mode, stack headroom");
-  Serial.println("  r          poll the relay now");
-  Serial.println("  m <name>   show a relay mock board: a Bills case, or team=case tokens that compose,");
-  Serial.println("             e.g. m roc=live_away sabres=live (teams: bills sabres roc);");
-  Serial.println("             m list = the three case tables, m live = back to real data");
-  Serial.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
-  Serial.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
-  Serial.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
-  Serial.println("  E          scripted overlap evening (SPEC 8.8, ten scenes, ~5 min, mock: nothing saved);");
-  Serial.println("             E again (or the last scene ending) = back to live data and automatic brightness");
-  Serial.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
-  Serial.println("  W          erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s)");
-  Serial.println("  t          hardware test screens: orientation -> color bars -> off");
-  Serial.println("  w          calibration: full-screen white, up to BRIGHTNESS_CAP");
-  Serial.println("  + / -      brightness up / down (step 8, max = cap); pauses night dimming until x");
-  Serial.println("  c          show the current cap");
-  Serial.println("  x          exit calibration / test screen; resume automatic day/night brightness");
-  Serial.println("  v          version, channel, running partition, OTA state");
-  Serial.println("  u          check for a firmware update now (Enter); respects the in-game guard");
-  Serial.println("  u!         same, but forces the update even during a game (Enter)");
+  Con.println("Commands:");
+  Con.println("  h          help");
+  Con.println("  s          status: one line per team, current card, featured team, mode, WiFi, last poll");
+  Con.println("  S          soak stats: uptime, reset reason, min heap, max loop gap, polls, safe mode, stack headroom");
+  Con.println("  r          poll the relay now");
+  Con.println("  m <name>   show a relay mock board: a Bills case, or team=case tokens that compose,");
+  Con.println("             e.g. m roc=live_away sabres=live (teams: bills sabres roc);");
+  Con.println("             m list = the three case tables, m live = back to real data");
+  Con.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
+  Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
+  Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
+  Con.println("  E          scripted overlap evening (SPEC 8.8, ten scenes, ~5 min, mock: nothing saved);");
+  Con.println("             E again (or the last scene ending) = back to live data and automatic brightness");
+  Con.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
+  Con.println("  W          erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s)");
+  Con.println("  t          hardware test screens: orientation -> color bars -> off");
+  Con.println("  w          calibration: full-screen white, up to BRIGHTNESS_CAP");
+  Con.println("  + / -      brightness up / down (step 8, max = cap); pauses night dimming until x");
+  Con.println("  c          show the current cap");
+  Con.println("  x          exit calibration / test screen; resume automatic day/night brightness");
+  Con.println("  v          version, channel, running partition, OTA state");
+  Con.println("  u          check for a firmware update now (Enter); respects the in-game guard");
+  Con.println("  u!         same, but forces the update even during a game (Enter)");
 }
 
 static void printBanner() {
-  Serial.println();
-  Serial.println("=== Sports Board ===");
-  Serial.printf("firmware %s, channel %s\n", FW_VERSION, BB_CHANNEL);
-  Serial.printf("flash %u MB, PSRAM %u MB, free heap %u\n", (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
+  Con.println();
+  Con.println("=== Sports Board ===");
+  Con.printf("firmware %s, channel %s\n", FW_VERSION, BB_CHANNEL);
+  Con.printf("flash %u MB, PSRAM %u MB, free heap %u\n", (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
                 (unsigned)(ESP.getPsramSize() / (1024 * 1024)), (unsigned)ESP.getFreeHeap());
-  Serial.printf("panel %dx%d, ROTATE_180=%d, BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u (22:00-07:00 ET; day while a game that started before 21:30 is live)\n",
+  Con.printf("panel %dx%d, ROTATE_180=%d, BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u (22:00-07:00 ET; day while a game that started before 21:30 is live)\n",
                 PANEL_W, PANEL_H, (int)ROTATE_180, (unsigned)BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP), (unsigned)BRIGHTNESS_DAY,
                 (unsigned)BRIGHTNESS_NIGHT);
-  Serial.printf("relay %s\n", RELAY_URL);
+  Con.printf("relay %s\n", RELAY_URL);
   printHelp();
 }
 
@@ -208,7 +209,7 @@ static void printTeamLine(Team t, uint32_t nowMs) {
   const HockeyState *h = bills ? nullptr : &hockeyOf(k.b, t);
   const bool valid = bills ? b.valid : h->valid;
   if (!valid) {
-    Serial.printf("%s (no data)\n", teamName(t));
+    Con.printf("%s (no data)\n", teamName(t));
     return;
   }
   const GameState st = bills ? b.state : h->state;
@@ -227,7 +228,7 @@ static void printTeamLine(Team t, uint32_t nowMs) {
                   bills ? b.nextTime : h->nextTime);
   }
   if (n < (int)sizeof line) snprintf(line + n, sizeof line - n, " phase=%s%s", phaseName(v.phase), v.stale ? " (stale)" : "");
-  Serial.println(line);
+  Con.println(line);
 }
 
 static void printStatus() {
@@ -236,20 +237,20 @@ static void printStatus() {
   const uint32_t modelMs = eveningOn ? eveningMs(eveningIdx, now - eveningStart) : now;   // synthetic during E
   for (int i = 0; i < 3; i++) printTeamLine((Team)i, modelMs);
   const Card &c = loggedCard;
-  Serial.printf("card=%s %s for %us of %us F=%s mode=%s anim=%s\n", cardKindName(c.kind), teamName(c.team),
+  Con.printf("card=%s %s for %us of %us F=%s mode=%s anim=%s\n", cardKindName(c.kind), teamName(c.team),
                 (unsigned)((modelMs - director.cardStartMs()) / 1000),
                 (unsigned)(c.dwellMs / 1000),
                 teamName(director.featured()), director.liveMode() ? "live" : "idle",
                 player.active() ? teamName(player.currentTeam()) : "-");
   char net[200];
   netDescribe(net, sizeof net);
-  Serial.printf("%s\n", net);
+  Con.printf("%s\n", net);
   if (eveningOn)
-    Serial.printf("evening: scene %s (%d/%d), %us in (E stops, n / p step)\n", eveningScene(eveningIdx).name,
+    Con.printf("evening: scene %s (%d/%d), %us in (E stops, n / p step)\n", eveningScene(eveningIdx).name,
                   eveningIdx + 1, eveningSceneCount(), (unsigned)((now - eveningStart) / 1000));
-  Serial.printf("safe mode=%s brightness=%u%s\n", healthSafeMode() ? "ACTIVE" : "off", currentBrightness(),
+  Con.printf("safe mode=%s brightness=%u%s\n", healthSafeMode() ? "ACTIVE" : "off", currentBrightness(),
                 manualBrightness ? " (manual, x resumes auto)" : "");
-  Serial.printf("polls=%u last=%s http=%d fails=%d lastGood=%s next=%us mock=%s uptime=%us heap=%u\n",
+  Con.printf("polls=%u last=%s http=%d fails=%d lastGood=%s next=%us mock=%s uptime=%us heap=%u\n",
                 (unsigned)st.polls, st.polls ? (st.lastOk ? "ok" : "FAIL") : "-", st.lastHttp, st.fails,
                 st.lastGoodMs ? (String((now - st.lastGoodMs) / 1000) + "s ago").c_str() : "never",
                 (unsigned)(st.nextPollInMs / 1000), st.mock ? "on" : "off", (unsigned)(now / 1000),
@@ -261,13 +262,13 @@ static void showCalibration() {
   frame.clear(rgb(255, 255, 255));
   displayPresent(frame);
   haveShown = false;
-  Serial.printf("brightness=%u (%d%%)\n", calLevel, pct(calLevel));
+  Con.printf("brightness=%u (%d%%)\n", calLevel, pct(calLevel));
 }
 
 static void leaveOverride() {
   if (override_ == Override::Calibration) {
     setBrightnessCapped(BRIGHTNESS_DAY);
-    Serial.printf("calibration off; brightness restored to day level %u, automatic day/night resumes\n", BRIGHTNESS_DAY);
+    Con.printf("calibration off; brightness restored to day level %u, automatic day/night resumes\n", BRIGHTNESS_DAY);
   }
   fader.jumpTo(currentBrightness());   // whatever is on the panel now: auto dimming fades on from there
   manualBrightness = false;
@@ -284,7 +285,7 @@ static void cycleTest() {
   else if (override_ == Override::TestOrientation) override_ = Override::TestBars;
   else {
     leaveOverride();
-    Serial.println("test screens off");
+    Con.println("test screens off");
     return;
   }
   frame.clear();
@@ -292,7 +293,7 @@ static void cycleTest() {
   else drawColorBars(frame);
   displayPresent(frame);
   haveShown = false;
-  Serial.println(override_ == Override::TestOrientation ? "test: ORIENTATION" : "test: COLOR BARS");
+  Con.println(override_ == Override::TestOrientation ? "test: ORIENTATION" : "test: COLOR BARS");
 }
 
 static void calStep(int delta) {
@@ -302,7 +303,7 @@ static void calStep(int delta) {
     setBrightnessCapped((uint8_t)v);
     fader.jumpTo(currentBrightness());
     manualBrightness = true;   // auto dimming would fight this: paused until x
-    Serial.printf("screen brightness=%u (%d%%), cap %u (automatic day/night paused; x resumes)\n", currentBrightness(),
+    Con.printf("screen brightness=%u (%d%%), cap %u (automatic day/night paused; x resumes)\n", currentBrightness(),
                   pct(currentBrightness()), BRIGHTNESS_CAP);
     return;
   }
@@ -321,7 +322,7 @@ static void demoGoto(int index) {
   demoStepStart = millis();
   demoAnimStarted = false;
   haveShown = false;
-  Serial.printf("demo: %s\n", demoStep(demoIdx).name);
+  Con.printf("demo: %s\n", demoStep(demoIdx).name);
 }
 
 static void stopDemo() {
@@ -329,12 +330,12 @@ static void stopDemo() {
   demoOn = false;
   player.stop();
   haveShown = false;
-  Serial.println("demo off");
+  Con.println("demo off");
 }
 
 static void startDemo() {
   if (healthSafeMode()) {
-    Serial.println("safe mode: demo is disabled (animations are off)");
+    Con.println("safe mode: demo is disabled (animations are off)");
     return;
   }
   leaveOverride();
@@ -345,8 +346,8 @@ static void startDemo() {
   demoStepStart = millis();
   demoAnimStarted = false;
   haveShown = false;
-  Serial.println("demo on (d again to stop)");
-  Serial.printf("demo: %s\n", demoStep(0).name);
+  Con.println("demo on (d again to stop)");
+  Con.printf("demo: %s\n", demoStep(0).name);
 }
 
 // ---------------------------------------------------------------- scripted evening (serial E)
@@ -355,7 +356,7 @@ static void eveningEnter(int i, uint32_t realMs) {
   eveningStart = realMs;
   eveningBoard(i, eveningKept);
   haveShown = false;
-  Serial.printf("evening: %s\n", eveningScene(i).name);
+  Con.printf("evening: %s\n", eveningScene(i).name);
 }
 
 // A clean evening model started at scene i, primed with the earlier scenes (their transitions seen, their event ids
@@ -384,12 +385,12 @@ static void stopEvening(const char *why) {
   fader.jumpTo(currentBrightness());   // synthetic ms are gone: the fader restarts on real millis
   curBoard = &board;
   haveShown = false;
-  Serial.printf("evening off (%s): live data, automatic brightness\n", why);
+  Con.printf("evening off (%s): live data, automatic brightness\n", why);
 }
 
 static void startEvening() {
   if (healthSafeMode()) {
-    Serial.println("safe mode: the evening is disabled (animations are off)");
+    Con.println("safe mode: the evening is disabled (animations are off)");
     return;
   }
   leaveOverride();
@@ -398,7 +399,7 @@ static void startEvening() {
   savedAlt = alt;
   fader.jumpTo(currentBrightness());
   eveningOn = true;
-  Serial.println("evening on: Sat 12/12, Sabres 7:00 PM vs SEA, Amerks 7:05 PM at HFD (E stops, n / p step)");
+  Con.println("evening on: Sat 12/12, Sabres 7:00 PM vs SEA, Amerks 7:05 PM at HFD (E stops, n / p step)");
   eveningRestartAt(0);
 }
 
@@ -417,17 +418,17 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
   if (line[0] == 'u') {
     if (!*arg) otaRequestCheck(false);
     else if (!strcmp(arg, "!")) otaRequestCheck(true);
-    else Serial.println("usage: u | u!");
+    else Con.println("usage: u | u!");
     return;
   }
   if (line[0] == 'D') {
     if (!*arg || !strcmp(arg, "list")) {
-      for (int i = 0; i < demoStepCount(); i++) Serial.printf("  %s\n", demoStep(i).name);
+      for (int i = 0; i < demoStepCount(); i++) Con.printf("  %s\n", demoStep(i).name);
       return;
     }
     const int idx = demoFindStep(arg);
     if (idx < 0) {
-      Serial.printf("no demo step \"%s\" (D list = names)\n", arg);
+      Con.printf("no demo step \"%s\" (D list = names)\n", arg);
     } else {
       if (!demoOn) startDemo();
       if (demoOn) demoGoto(idx);   // startDemo refuses in safe mode
@@ -437,20 +438,20 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
   if (line[0] == 'a') {
     const AnimId id = animForCommand(arg);
     if (id == AnimId::None) {
-      Serial.println("usage: a <td|fg|safety|int|fumble|take|win>");
+      Con.println("usage: a <td|fg|safety|int|fumble|take|win>");
     } else if (healthSafeMode()) {
-      Serial.println("safe mode: animations are off");
+      Con.println("safe mode: animations are off");
     } else if (eveningOn) {
-      Serial.println("the evening is running (its queue is on scene time): E stops it");
+      Con.println("the evening is running (its queue is on scene time): E stops it");
     } else {
       leaveOverride();
       player.playDirect(id, millis());
-      Serial.printf("animation: %s\n", animFor(id)->name);
+      Con.printf("animation: %s\n", animFor(id)->name);
     }
     return;
   }
   if (!*arg) {
-    Serial.println("usage: m <bills case> | m team=case ... | m list | m live");
+    Con.println("usage: m <bills case> | m team=case ... | m list | m live");
   } else if (!strcmp(arg, "list")) {
     relayListMocks();
   } else {
@@ -466,23 +467,23 @@ static void handleChar(char c) {
 #ifdef BB_DEV_TOOLS
     // Dev-board-only fault injection for testing the watchdog and the crash fallback (not in mom builds).
     case 'P':
-      Serial.println("dev: abort() -> panic reset (counts as a crash)");
+      Con.println("dev: abort() -> panic reset (counts as a crash)");
       Serial.flush();
       abort();
       break;
     case 'H':
-      Serial.println("dev: hanging the loop task for 40 s (task watchdog should reset at 30 s)");
+      Con.println("dev: hanging the loop task for 40 s (task watchdog should reset at 30 s)");
       Serial.flush();
       { const uint32_t t0 = millis(); while (millis() - t0 < 40000) { } }
-      Serial.println("dev: hang ended WITHOUT a watchdog reset (unexpected)");
+      Con.println("dev: hang ended WITHOUT a watchdog reset (unexpected)");
       break;
 #endif
     case 'r':
-      if (eveningOn) Serial.println("the evening is running: E stops it");
-      else if (relayStatus().mock) Serial.println("a mock is showing: use \"m live\" to go back to real data");
+      if (eveningOn) Con.println("the evening is running: E stops it");
+      else if (relayStatus().mock) Con.println("a mock is showing: use \"m live\" to go back to real data");
       else {
         relayForcePoll();
-        Serial.println("polling now");
+        Con.println("polling now");
       }
       break;
     case 'n': case 'p':
@@ -493,7 +494,7 @@ static void handleChar(char c) {
       } else if (demoOn) {
         demoGoto(demoIdx + (c == 'n' ? 1 : -1));
       } else {
-        Serial.println("n / p step the demo (d) or the evening (E): start one first");
+        Con.println("n / p step the demo (d) or the evening (E): start one first");
       }
       break;
     case 'E':
@@ -510,20 +511,20 @@ static void handleChar(char c) {
       if (override_ != Override::Calibration) {
         override_ = Override::Calibration;
         calLevel = CAL_START;
-        Serial.println("Calibration: full white, max = BRIGHTNESS_CAP (raise only with a USB meter, < 2.5 A)");
+        Con.println("Calibration: full white, max = BRIGHTNESS_CAP (raise only with a USB meter, < 2.5 A)");
       }
       showCalibration();
       break;
     case '+': case '=': calStep(CAL_STEP); break;
     case '-': case '_': calStep(-(int)CAL_STEP); break;
     case 'c':
-      Serial.printf("BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u, current=%u (%d%%)\n", BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP),
+      Con.printf("BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u, current=%u (%d%%)\n", BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP),
                     (unsigned)BRIGHTNESS_DAY, (unsigned)BRIGHTNESS_NIGHT, currentBrightness(), pct(currentBrightness()));
       break;
     case 'x': leaveOverride(); break;
     case 'v': otaPrintInfo(); break;
     case '\r': case '\n': case ' ': break;
-    default: Serial.printf("unknown command '%c' (h for help)\n", c); break;
+    default: Con.printf("unknown command '%c' (h for help)\n", c); break;
   }
 }
 
@@ -539,23 +540,23 @@ static void pollSerial() {
         lineMode = true;
         len = 0;
         line[len++] = c;
-        Serial.print(c);
+        Con.print(c);
       } else {
         handleChar(c);
       }
       continue;
     }
     if (c == '\n' || c == '\r') {
-      Serial.println();
+      Con.println();
       line[len] = 0;
       lineMode = false;
       handleLine(line);
     } else if ((c == 8 || c == 127) && len > 1) {
       len--;
-      Serial.print("\b \b");
+      Con.print("\b \b");
     } else if (c >= 32 && len < sizeof line - 1) {
       line[len++] = c;
-      Serial.print(c);
+      Con.print(c);
     }
   }
 }
@@ -619,7 +620,7 @@ static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
 // Event queue log (one line per non-ignored team decision).
 static void logEvent(Team t, const char *type, const char *id, EventDecision d) {
   const char *kind = t == Team::Bills ? curBoard->b.bills.eventKind : "";
-  Serial.printf("event %s %s%s%s id=%s -> %s%s\n", teamName(t), type, kind[0] ? "/" : "", kind, id,
+  Con.printf("event %s %s%s%s id=%s -> %s%s\n", teamName(t), type, kind[0] ? "/" : "", kind, id,
                 d == EventDecision::Started  ? "playing"
                 : d == EventDecision::Queued ? "queued"
                                              : "recorded (not played)",
@@ -683,7 +684,7 @@ static void drawNormal() {
   const Card card = director.tick(tracker, kb.b.order, now, ms);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
     // A held card restarting (same card) is not logged and resets nothing.
-    Serial.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(realMs / 1000),
+    Con.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(realMs / 1000),
                   (unsigned long)(realMs % 1000 / 100),
                   cardKindName(card.kind), teamName(card.team), (unsigned)(card.dwellMs / 1000),
                   director.liveMode() ? "live" : "idle", teamName(director.featured()));
@@ -753,7 +754,7 @@ void setup() {
   healthLogBoot();
 
   if (!displayBegin()) {
-    Serial.println("ERROR: display init failed (DMA buffer allocation?)");
+    Con.println("ERROR: display init failed (DMA buffer allocation?)");
     while (true) delay(1000);
   }
   screenSplash(frame);
@@ -761,7 +762,7 @@ void setup() {
 
   player.begin();   // loads the last played event id of each team from NVS
   player.setLog(logEvent);
-  Serial.printf("last played event ids: bills=\"%s\" sabres=\"%s\" amerks=\"%s\"\n", player.lastPlayedId(Team::Bills),
+  Con.printf("last played event ids: bills=\"%s\" sabres=\"%s\" amerks=\"%s\"\n", player.lastPlayedId(Team::Bills),
                 player.lastPlayedId(Team::Sabres), player.lastPlayedId(Team::Amerks));
   netBegin();
   relayBegin();

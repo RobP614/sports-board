@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "console.h"
 #include "net.h"
 #include "model/ota_policy.h"
 #include "model/mock_query.h"
@@ -67,11 +68,11 @@ static const char *blockName(const HockeyState &b) { return b.valid ? gameStateN
 
 static void logPoll(const char *what, int code, const BoardState *s, int backoffS) {
   if (s) {
-    Serial.printf("%s ok http=%d bills=%s sabres=%s roc=%s poll=%ds stale=%d heap=%u\n", what, code,
+    Con.printf("%s ok http=%d bills=%s sabres=%s roc=%s poll=%ds stale=%d heap=%u\n", what, code,
                   blockName(s->bills), blockName(s->sabres), blockName(s->roc), s->poll, (int)s->stale,
                   (unsigned)ESP.getFreeHeap());
   } else {
-    Serial.printf("%s FAIL http=%d (%s) retry=%ds heap=%u\n", what, code,
+    Con.printf("%s FAIL http=%d (%s) retry=%ds heap=%u\n", what, code,
                   code < 0 ? HTTPClient::errorToString(code).c_str() : "bad status/body", backoffS,
                   (unsigned)ESP.getFreeHeap());
   }
@@ -127,7 +128,7 @@ static void doPollInner() {
     if (c2 == HTTP_CODE_OK && parseBoardAll(b2.c_str(), b2.length(), t)) {
       netSetClockFromRelay(t.ts);
       nextPollAt = millis() + 2000;
-      Serial.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
+      Con.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
     }
   }
 }
@@ -156,10 +157,10 @@ static void doMock(const char *query) {
     if (!mockActive) realLatest = latest;   // restored by "m live"
     latest = m;
     mockActive = status.mock = true;
-    Serial.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\" or reboot to go back\n", query,
+    Con.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\" or reboot to go back\n", query,
                   blockName(s.bills), blockName(s.sabres), blockName(s.roc));
   } else {
-    Serial.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", query, code);
+    Con.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", query, code);
   }
 }
 
@@ -171,18 +172,18 @@ static void doList() {
   if (code == HTTP_CODE_OK || code == HTTP_CODE_BAD_REQUEST) {
     JsonDocument doc;
     if (deserializeJson(doc, body.c_str(), body.length()) || doc["valid"]["bills"].isNull()) {
-      Serial.printf("mock list: unexpected reply http=%d\n", code);
+      Con.printf("mock list: unexpected reply http=%d\n", code);
       return;
     }
     static const char *const keys[3] = {"bills", "sabres", "roc"};
     for (const char *key : keys) {
-      Serial.printf("mock cases (%s):", key);
+      Con.printf("mock cases (%s):", key);
       for (JsonVariantConst n : doc["valid"][key].as<JsonArrayConst>())
-        Serial.printf(" %s", n.as<const char *>() ? n.as<const char *>() : "?");
-      Serial.println();
+        Con.printf(" %s", n.as<const char *>() ? n.as<const char *>() : "?");
+      Con.println();
     }
   } else {
-    Serial.printf("mock list: failed http=%d\n", code);
+    Con.printf("mock list: failed http=%d\n", code);
   }
 }
 
@@ -275,6 +276,6 @@ void relayShowMock(const char *name) {
   } else if (mockQueryParse(name, query, sizeof query)) {
     post(Cmd::Mock, query);
   } else {
-    Serial.println("mock: m <bills case> or team=case tokens (bills= sabres= roc=), names are lowercase letters, digits, - and _ (\"m list\")");
+    Con.println("mock: m <bills case> or team=case tokens (bills= sabres= roc=), names are lowercase letters, digits, - and _ (\"m list\")");
   }
 }

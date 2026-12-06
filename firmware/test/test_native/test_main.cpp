@@ -38,6 +38,8 @@
 #include "render/hockey.h"
 #include "render/screens.h"
 
+void runRingLogTests();   // test_ring_log.cpp
+
 void setUp() {}
 void tearDown() {}
 
@@ -6247,5 +6249,6 @@ int main() {
   RUN_TEST(test_phase_live_early_skips_stale);
   RUN_TEST(test_director_first_tick_on_first_board);
   RUN_TEST(test_unfeatured_hold_then_restart_at_featured);
+  runRingLogTests();
   return UNITY_END();
 }
