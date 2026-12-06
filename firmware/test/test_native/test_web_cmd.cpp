@@ -1,0 +1,52 @@
+// Host tests: webCmdAllowed, the validator in front of POST /cmd (registered from test_main.cpp).
+#include <string.h>
+#include <unity.h>
+
+#include "model/web_cmd.h"
+
+static bool allowed(const char *s) { return webCmdAllowed(s, strlen(s)); }
+
+static void test_webcmd_allows_single_keys() {
+  const char *keys = "sSvrEdnptw+-cxh";
+  for (const char *k = keys; *k; k++) {
+    const char one[2] = {*k, 0};
+    TEST_ASSERT_TRUE_MESSAGE(allowed(one), one);
+  }
+}
+
+static void test_webcmd_allows_line_cmds() {
+  const char *lines[] = {"m roc=live_away sabres=live", "m live", "m list", "a td", "u", "u!", "D list"};
+  for (const char *l : lines) TEST_ASSERT_TRUE_MESSAGE(allowed(l), l);
+}
+
+static void test_webcmd_rejects_dangerous() {
+  TEST_ASSERT_FALSE(allowed("W"));
+  TEST_ASSERT_FALSE(allowed("P"));
+  TEST_ASSERT_FALSE(allowed("H"));
+}
+
+static void test_webcmd_rejects_bad_input() {
+  TEST_ASSERT_FALSE(allowed(""));
+  TEST_ASSERT_FALSE(webCmdAllowed(nullptr, 0));
+  char longLine[129];
+  memset(longLine, 'x', 128);
+  longLine[0] = 'm';
+  longLine[1] = ' ';
+  longLine[128] = 0;
+  TEST_ASSERT_FALSE(allowed(longLine));
+  longLine[127] = 0;   // 127 chars is the limit
+  TEST_ASSERT_TRUE(allowed(longLine));
+  TEST_ASSERT_FALSE(allowed("m live\n"));
+  TEST_ASSERT_FALSE(allowed("m li\x01ve"));
+  TEST_ASSERT_FALSE(webCmdAllowed("m\0W", 3));   // embedded NUL
+  TEST_ASSERT_FALSE(allowed("q"));
+  TEST_ASSERT_FALSE(allowed("ss"));   // several keys in one line
+  TEST_ASSERT_FALSE(allowed("Wipe"));
+}
+
+void runWebCmdTests() {
+  RUN_TEST(test_webcmd_allows_single_keys);
+  RUN_TEST(test_webcmd_allows_line_cmds);
+  RUN_TEST(test_webcmd_rejects_dangerous);
+  RUN_TEST(test_webcmd_rejects_bad_input);
+}

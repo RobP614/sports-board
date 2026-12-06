@@ -39,6 +39,7 @@
 #include "render/screens.h"
 
 void runRingLogTests();   // test_ring_log.cpp
+void runWebCmdTests();    // test_web_cmd.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -6250,5 +6251,6 @@ int main() {
   RUN_TEST(test_director_first_tick_on_first_board);
   RUN_TEST(test_unfeatured_hold_then_restart_at_featured);
   runRingLogTests();
+  runWebCmdTests();
   return UNITY_END();
 }

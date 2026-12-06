@@ -30,6 +30,7 @@
 #include "render/frame.h"
 #include "render/screens.h"
 #include "watchdog.h"
+#include "webctl.h"
 
 #ifndef BB_DEMO
 #define BB_DEMO 0   // -DBB_DEMO=1 boots straight into demo mode (pio env "demo")
@@ -528,6 +529,22 @@ static void handleChar(char c) {
   }
 }
 
+// The one command entry for serial and the web page: "m …", "a …", "u", "u!" and "D …" are line commands, any other
+// single character is a key command.
+void runCommand(const char *line) {
+  if (!line || !*line) return;
+  if (strchr("mauD", line[0])) {
+    char copy[128];   // handleLine trims in place
+    strncpy(copy, line, sizeof copy - 1);
+    copy[sizeof copy - 1] = 0;
+    handleLine(copy);
+  } else if (!line[1]) {
+    handleChar(line[0]);
+  } else {
+    Con.printf("unknown command \"%s\" (h for help)\n", line);
+  }
+}
+
 // Single keys act immediately (the monitor sends each keystroke); 'm' starts a line that ends at Enter.
 static void pollSerial() {
   static char line[128];   // longest: m bills=<32> sabres=<32> roc=<32> is 119 chars
@@ -542,7 +559,8 @@ static void pollSerial() {
         line[len++] = c;
         Con.print(c);
       } else {
-        handleChar(c);
+        const char key[2] = {c, 0};
+        runCommand(key);
       }
       continue;
     }
@@ -550,7 +568,7 @@ static void pollSerial() {
       Con.println();
       line[len] = 0;
       lineMode = false;
-      handleLine(line);
+      runCommand(line);
     } else if ((c == 8 || c == 127) && len > 1) {
       len--;
       Con.print("\b \b");
@@ -776,6 +794,7 @@ void loop() {
   wdtSupervise();   // aborts if the relay/OTA task has been stuck in a network call too long
   healthLoop(millis());
   pollSerial();
+  webctlLoop();
   netLoop();
   int otaPct = 0;
   if (otaUpdating(&otaPct)) {   // download in progress (own task): show the UPDATING screen
