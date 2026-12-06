@@ -22,6 +22,8 @@ function json(data: unknown | string, status = 200, cacheControl = "max-age=5", 
 const BILLS_FRESH_TTL_S = 5;
 const SABRES_FRESH_TTL_S = 8; // NHL landing TTL (SPEC §7.3)
 const ROC_FRESH_TTL_S = 20; // HockeyTech live-away clock TTL (SPEC §7.3)
+/** HockeyTech's share of the 3 s block deadline; amerks.com gets 1.3 s after it (fix round 1, option a). */
+const ROC_HT_BUDGET_MS = 1600;
 
 /** NHL API, else the ESPN scoreboard (SPEC §7.4). If both fail the error propagates and getBlock serves last-good. */
 async function buildSabres(nowS: number): Promise<HockeyBlock> {
@@ -39,7 +41,7 @@ async function buildSabres(nowS: number): Promise<HockeyBlock> {
  */
 async function buildRoc(nowS: number, env: Env): Promise<HockeyBlock> {
   try {
-    return await fetchRoc(nowS, env.HOCKEYTECH_KEY);
+    return await fetchRoc(nowS, env.HOCKEYTECH_KEY, ROC_HT_BUDGET_MS);
   } catch (err) {
     console.warn("roc: HockeyTech failed, trying amerks.com:", err instanceof Error ? err.message : "unknown error");
     return fetchRocWeb(nowS);

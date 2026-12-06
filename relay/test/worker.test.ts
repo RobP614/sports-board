@@ -19,6 +19,9 @@ import nhlLanding462 from "./fixtures/nhl/landing-2026020462.json";
 import nhlStandings from "./fixtures/nhl/standings-now.json";
 import espnNhlScoreboard from "./fixtures/nhl-espn/scoreboard.json";
 import amerksExcerpt from "./fixtures/ahl/amerks-games-excerpt.html?raw";
+import htSchedule from "./fixtures/ahl/schedule-323.json";
+import htStandings from "./fixtures/ahl/standings.json";
+import htClock477 from "./fixtures/ahl/game-1029477-gc-clock.json";
 
 const HT_HOST = "https://lscluster.hockeytech.com/";
 
@@ -35,7 +38,9 @@ interface Upstream {
   espnNhlMode?: Mode; // overrides mode for the ESPN NHL scoreboard
   espnNhlRaw?: string; // raw 200 text body for the ESPN NHL scoreboard
   espnNhlDelayMs?: number; // ESPN NHL scoreboard answers after this delay
-  ht?: string; // raw 200 text for every HockeyTech call; missing -> 404
+  ht?: string | ((u: URL) => string | null); // HockeyTech: raw 200 text for every call, or per call (null -> 404); missing -> 404
+  htMode?: Mode; // overrides mode for HockeyTech urls
+  delayMs?: (url: string) => number; // answer after this many ms (Infinity: only an abort ends it); 0 = now
   amerks?: string; // raw 200 text for amerks.com/games; missing -> 404
   mode: Mode;
   calls: string[];
@@ -54,20 +59,38 @@ function installFetchStub() {
       up.calls.push(url);
       const isNhl = Object.hasOwn(up.nhl, url) || Object.hasOwn(up.nhlRaw ?? {}, url);
       const isEspnNhl = url === ESPN_NHL.scoreboard;
-      const mode = (isNhl && up.nhlMode) || (isEspnNhl && up.espnNhlMode) || up.mode;
+      const isHt = url.startsWith(HT_HOST);
+      const mode = (isNhl && up.nhlMode) || (isEspnNhl && up.espnNhlMode) || (isHt && up.htMode) || up.mode;
       if (mode === "hang") {
         return new Promise<Response>((_, reject) => {
           init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
         });
       }
       if (mode === "stuck") return new Promise<Response>(() => undefined);
+      const delay = up.delayMs?.(url) ?? 0;
+      if (delay > 0) {
+        const inner = up.delayMs;
+        return new Promise<Response>((resolve, reject) => {
+          const t = Number.isFinite(delay)
+            ? setTimeout(() => {
+                up.delayMs = (u) => (u === url ? 0 : (inner?.(u) ?? 0));
+                resolve((fetch as (i: string, n?: RequestInit) => Promise<Response>)(url, init));
+                up.delayMs = inner;
+              }, delay)
+            : undefined;
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(t);
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        });
+      }
       if (isEspnNhl && up.espnNhlDelayMs) {
         const ms = up.espnNhlDelayMs;
         up.espnNhlDelayMs = undefined;
         return new Promise<Response>((r) => setTimeout(r, ms)).then(() => (fetch as (i: string, n?: RequestInit) => Promise<Response>)(url, init));
       }
       if (url.startsWith(HT_HOST) || url === AMERKS_URL) {
-        const raw = url === AMERKS_URL ? up.amerks : up.ht;
+        const raw = url === AMERKS_URL ? up.amerks : typeof up.ht === "function" ? (up.ht(new URL(url)) ?? undefined) : up.ht;
         if (raw === undefined) return Promise.resolve(new Response("not found", { status: 404 }));
         if (mode === "500") return Promise.resolve(new Response("boom", { status: 500 }));
         return Promise.resolve(new Response(raw, { status: 200 }));
@@ -502,6 +525,57 @@ describe("GET /board roc block (HockeyTech -> amerks.com -> last-good)", () => {
     expect(body.roc.poll).toBeLessThanOrEqual(300);
     expect(body.roc).toEqual(staleOf(good));
     expect(body.bills.stale).toBeUndefined();
+  });
+
+  it("HockeyTech answering (Task 2.4 fixtures) -> src ht; amerks.com is not fetched", async () => {
+    vi.setSystemTime(ET("2026-12-11T12:00:00")); // HFD away tonight, pre
+    up.ht = (u) => {
+      const q = (k: string) => u.searchParams.get(k);
+      if (q("view") === "schedule") return `(${JSON.stringify(htSchedule)})`;
+      if (q("feed") === "modulekit" && q("type") === "standings") return JSON.stringify(htStandings);
+      if (q("tab") === "clock" && q("game_id") === "1029477") return JSON.stringify(htClock477);
+      return null;
+    };
+    up.amerks = amerksExcerpt;
+    const body = (await (await get("/board")).json()) as BoardResponse;
+    expect(body.roc).toMatchObject({ src: "ht", state: "pre", detail: true, home: false, opp: { abbr: "HFD" } });
+    expect(body.roc.us.rec).not.toBe("");
+    expect(body.roc.stale).toBeUndefined();
+    expect(up.calls).not.toContain(AMERKS_URL);
+  });
+
+  it("deadline_3s: HockeyTech slow then hanging -> a slow amerks.com still lands inside the 3 s block deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(ET("2026-12-11T18:00:00")); // 1 h before HFD: the game clock is a required call
+    // The schedule answers after 1 s, every other HockeyTech call hangs (cut only by fetchRoc's budget), and amerks.com
+    // takes 1.2 s. With HockeyTech held to 1.6 s the fallback lands at ~2.8 s; the old 2.5 s budget would miss 3 s.
+    up.ht = (u) => (u.searchParams.get("view") === "schedule" ? `(${JSON.stringify(htSchedule)})` : null);
+    up.delayMs = (url) => (url === AMERKS_URL ? 1200 : url.startsWith(HT_HOST) ? (url.includes("view=schedule") ? 1000 : Infinity) : 0);
+    up.amerks = amerksExcerpt;
+    const ctx = createExecutionContext();
+    let settled = false;
+    const pending = worker.fetch(new Request("https://relay.test/board"), env, ctx).finally(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(settled).toBe(true);
+    const res = await pending;
+    await waitOnExecutionContext(ctx);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.roc).toMatchObject({ src: "web", state: "pre", opp: { abbr: "HFD" } });
+    expect(body.roc.stale).toBeUndefined();
+  });
+
+  it("deadline_3s: HockeyTech hangs and amerks.com hangs -> empty fallback within 3 s", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(ET("2026-12-05T18:00:00"));
+    up.mode = "hang";
+    up.amerks = amerksExcerpt;
+    const ctx = createExecutionContext();
+    const pending = worker.fetch(new Request("https://relay.test/board"), env, ctx);
+    await vi.advanceTimersByTimeAsync(3000);
+    const res = await pending;
+    await waitOnExecutionContext(ctx);
+    const body = (await res.json()) as BoardResponse;
+    expect(body.roc).toMatchObject({ state: "none", stale: true, poll: 60 });
   });
 
   it("both failing cold -> empty block, poll 60, stale", async () => {

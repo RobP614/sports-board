@@ -129,13 +129,13 @@ describe("mapRocWeb", () => {
     expect(mapRocWeb(parseAmerksGames(excerpt, now), now).state).toBe("pre");
   });
 
-  it("an away game in progress is still detail:false (polls per rocPoll)", () => {
+  it("an away game in progress is still detail:false, and polls no faster than 60 s (rocPoll would say 20)", () => {
     const now = s("2026-12-11T19:30:00-05:00");
     const p = parseAmerksGames(excerpt, now);
     const b = mapRocWeb({ last: null, upcoming: p.upcoming.slice(1) }, now);
     expect(b).toMatchObject({ state: "in", detail: false, home: false, opp: { abbr: "HFD" } });
     expect(b.next).toMatchObject({ abbr: "SPR" });
-    expect(b.poll).toBe(20);
+    expect(b.poll).toBe(60);
   });
 
   it("a listed game 3 h past its start is skipped (the site has not moved it yet)", () => {
@@ -170,13 +170,34 @@ describe("fetchRocWeb", () => {
       }),
     );
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it("fetches amerks.com/games and maps it", async () => {
     const b = await fetchRocWeb(NOW);
     expect(calls).toEqual([AMERKS_URL]);
     expect(AMERKS_URL).toBe("https://www.amerks.com/games");
     expect(b).toMatchObject({ state: "pre", src: "web", opp: { abbr: "BEL" } });
+  });
+
+  it("times out at 1300 ms (HockeyTech 1600 + amerks.com 1300 < the 3 s block deadline)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_i: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))),
+      ),
+    );
+    let err: Error | null = null;
+    const p = fetchRocWeb(NOW).catch((e: Error) => (err = e));
+    await vi.advanceTimersByTimeAsync(1299);
+    expect(err).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(err!.message).toBe("amerks.com: timeout");
   });
 
   it("caches for 60 min normally", async () => {

@@ -695,6 +695,30 @@ describe("fetchRoc", () => {
     expect((await fetchRoc(t + 5, KEY)).event?.type).toBe("GOAL"); // budget cut-off is not a failure
   });
 
+  it("budget param: with 1600 ms the summary-skip threshold is relative to the passed budget", async () => {
+    ht.clocks = { "1029424": j(clock424Live) };
+    ht.summaries = { "1029424": j(sum424) };
+    ht.delays = { schedule: 700, clock: 500 }; // ~400 ms left of 1600: under the 500 ms summary minimum
+    const t = s("2026-12-02T20:00:00-05:00");
+    const t0 = Date.now();
+    const b = await fetchRoc(t, KEY, 1600);
+    expect(Date.now() - t0).toBeLessThan(1600);
+    expect(b).toMatchObject({ state: "in", event: null });
+    expect(summaryCalls()).toBe(0);
+    // The same delays with the default 2.5 s budget leave time for the summary.
+    _resetHtCache();
+    ht.calls = [];
+    expect((await fetchRoc(t, KEY)).event?.type).toBe("GOAL");
+    expect(summaryCalls()).toBe(1);
+  });
+
+  it("budget param: a hanging call is cut by the passed budget", async () => {
+    ht.delays = { schedule: 10_000 };
+    const t0 = Date.now();
+    await expect(fetchRoc(s("2026-12-11T12:00:00-05:00"), KEY, 600)).rejects.toThrow(/^ht schedule: timeout$/);
+    expect(Date.now() - t0).toBeLessThan(900);
+  });
+
   it("fix 3. concurrent builds share in-flight fetches", async () => {
     const now = s("2026-12-11T12:00:00-05:00");
     const [a, b] = await Promise.all([fetchRoc(now, KEY), fetchRoc(now, KEY)]);

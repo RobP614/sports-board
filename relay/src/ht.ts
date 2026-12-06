@@ -323,8 +323,8 @@ const HT_QUERY = {
 };
 const HT_HEADERS = { "User-Agent": UPSTREAM_HEADERS["User-Agent"] };
 const HT_TIMEOUT_MS = 1500;
-/** Whole fetchRoc build, from its start: inside the caller's 3 s block deadline. */
-const HT_BUDGET_MS = 2500;
+/** Whole fetchRoc build, from its start, by default: inside the caller's 3 s block deadline. */
+export const HT_BUDGET_MS = 2500;
 /** The best-effort summary is not started with less than this left (the event waits for the next build). */
 const SUMMARY_MIN_MS = 500;
 /** A failed best-effort call is not retried for this long (SPEC §7.3 budget: a broken endpoint is not hit every 20 s). */
@@ -459,11 +459,11 @@ function getClock(row: HtRow, nowS: number, key: string, deadlineMs: number, req
  * Amerks block from HockeyTech. Throws (no key, HTTP error, non-JSON such as "Invalid key.", timeout, bad shape) so the
  * caller can fall back. Required: the schedule, and the described game's clock from 3 h before its start until the
  * schedule says final (failures are not cached; the caller's fallback bounds retries). Everything else is best-effort.
- * The whole build is bounded by HT_BUDGET_MS.
+ * The whole build is bounded by `budgetMs` (default HT_BUDGET_MS; /board passes less so its amerks.com fallback still fits).
  */
-export async function fetchRoc(nowS: number, key: string | undefined): Promise<HockeyBlock> {
+export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: number = HT_BUDGET_MS): Promise<HockeyBlock> {
   if (!key) throw new Error("ht: no key");
-  const deadlineMs = Date.now() + HT_BUDGET_MS;
+  const deadlineMs = Date.now() + budgetMs;
   const [schedule, standings] = await Promise.all([
     htCached("schedule", nowS, () => LONG_TTL_S, async () => {
       const j = await htGet("schedule", HT_QUERY.schedule, key, deadlineMs);

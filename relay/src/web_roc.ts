@@ -25,6 +25,10 @@ const US_NAME = "rochester americans";
 const LAST_GAME_HOUR = 19;
 const POST_UNTIL_HOUR = 6;
 const IN_WINDOW_S = 3 * 3600;
+/** detail:false carries no live score, so polling faster than this buys nothing. */
+const WEB_MIN_POLL_S = 60;
+const webPoll = (state: HockeyBlock["state"], home: boolean, startS: number, nowS: number): number =>
+  Math.max(rocPoll(state, home, startS, nowS), WEB_MIN_POLL_S);
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -199,7 +203,7 @@ function nextOf(g: WebGame | undefined): HockeyBlock["next"] {
 /**
  * SPEC §7.1/§7.4 from the page: last game final and before 06:00 ET the next day -> post (scores, no event); else the
  * first listed game not 3 h past its start -> pre, or in (ATGAME, detail:false) from its start for 3 h. A listed game more
- * than 3 h past its start (the page not yet updated) is skipped.
+ * than 3 h past its start (the page not yet updated) is skipped. Poll is rocPoll's, but never under 60 s.
  */
 export function mapRocWeb(p: { last: WebGame | null; upcoming: WebGame[] }, nowS: number): HockeyBlock {
   const block = emptyHockey("web");
@@ -213,7 +217,7 @@ export function mapRocWeb(p: { last: WebGame | null; upcoming: WebGame[] }, nowS
     block.us.score = g.usGoals;
     block.opp = { abbr: g.oppCode, score: g.oppGoals, bg: oppBg("ahl", g.oppCode) };
     block.next = nextOf(notStarted[0]);
-    block.poll = rocPoll("post", g.home, g.startS, nowS);
+    block.poll = webPoll("post", g.home, g.startS, nowS);
     return block;
   }
 
@@ -224,13 +228,14 @@ export function mapRocWeb(p: { last: WebGame | null; upcoming: WebGame[] }, nowS
   block.home = g.home;
   block.opp = { abbr: g.oppCode, score: 0, bg: oppBg("ahl", g.oppCode) };
   block.next = nextOf(state === "pre" ? g : live[1]); // a game not yet started is itself the next game
-  block.poll = rocPoll(state, g.home, g.startS, nowS);
+  block.poll = webPoll(state, g.home, g.startS, nowS);
   return block;
 }
 
 /* ---------- I/O ---------- */
 
-const WEB_TIMEOUT_MS = 2000;
+/** HockeyTech's 1600 ms budget in /board plus this stays inside the 3 s block deadline. */
+const WEB_TIMEOUT_MS = 1300;
 const TTL_S = 3600;
 const TTL_FINAL_DUE_S = 600;
 const HOUR_S = 3600;
