@@ -21,6 +21,7 @@ static KeptBoard realLatest;        // guarded by mtx: real data kept aside whil
 static RelayStatus status;          // guarded by mtx
 static uint32_t nextPollAt = 0;     // task-private
 static bool mockActive = false;     // guarded by mtx
+static uint32_t mockSinceMs = 0;    // guarded by mtx: when the current mock went on screen
 static TaskHandle_t pollTaskHandle = nullptr;   // for the stack high-water mark (serial S)
 
 enum class Cmd : uint8_t { None, Force, Mock, List, Live };
@@ -157,7 +158,8 @@ static void doMock(const char *query) {
     if (!mockActive) realLatest = latest;   // restored by "m live"
     latest = m;
     mockActive = status.mock = true;
-    Con.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\" or reboot to go back\n", query,
+    mockSinceMs = now;   // each new mock restarts the timeout
+    Con.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\", reboot or 10 min to go back\n", query,
                   blockName(s.bills), blockName(s.sabres), blockName(s.roc));
   } else {
     Con.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", query, code);
@@ -228,8 +230,14 @@ static void pollTask(void *) {
     {
       Lock l;
       mock = mockActive;
+      if (mock && testScreenExpired(mockSinceMs, now, TEST_SCREEN_TIMEOUT_MS)) {
+        latest = realLatest;   // same restore as "m live", in the same step that clears the flag
+        mockActive = status.mock = mock = false;
+        nextPollAt = 0;
+        Con.println("mock: 10 min up, back to live data");
+      }
     }
-    if (mock) continue;   // a mock stays on screen until "m live"
+    if (mock) continue;   // a mock stays on screen until "m live" or the timeout
     if ((int32_t)(now - nextPollAt) >= 0) doPoll();
   }
 }

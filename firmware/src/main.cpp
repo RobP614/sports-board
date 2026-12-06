@@ -8,6 +8,7 @@
 
 #include "colors.h"
 #include "config.h"
+#include "model/mock_query.h"
 #include "console.h"
 #include "display.h"
 #include "health.h"
@@ -103,6 +104,7 @@ static const KeptBoard *curBoard = &board;   // the board the queue saw this loo
 
 // Demo mode (serial `d`, or -DBB_DEMO=1): loops every screen and animation with built-in sample data.
 static bool demoOn = false;
+static uint32_t demoStartedAt = 0;   // for TEST_SCREEN_TIMEOUT_MS
 static int demoIdx = 0;
 static uint32_t demoStepStart = 0;
 static bool demoAnimStarted = false;
@@ -344,7 +346,7 @@ static void startDemo() {
   player.stop();
   demoOn = true;
   demoIdx = 0;
-  demoStepStart = millis();
+  demoStepStart = demoStartedAt = millis();
   demoAnimStarted = false;
   haveShown = false;
   Con.println("demo on (d again to stop)");
@@ -433,6 +435,7 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
     } else {
       if (!demoOn) startDemo();
       if (demoOn) demoGoto(idx);   // startDemo refuses in safe mode
+      demoStartedAt = millis();   // stepping by hand restarts the timeout
     }
     return;
   }
@@ -494,6 +497,7 @@ static void handleChar(char c) {
         else eveningEnter(eveningIdx + 1, millis());
       } else if (demoOn) {
         demoGoto(demoIdx + (c == 'n' ? 1 : -1));
+        demoStartedAt = millis();   // stepping by hand restarts the timeout
       } else {
         Con.println("n / p step the demo (d) or the evening (E): start one first");
       }
@@ -647,6 +651,10 @@ static void logEvent(Team t, const char *type, const char *id, EventDecision d) 
 
 static void drawNormal() {
   const uint32_t realMs = millis();
+  if (demoOn && testScreenExpired(demoStartedAt, realMs, TEST_SCREEN_TIMEOUT_MS)) {
+    Con.println("demo: 10 min up, back to live data");
+    stopDemo();
+  }
   if (demoOn) {
     runDemo(realMs);
     return;

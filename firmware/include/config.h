@@ -101,6 +101,9 @@ constexpr uint32_t CRASH_WINDOW_S = 10 * 60;
 constexpr uint32_t SAFE_EXIT_S = 30 * 60;
 // Offline polish: a live game whose last good poll is older than this keeps its screen but blanks the clock.
 constexpr uint32_t LIVE_STALE_MS = 3UL * 60 * 1000;
+// Test screens (serial/web `m` mock, `d` demo) give the board back to live data after this, so one left on by
+// mistake cannot hide a real game (2026-12-06: a mock sat on screen for 3 h). The `E` evening ends by itself.
+constexpr uint32_t TEST_SCREEN_TIMEOUT_MS = 10UL * 60 * 1000;
 // Soak test: compact stats line on serial every 10 minutes (serial `S` prints the full summary).
 constexpr uint32_t STATS_LINE_MS = 10UL * 60 * 1000;
 

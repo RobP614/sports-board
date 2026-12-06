@@ -3004,6 +3004,18 @@ void test_mock_query_shape() {
   TEST_ASSERT_EQUAL(7, (int)strlen(tiny));
 }
 
+// Test screens (m mock, d demo) give the board back to live data after TEST_SCREEN_TIMEOUT_MS (10 min).
+void test_test_screen_timeout() {
+  TEST_ASSERT_EQUAL_UINT32(600000UL, TEST_SCREEN_TIMEOUT_MS);
+  TEST_ASSERT_FALSE(testScreenExpired(1000, 1000, TEST_SCREEN_TIMEOUT_MS));
+  TEST_ASSERT_FALSE(testScreenExpired(1000, 1000 + TEST_SCREEN_TIMEOUT_MS - 1, TEST_SCREEN_TIMEOUT_MS));
+  TEST_ASSERT_TRUE(testScreenExpired(1000, 1000 + TEST_SCREEN_TIMEOUT_MS, TEST_SCREEN_TIMEOUT_MS));
+  TEST_ASSERT_TRUE(testScreenExpired(1000, 1000 + 3UL * 3600 * 1000, TEST_SCREEN_TIMEOUT_MS));   // 3 h (12/6 morning)
+  // millis() wraps after ~49.7 days: started 1 min before the wrap, 2 min after it is 3 min, not expired.
+  TEST_ASSERT_FALSE(testScreenExpired(0xFFFFFFFFUL - 60000UL, 120000UL, TEST_SCREEN_TIMEOUT_MS));
+  TEST_ASSERT_TRUE(testScreenExpired(0xFFFFFFFFUL - 60000UL, TEST_SCREEN_TIMEOUT_MS, TEST_SCREEN_TIMEOUT_MS));
+}
+
 void test_mock_query_parser() {
   char q[128];
   TEST_ASSERT_TRUE(mockQueryParse("roc=live_away sabres=live", q, sizeof q));
@@ -6181,6 +6193,7 @@ int main() {
   RUN_TEST(test_hk_next_edges);
   RUN_TEST(test_mock_query_shape);
   RUN_TEST(test_mock_query_parser);
+  RUN_TEST(test_test_screen_timeout);
   RUN_TEST(test_hk_anims_match_gifs);
   RUN_TEST(test_hk_anim_tails_follow_state);
   RUN_TEST(test_anim_for_hockey);
