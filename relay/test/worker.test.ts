@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { freshKey, lastGoodKey, _resetBlockMemory, _expireBlockFresh } from "../src/blocks";
 import { emptyHockey, type BoardResponse } from "../src/board";
-import { ESPN_URLS } from "../src/espn";
+import { ESPN_URLS, _resetEspnMemo } from "../src/espn";
 import { MOCK_NAMES } from "../src/mocks";
 import { ESPN_NHL } from "../src/espn_nhl";
-import { NHL } from "../src/nhl";
+import { NHL, _resetNhlMemo } from "../src/nhl";
 import { _resetHtCache } from "../src/ht";
 import { AMERKS_URL, _resetWebCache } from "../src/web_roc";
 import { caseByName, expectValidContract } from "./helpers";
@@ -133,6 +133,8 @@ beforeEach(async () => {
   _resetBlockMemory();
   _resetHtCache();
   _resetWebCache();
+  _resetEspnMemo();
+  _resetNhlMemo();
   for (const k of ["bills", "sabres", "roc"] as const) {
     await caches.default.delete(freshKey(k));
     await caches.default.delete(lastGoodKey(k));
@@ -267,6 +269,55 @@ describe("GET /board", () => {
     expect(up.calls).toContain(ESPN_URLS.schedule);
     expect(body.next).toMatchObject({ opp: expect.stringMatching(/^(AT|VS) /), tv: expect.any(String) });
   });
+
+  describe("isolate memory for the ESPN team (600 s) and schedule (3600 s)", () => {
+    const T0 = Date.parse("2026-12-06T15:00:00Z");
+    const count = (url: string) => up.calls.filter((u) => u === url).length;
+    /** A new bills build at `atMs` (the block's fresh copies gone). */
+    async function rebuild(atMs: number): Promise<BillsResponse> {
+      vi.setSystemTime(atMs);
+      _expireBlockFresh();
+      await caches.default.delete(freshKey("bills"));
+      return ((await (await get("/board")).json()) as BoardResponse).bills;
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(T0);
+    });
+
+    it("team: one fetch per 600 s; the scoreboard every build", async () => {
+      const first = ((await (await get("/board")).json()) as BoardResponse).bills;
+      const second = await rebuild(T0 + 599_000);
+      expect(count(ESPN_URLS.scoreboard)).toBe(2);
+      expect(count(ESPN_URLS.team)).toBe(1);
+      expect({ ...second, ts: 0 }).toEqual({ ...first, ts: 0 });
+      await rebuild(T0 + 600_000);
+      expect(count(ESPN_URLS.team)).toBe(2);
+    });
+
+    it("schedule: one fetch per 3600 s; a failing team is retried every build", async () => {
+      const c = caseByName("bye-week");
+      up.scoreboard = c.scoreboard;
+      up.team = undefined; // team 404
+      await get("/board");
+      const second = await rebuild(T0 + 3_599_000);
+      expect(second.next).toMatchObject({ opp: expect.stringMatching(/^(AT|VS) /) });
+      expect(count(ESPN_URLS.schedule)).toBe(1);
+      expect(count(ESPN_URLS.team)).toBe(2);
+      await rebuild(T0 + 3_600_000);
+      expect(count(ESPN_URLS.schedule)).toBe(2);
+    });
+
+    it("the live summary is fetched on every build", async () => {
+      const c = caseByName("bills-td");
+      up.scoreboard = c.scoreboard;
+      up.team = c.team;
+      up.summary = c.summary;
+      await get("/board");
+      await rebuild(T0 + 1_000);
+      expect(up.calls.filter((u) => u.includes("/summary?event=401873105")).length).toBe(2);
+    });
+  });
 });
 
 describe("GET /board sabres block", () => {
@@ -292,6 +343,7 @@ describe("GET /board sabres block", () => {
   it("NHL failure affects only the sabres block: last-good with stale:true", async () => {
     const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
     _expireBlockFresh();
+    _resetNhlMemo(); // the schedule/standings memory copies expired too (inside their TTL the cf cache would answer anyway)
     await caches.default.delete(freshKey("sabres"));
     await caches.default.delete(freshKey("bills"));
     up.nhlMode = "500";
@@ -316,6 +368,7 @@ describe("GET /board sabres block", () => {
     const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
     expect(good.src).toBe("nhl");
     _expireBlockFresh();
+    _resetNhlMemo();
     await caches.default.delete(freshKey("sabres"));
     await caches.default.delete(freshKey("bills"));
     up.nhlMode = "500";
@@ -416,6 +469,7 @@ describe("GET /board sabres block", () => {
     const good = ((await (await get("/board")).json()) as BoardResponse).sabres;
     expect(good.next).toMatchObject({ abbr: "SEA", start: 1796605200 });
     _expireBlockFresh();
+    _resetNhlMemo();
     await caches.default.delete(freshKey("sabres"));
     up.nhlMode = "500";
     const noBuf = structuredClone(espnNhlScoreboard) as { events: { id: string }[] };

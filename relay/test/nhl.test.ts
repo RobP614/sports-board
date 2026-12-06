@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { NHL, fetchSabres, mapSabres, pickGames } from "../src/nhl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NHL, _resetNhlMemo, fetchSabres, mapSabres, pickGames } from "../src/nhl";
 import { oppBg } from "../src/teams";
 import type { Json } from "../src/types";
 
@@ -193,6 +193,7 @@ describe("mapSabres", () => {
 });
 
 describe("fetchSabres", () => {
+  beforeEach(() => _resetNhlMemo());
   afterEach(() => vi.unstubAllGlobals());
 
   function stub(map: Record<string, () => Response>) {
@@ -292,5 +293,60 @@ describe("fetchSabres", () => {
   it("live game with a failing landing throws (serve last-good rather than a clockless guess)", async () => {
     stub({ [NHL.schedule]: () => Response.json(scheduleWith(2026020462, { gameState: "LIVE" })) });
     await expect(fetchSabres(LIVE_NOW)).rejects.toThrow();
+  });
+
+  describe("isolate memory (schedule and standings only)", () => {
+    const POST_NOW = s("2026-12-05T06:00:00Z"); // after the final; Dec 5 ET is not a game day -> schedule TTL 3600
+    const count = (calls: { url: string }[], url: string) => calls.filter((c) => c.url === url).length;
+    const full = () => ({
+      [NHL.schedule]: () => Response.json(scheduleRaw),
+      [NHL.landing(2026020462)]: () => Response.json(landing462Raw),
+      [NHL.standings]: () => Response.json(standingsRaw),
+    });
+
+    it("a build inside the TTL refetches only the landing; after the TTL the schedule and standings are refetched", async () => {
+      const calls = stub(full());
+      const first = await fetchSabres(POST_NOW);
+      const second = await fetchSabres(POST_NOW + 3599);
+      expect(second).toEqual(first);
+      expect(count(calls, NHL.schedule)).toBe(1);
+      expect(count(calls, NHL.standings)).toBe(1);
+      expect(count(calls, NHL.landing(2026020462))).toBe(2); // live-changing: never kept in memory
+      await fetchSabres(POST_NOW + 3600);
+      expect(count(calls, NHL.schedule)).toBe(2);
+      expect(count(calls, NHL.standings)).toBe(2);
+    });
+
+    it("game day: the schedule copy lasts 600 s (the game-day cacheTtl), standings still 3600 s", async () => {
+      const live = scheduleWith(2026020462, { gameState: "LIVE" });
+      const calls = stub({ ...full(), [NHL.schedule]: () => Response.json(live), [NHL.landing(2026020462)]: () => Response.json(landingLiveRaw) });
+      await fetchSabres(LIVE_NOW);
+      await fetchSabres(LIVE_NOW + 599);
+      expect(count(calls, NHL.schedule)).toBe(1);
+      await fetchSabres(LIVE_NOW + 600);
+      expect(count(calls, NHL.schedule)).toBe(2);
+      expect(count(calls, NHL.standings)).toBe(1);
+      expect(count(calls, NHL.landing(2026020462))).toBe(3);
+    });
+
+    it("failures are not kept: a failed schedule or standings is retried on the next build", async () => {
+      let calls = stub({ [NHL.schedule]: () => new Response("boom", { status: 500 }), [NHL.standings]: () => new Response("boom", { status: 500 }) });
+      await expect(fetchSabres(POST_NOW)).rejects.toThrow();
+      calls = stub(full());
+      const b = await fetchSabres(POST_NOW + 1);
+      expect(b.us.rec).toBe("13-11-5");
+      expect(count(calls, NHL.schedule)).toBe(1);
+      expect(count(calls, NHL.standings)).toBe(1);
+    });
+
+    it("the landing's state is not written into the cached schedule", async () => {
+      // Build 1: schedule FUT after puck drop, landing says OFF. If OFF leaked into the cached schedule, build 2 would treat
+      // the game as done (landing best-effort) and resolve; as fetched (FUT, started) the landing is required.
+      stub({ ...full(), [NHL.schedule]: () => Response.json(scheduleWith(2026020462, { gameState: "FUT" })) });
+      expect((await fetchSabres(LIVE_NOW)).state).toBe("post");
+      const calls = stub({ [NHL.standings]: () => Response.json(standingsRaw) }); // landing 404 now, schedule from memory
+      await expect(fetchSabres(LIVE_NOW + 1)).rejects.toThrow();
+      expect(count(calls, NHL.schedule)).toBe(0);
+    });
   });
 });

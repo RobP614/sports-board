@@ -220,6 +220,46 @@ const LANDING_LEAD_S = 3600;
 /** ET dates with a Sabres game, from the last good schedule; null until one has been seen (cold isolate). */
 let gameDays: Set<string> | null = null;
 
+/**
+ * Isolate memory for the schedule and standings, kept for the cf.cacheTtl their fetch uses (the schedule's judged at lookup:
+ * 10 min on a game day, else 1 h), so a build inside it neither fetches nor parses them again. Only successes are stored.
+ * Never the landing (live: goal events depend on it). The cached schedule is shared: a build works on a shallow copy.
+ */
+let scheduleMemo: { json: Json; atS: number } | null = null;
+let standingsMemo: { json: Json; atS: number } | null = null;
+
+/** Test hook: forget the memory copies and the game days (cold isolate). */
+export function _resetNhlMemo(): void {
+  scheduleMemo = null;
+  standingsMemo = null;
+  gameDays = null;
+}
+
+const memoFresh = (m: { atS: number } | null, nowS: number, ttlS: number): boolean => !!m && nowS >= m.atS && nowS - m.atS < ttlS;
+
+async function getSchedule(nowS: number): Promise<Json> {
+  const gameDay = gameDays === null || gameDays.has(etDateKey(nowS)); // unknown -> shorter TTL
+  const ttl = gameDay ? TTL.scheduleGameDay : TTL.schedule;
+  if (!memoFresh(scheduleMemo, nowS, ttl)) {
+    const json = await getJson(NHL.schedule, ttl);
+    if (!Array.isArray(json?.games)) throw new Error("NHL schedule: unexpected shape");
+    gameDays = new Set(
+      gamesOf(json)
+        .map(startS)
+        .filter((st) => Number.isFinite(st))
+        .map(etDateKey),
+    );
+    scheduleMemo = { json, atS: nowS };
+  }
+  const cached = scheduleMemo!.json;
+  return { ...cached, games: cached.games.slice() };
+}
+
+async function getStandings(nowS: number): Promise<Json> {
+  if (!memoFresh(standingsMemo, nowS, TTL.standings)) standingsMemo = { json: await getJson(NHL.standings, TTL.standings), atS: nowS };
+  return standingsMemo!.json;
+}
+
 async function getJson(url: string, cacheTtl: number): Promise<Json> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -243,18 +283,7 @@ async function getJson(url: string, cacheTtl: number): Promise<Json> {
  * mapping: puck drop and the final are seen within the landing TTL, not the schedule TTL.
  */
 export async function fetchSabres(nowS: number): Promise<HockeyBlock> {
-  const gameDay = gameDays === null || gameDays.has(etDateKey(nowS)); // unknown -> shorter TTL
-  const [schedule, standings] = await Promise.all([
-    getJson(NHL.schedule, gameDay ? TTL.scheduleGameDay : TTL.schedule),
-    getJson(NHL.standings, TTL.standings).catch(() => null),
-  ]);
-  if (!Array.isArray(schedule?.games)) throw new Error("NHL schedule: unexpected shape");
-  gameDays = new Set(
-    gamesOf(schedule)
-      .map(startS)
-      .filter((st) => Number.isFinite(st))
-      .map(etDateKey),
-  );
+  const [schedule, standings] = await Promise.all([getSchedule(nowS), getStandings(nowS).catch(() => null)]);
 
   const { current, next } = pickGames(schedule, nowS);
   // No current game: the next game from 1 h before its start, in case puck drop beats the cached schedule.
@@ -268,7 +297,8 @@ export async function fetchSabres(nowS: number): Promise<HockeyBlock> {
     // Required then: fail so last-good is served. Otherwise best-effort.
     landing = live ? await p : await p.catch(() => null);
     const ls = str(landing?.gameState);
-    if (landing?.id === target.id && ls) target.gameState = ls;
+    // Written into this build's copy of the entry: the cached schedule stays as fetched.
+    if (landing?.id === target.id && ls) schedule.games[schedule.games.indexOf(target)] = { ...target, gameState: ls };
   }
   return mapSabres(schedule, landing, standings, nowS);
 }

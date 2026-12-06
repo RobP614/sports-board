@@ -31,6 +31,27 @@ async function getJson(url: string, cacheTtl: number): Promise<Json> {
   }
 }
 
+/**
+ * Isolate memory for the slow-changing team and schedule bodies, kept for the same cf.cacheTtl the fetch uses, so a
+ * build inside it neither fetches nor parses them again. Only successes are stored. Never the scoreboard or summary
+ * (live: events depend on them).
+ */
+const memo = new Map<string, { json: Json; atMs: number }>();
+
+/** Test hook: forget the memory copies (cold isolate). */
+export function _resetEspnMemo(): void {
+  memo.clear();
+}
+
+async function getJsonMemo(url: string, cacheTtl: number): Promise<Json> {
+  const atMs = Date.now();
+  const hit = memo.get(url);
+  if (hit && atMs >= hit.atMs && atMs - hit.atMs < cacheTtl * 1000) return hit.json;
+  const json = await getJson(url, cacheTtl);
+  memo.set(url, { json, atMs });
+  return json;
+}
+
 const ignore = () => undefined;
 
 /**
@@ -40,7 +61,7 @@ const ignore = () => undefined;
 export async function fetchInputs(): Promise<BillsInputs> {
   const [scoreboard, team] = await Promise.all([
     getJson(ESPN_URLS.scoreboard, TTL.scoreboard),
-    getJson(ESPN_URLS.team, TTL.team).catch(ignore),
+    getJsonMemo(ESPN_URLS.team, TTL.team).catch(ignore),
   ]);
   if (!Array.isArray(scoreboard?.events)) throw new Error("ESPN scoreboard: unexpected shape");
 
@@ -52,7 +73,7 @@ export async function fetchInputs(): Promise<BillsInputs> {
     state === "in" && gameId ? getJson(ESPN_URLS.summary(gameId), TTL.summary).catch(ignore) : undefined,
     // Schedule only if the team capture can't tell us the next game (and the next game isn't the current one).
     state !== "pre" && !findNextGame(team, undefined, gameId)
-      ? getJson(ESPN_URLS.schedule, TTL.schedule).catch(ignore)
+      ? getJsonMemo(ESPN_URLS.schedule, TTL.schedule).catch(ignore)
       : undefined,
   ]);
 
