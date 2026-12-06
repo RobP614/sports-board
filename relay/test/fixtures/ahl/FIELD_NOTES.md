@@ -93,9 +93,9 @@ Filter rows with `team_code`. ROC row: wins "14", losses "8" (regulation), ot_lo
 
 ## 7. REDACTED / secrets audit
 - `"key": "REDACTED"` appears exactly once per file in `Parameters.key` of 35 files: scorebar, teams, standings, and every game-*-gc-{clock,gamesummary,preview,pxpverbose} (28 files). Not in schedule-323.json, bootstrap.json, or the 7 statview-gameSummary files (those carry no key param).
-- **bootstrap.json contains `firebaseApiKey: "AIza...(value omitted)"` and `firebaseUrl`** - a public Firebase web client key shipped in HockeyTech's own site bootstrap (not the HockeyTech modulekit key, not Rob's). Low risk but a secret scanner will flag `AIza...`; recommend replacing with "REDACTED" or not committing bootstrap.json (it is only needed for ids/season; `current_season_id` "94", `dailySchedChangeoverHour` 10).
+- bootstrap.json not committed (contains a public Firebase web key).
 - No emails, 32-hex keys, phone numbers or personal data found. Public data only (player names, venue, audio/ticket URLs). `private_notes` in gamesummary meta contains free text ("Rochester time out 19:36 3rd period") - harmless but unfiltered operator notes.
-- git: fixtures dir and tools/capture/ahl_capture.sh are untracked.
+- git: the curated fixtures below and tools/capture/ahl_capture.sh are committed; the rest of the capture stays local (see "Committed fixtures").
 
 ## 8. Gaps (UNVERIFIED unless marked)
 1. **Intermission**: scorebar `Intermission` seen only "0"; expected "1" during a break with GameStatusString probably "Intrmssn"/"End 1st"-like (unknown) and GameClock "00:00" or break time remaining. **No intermission time-remaining field exists** in any fixture -> board `clock` in a break should be "" (spec allows). Detect break by `Intermission=="1"` (INFERRED) and fall back: status string not matching /^\d\d:\d\d \w+$/ while GameStatus=="2".
@@ -108,3 +108,25 @@ Filter rows with `team_code`. ROC row: wins "14", losses "8" (regulation), ot_lo
 8. **Status code 3** and any postponed/cancelled strings ("PPD", "Postponed") unknown; `GameStatusString` for postponed unseen.
 9. `GameClock` live resolution: mm:ss (scorebar) vs hh:mm:ss (clock); live remaining vs elapsed is INFERRED (remaining).
 10. Rate/size: scorebar 316 KB is large for a 20 s away-game poll (spec upstream cache TTL 20 s); a gc-clock 2.8 KB + statview/gamesummary on goal-count change is much cheaper. Whether scorebar accepts `team_id`/narrower day params is untested.
+
+## 9. Committed fixtures
+Curated subset in this directory (all with `key` "REDACTED" where a key param exists):
+- `schedule-323.json`, `standings.json`
+- `game-{1029409,1029416,1029424,1029448,1029477}-gc-clock.json`
+- `game-{1029409,1029416,1029424,1029448,1029477}-statview-gameSummary.json`
+- Synthesized (section 10): `game-1029424-gc-clock-LIVE.json`, `game-1029424-gc-clock-INT.json`, `game-1029416-gc-clock-SO-LIVE.json`
+
+Not committed: scorebar, bootstrap, teams, every gc-pxpverbose / gc-preview / gc-gamesummary, and the 1029394 / 1029494 / 1029503
+files. They live only in `.local-research/ahl/ht-2026-12-05/` (untracked).
+
+## 10. Synthesized (R4; replace with the real 12/11 live capture in Task 2.8)
+No live Amerks payload exists yet, so three gc-clock files are copies of real finals with only these `.GC.Clock` fields edited
+(everything else, incl. `Parameters`, `scoring`, `shots_on_goal`, `game_date_iso_8601`, is the real final's):
+| File | From | Edits |
+|---|---|---|
+| `game-1029424-gc-clock-LIVE.json` | 1029424 (ROC 4 @ CLE 2) | status "2", started "1", final "0", period "2", period_name "2nd", progress "08:05 2nd", progress_short "In Progress", game_clock "00:08:05", home_goal_count "2", visiting_goal_count "4" (2nd, 11:55 elapsed: all six goals, last at 2nd 10:42, are in, so the real summary applies unfiltered) |
+| `game-1029424-gc-clock-INT.json` | 1029424 | status "2", started "1", final "0", period "1", period_name "1st", progress "00:00 1st", progress_short "In Progress", game_clock "00:00:00", home_goal_count "0", visiting_goal_count "2" (end of 1st: ROC 1:06, 4:39; tests filter the summary to period 1 goals) |
+| `game-1029416-gc-clock-SO-LIVE.json` | 1029416 (ROC 3 @ TOR 2, Final SO) | status "2", started "1", final "0", period "4", period_name "SO", progress "Shootout", progress_short "In Progress", game_clock "00:00:00", home_goal_count "2", visiting_goal_count "2" (tied after OT; tests slice `shootoutDetails.*TeamShots` to the first two attempts each) |
+
+The live strings (`progress`, `progress_short`, `period_name` "SO") and the R3 intermission shape (live + period 1-3 + clock
+"00:00:00") are guesses; whether goal counts include the SO winner during a live shootout is unknown.

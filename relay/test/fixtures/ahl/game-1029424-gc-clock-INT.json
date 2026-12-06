@@ -1,0 +1,111 @@
+{
+  "GC": {
+    "Parameters": {
+      "feed": "gc",
+      "tab": "clock",
+      "game_id": "1029424",
+      "fmt": "json",
+      "client_code": "ahl",
+      "site_id": "3",
+      "league_id": 4,
+      "lang": "en",
+      "lang_code": "en",
+      "key": "REDACTED",
+      "lang_id": 1
+    },
+    "Clock": {
+      "period": "1",
+      "game_clock": "00:00:00",
+      "game_date_iso_8601": "2026-12-02T19:00:00-05:00",
+      "timezone": "America/Toronto",
+      "timezone_short": "EST",
+      "started": "1",
+      "game_number": "354",
+      "season_id": "94",
+      "season_name": "2026-27 Regular Season",
+      "home_team": {
+        "name": "Cleveland Monsters",
+        "team_id": "373",
+        "team_code": "CLE",
+        "team_nickname": "Monsters",
+        "team_city": "Cleveland"
+      },
+      "visiting_team": {
+        "name": "Rochester Americans",
+        "team_id": "323",
+        "team_code": "ROC",
+        "team_nickname": "Americans",
+        "team_city": "Rochester"
+      },
+      "text_game_summary": "/stats/text-game-report.php?game_id=1029424",
+      "official_game_report": "/stats/official-game-report.php?game_id=1029424",
+      "home_audio_url": "http://www.iheart.com/live/sportsradio-991-5382",
+      "home_video_url": "",
+      "home_webcast_url": "",
+      "visiting_audio_url": "http://www.audacy.com/stations/wgrrochester",
+      "visiting_video_url": "",
+      "visiting_webcast_url": "",
+      "tickets_url": "https://theahl.com/tickets",
+      "venue": "Rocket Arena",
+      "final": "0",
+      "status": "2",
+      "home_goal_count": "0",
+      "visiting_goal_count": "2",
+      "progress": "00:00 1st",
+      "progress_short": "In Progress",
+      "period_name": "1st",
+      "home_lineup_card": "/game-lineups/ahl/1029424/CLE_2026-12-02.pdf",
+      "visiting_lineup_card": "/game-lineups/ahl/1029424/ROC_2026-12-02.pdf",
+      "game_lineups": "/game-lineups/ahl/1029424/ROC@CLE_2026-12-02.pdf",
+      "updated": {
+        "clock": 0,
+        "meta": 0,
+        "lineup": 0,
+        "goals": 0,
+        "penalties": 0,
+        "penaltyshots": 0,
+        "shots": 0,
+        "hits": 0,
+        "faceoffs": 0,
+        "pxp": 0,
+        "shootouts": 0,
+        "h2h": 0,
+        "pxpverbose": 0
+      },
+      "scoring": {
+        "home": {
+          "1": "0",
+          "2": "2",
+          "3": "0"
+        },
+        "visiting": {
+          "1": "2",
+          "2": "2",
+          "3": "0"
+        }
+      },
+      "shots_on_goal": {
+        "home": {
+          "1": 2,
+          "2": 11,
+          "3": 10
+        },
+        "visiting": {
+          "1": 13,
+          "2": 11,
+          "3": 5
+        }
+      },
+      "power_play": {
+        "total": {
+          "home": "5",
+          "visiting": "6"
+        },
+        "goals": {
+          "home": "1",
+          "visiting": "0"
+        }
+      }
+    }
+  }
+}

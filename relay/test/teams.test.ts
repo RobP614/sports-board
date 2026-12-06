@@ -39,6 +39,7 @@ describe("teams", () => {
 
   it("ahl_ids_map_to_team_codes", () => {
     expect(Object.keys(AHL_IDS)).toHaveLength(32);
+    expect(new Set(Object.values(AHL_IDS)).size).toBe(32);
     for (const code of Object.values(AHL_IDS)) expect(AHL_TEAMS).toHaveProperty(code);
     expect(AHL_IDS["323"]).toBe("ROC");
     expect(AHL_IDS["307"]).toBe("HFD");
