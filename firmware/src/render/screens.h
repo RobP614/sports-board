@@ -9,7 +9,8 @@ constexpr double WIN_OPP_DIM = 0.30;  // opponent header after a Bills win (rend
 
 // --- Low-level pieces, 1:1 with render.py (explicit parameters) -----------------------------------
 void drawBall(Frame &f, int x, int y);
-void drawHeader(Frame &f, const char *oppAbbr, int toB, int toO, uint32_t oppBg);
+void drawHeader(Frame &f, const char *oppAbbr, int toB, int toO, uint32_t oppBg,
+                double preDim = 1.0);   // preDim < 1: extra pre-dim (Bills win); light test uses the raw oppBg
 void drawScores(Frame &f, int bills, int opp, Poss poss, uint32_t colorB = 0xEBEBEB,
                 uint32_t colorO = 0xEBEBEB);
 void drawTitleBar(Frame &f, const char *text, uint32_t color);

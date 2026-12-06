@@ -94,3 +94,12 @@ uint32_t dimColor(uint32_t color, double factor) {
   auto ch = [&](uint8_t v) { return (uint8_t)(int)nearbyint((double)v * factor); };
   return ::rgb(ch(rgbR(color)), ch(rgbG(color)), ch(rgbB(color)));
 }
+
+bool isLightColor(uint32_t color) {
+  const double luma = 0.299 * rgbR(color) + 0.587 * rgbG(color) + 0.114 * rgbB(color);
+  return luma > LIGHT_LUMA;
+}
+
+uint32_t oppBarColor(uint32_t bg, double dim) {
+  return dimColor(bg, isLightColor(bg) ? dim * LIGHT_DIM_SCALE : dim);
+}

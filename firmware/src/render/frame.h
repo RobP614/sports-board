@@ -43,3 +43,10 @@ void drawTextRight(Frame &f, const char *s, int xRight, int y, uint32_t color,
 
 // render.py dim(): per-channel round(v * f) with Python's round-half-to-even.
 uint32_t dimColor(uint32_t color, double factor);
+
+// Light team colours (luma > LIGHT_LUMA, same threshold as relay/src/colors.ts) get a darker header bar so the
+// white lettering stays readable: their dim factor is scaled by LIGHT_DIM_SCALE. Opponent bars only.
+constexpr int LIGHT_LUMA = 150;
+constexpr double LIGHT_DIM_SCALE = 0.5;
+bool isLightColor(uint32_t rgb);
+uint32_t oppBarColor(uint32_t bg, double dim);

@@ -41,7 +41,22 @@ void setUp() {}
 void tearDown() {}
 
 // ------------------------------------------------------------------ helpers
-static void assertFrameEquals(const uint8_t *expected, const Frame &f, const char *name) {
+// The mockup goldens predate the light-colour rule (oppBarColor): their SEA (0x99D9D9) header bar is drawn at the
+// plain 0.35 / 0.105 dim. Remap those bar pixels (rows 0-9 only) to the deliberately darker 0.175 / 0.0525.
+static void assertFrameEquals(const uint8_t *goldenIn, const Frame &f, const char *name) {
+  static uint8_t remapped[FRAME_W * FRAME_H * 3];
+  memcpy(remapped, goldenIn, sizeof remapped);
+  const uint32_t oldC[2] = {dimColor(0x99D9D9, 0.35), dimColor(0x99D9D9, 0.105)};
+  const uint32_t newC[2] = {dimColor(0x99D9D9, 0.175), dimColor(0x99D9D9, 0.0525)};
+  for (int y = 0; y < 10; y++)
+    for (int x = 0; x < FRAME_W; x++) {
+      uint8_t *px = &remapped[(y * FRAME_W + x) * 3];
+      for (int k = 0; k < 2; k++)
+        if (rgb(px[0], px[1], px[2]) == oldC[k]) {
+          px[0] = rgbR(newC[k]); px[1] = rgbG(newC[k]); px[2] = rgbB(newC[k]);
+        }
+    }
+  const uint8_t *expected = remapped;
   int diffs = 0;
   char first[200] = "";   // first differing pixels, shown in the failure message
   size_t used = 0;
@@ -2249,11 +2264,31 @@ static void test_event_skip_marks_handled_without_playing() {
 
 // ---- night dimming
 
+static void test_light_color_header_bars() {
+  TEST_ASSERT_TRUE(isLightColor(0x99D9D9));
+  TEST_ASSERT_FALSE(isLightColor(0x00205B));
+  TEST_ASSERT_TRUE(isLightColor(0xFFB81C));
+  Frame f;
+  f.clear();
+  hkHeader(f, Team::Sabres, "SEA", 0x99D9D9, HEADER_DIM);
+  TEST_ASSERT_EQUAL_HEX32(dimColor(0x99D9D9, 0.175), f.get(33, 0));
+  f.clear();
+  hkHeader(f, Team::Sabres, "VAN", 0x00205B, HEADER_DIM);
+  TEST_ASSERT_EQUAL_HEX32(dimColor(0x00205B, 0.35), f.get(33, 0));
+  f.clear();
+  hkHeader(f, Team::Sabres, "SEA", 0x99D9D9, 0.105);
+  TEST_ASSERT_EQUAL_HEX32(dimColor(0x99D9D9, 0.0525), f.get(33, 0));
+  f.clear();   // Bills win final: light test on the raw colour, then pre-dim by WIN_OPP_DIM
+  drawHeader(f, "SEA", 0, 0, 0x99D9D9, WIN_OPP_DIM);
+  TEST_ASSERT_EQUAL_HEX32(dimColor(dimColor(0x99D9D9, WIN_OPP_DIM), 0.175), f.get(33, 0));
+}
+
 static void test_brightness_constants() {
-  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_CAP, BRIGHTNESS_DAY);   // owner decision: day = cap
-  TEST_ASSERT_EQUAL_UINT8(38, BRIGHTNESS_NIGHT);
-  TEST_ASSERT_TRUE(BRIGHTNESS_NIGHT <= BRIGHTNESS_CAP);
-  TEST_ASSERT_FLOAT_WITHIN(0.5f, 15.0f, BRIGHTNESS_NIGHT * 100.0f / 255.0f);   // about 15%
+  TEST_ASSERT_EQUAL_UINT8(90, BRIGHTNESS_CAP);
+  TEST_ASSERT_EQUAL_UINT8(81, BRIGHTNESS_DAY);   // owner decision: day 81 (10% below the cap), night 30
+  TEST_ASSERT_EQUAL_UINT8(30, BRIGHTNESS_NIGHT);
+  TEST_ASSERT_TRUE(BRIGHTNESS_NIGHT <= BRIGHTNESS_DAY && BRIGHTNESS_DAY <= BRIGHTNESS_CAP);
+  TEST_ASSERT_FLOAT_WITHIN(0.5f, 11.8f, BRIGHTNESS_NIGHT * 100.0f / 255.0f);   // about 11.8%
 }
 
 static void test_brightness_day_night_boundaries() {
@@ -2316,6 +2351,7 @@ static void test_brightness_fader() {
   TEST_ASSERT_TRUE(at >= BRIGHTNESS_NIGHT && at <= mid + 1);
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, f.update(BRIGHTNESS_DAY, 100000 + BRIGHTNESS_FADE_MS * 3));
   // a target above the cap is clamped
+  f.update(255, 200000);
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_CAP, f.update(255, 200000 + 10 * BRIGHTNESS_FADE_MS));
   // millis() wrap-around
   f.jumpTo(BRIGHTNESS_DAY);
@@ -3433,7 +3469,7 @@ static void test_hk_next_edges() {
   HockeyState s = hkNextState("WWWWW", HK_SEA, false, 2 * 86400, "SUN 12/6", "8:00 PM");
   hkNext(f, Team::Sabres, s, HK_NOW, HkNextLine::Day);
   ref.clear();
-  ref.rect(21, 0, 63, 9, dimColor(HK_SEA, 0.35));
+  ref.rect(21, 0, 63, 9, dimColor(HK_SEA, 0.175));   // light colour: half dim
   drawTextCentered(ref, "WWWWW", 1, COLOR_WHITE, FONT_B8, 1, 42);
   assertRegionEquals(ref, f, 21, 0, 63, 9);
   // "AT MTL" (37 px) keeps its prefix.
@@ -6060,6 +6096,7 @@ int main() {
   RUN_TEST(test_safe_mode_screen_priority);
   RUN_TEST(test_live_stale_blanks_clock);
   RUN_TEST(test_event_skip_marks_handled_without_playing);
+  RUN_TEST(test_light_color_header_bars);
   RUN_TEST(test_brightness_constants);
   RUN_TEST(test_brightness_day_night_boundaries);
   RUN_TEST(test_brightness_live_game_exception);

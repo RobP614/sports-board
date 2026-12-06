@@ -69,7 +69,7 @@ static_assert(HK_WIN_OPP_DIM - WIN_OPP_DIM * HEADER_DIM < 1e-9 && WIN_OPP_DIM * 
 void hkNextHeader(Frame &f, Team t, const char *abbr, bool away, uint32_t bg) {
   const TeamStyle &ts = teamStyle(t);
   f.rect(0, 0, 20, 9, dimColor(ts.barBase, HEADER_DIM));
-  f.rect(21, 0, 63, 9, dimColor(bg, HEADER_DIM));
+  f.rect(21, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
   drawText(f, ts.label, 2, 1, ts.lettering);
   char label[16];
   snprintf(label, sizeof label, "%s %s", away ? "AT" : "VS", abbr);
@@ -82,7 +82,7 @@ void hkNextHeader(Frame &f, Team t, const char *abbr, bool away, uint32_t bg) {
 void hkHeader(Frame &f, Team t, const char *oppAbbr, uint32_t oppBg, double oppDim) {
   const TeamStyle &ts = teamStyle(t);
   f.rect(0, 0, 31, 9, dimColor(ts.barBase, HEADER_DIM));
-  f.rect(32, 0, 63, 9, dimColor(oppBg, oppDim));
+  f.rect(32, 0, 63, 9, oppBarColor(oppBg, oppDim));
   drawText(f, ts.label, 2, 1, ts.lettering);
   drawPiping(f, t);
   drawText(f, oppAbbr, 34, 1, COLOR_WHITE);

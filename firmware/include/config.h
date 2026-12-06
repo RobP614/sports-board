@@ -22,12 +22,13 @@ constexpr bool ROTATE_180 = false;
 // full-white must stay < 2.5 A, SPEC section 7. See README "Setting BRIGHTNESS_CAP".
 constexpr uint8_t BRIGHTNESS_CAP = 90;
 
-// Day/night brightness (SPEC section 7). Owner decision: day = the cap itself (the SPEC's old 40% would sit
-// well below the provisional cap), night (22:00-07:00 Eastern) = 38 (about 15% of 255). While the relay state is
-// "in" (a live game) the day value is used even at night. The cap is PROVISIONAL until measured with a USB meter.
-constexpr uint8_t BRIGHTNESS_DAY   = BRIGHTNESS_CAP;
-constexpr uint8_t BRIGHTNESS_NIGHT = 38;
+// Day/night brightness (SPEC section 7). Owner decision: day = 81 (10% below the cap), night (22:00-07:00
+// Eastern) = 30 (about 11.8% of 255). While the relay state is "in" (a live game) the day value is used even
+// at night. The cap is the hard ceiling (PROVISIONAL until measured with a USB meter).
+constexpr uint8_t BRIGHTNESS_DAY   = 81;
+constexpr uint8_t BRIGHTNESS_NIGHT = 30;
 static_assert(BRIGHTNESS_NIGHT <= BRIGHTNESS_DAY, "night must not be brighter than day");
+static_assert(BRIGHTNESS_DAY <= BRIGHTNESS_CAP, "day must not exceed the cap");
 constexpr int NIGHT_START_HOUR = 22;              // local hour night begins (inclusive)
 constexpr int NIGHT_END_HOUR = 7;                 // local hour night ends (day from 07:00)
 constexpr uint32_t BRIGHTNESS_FADE_MS = 2000;     // day <-> night transition time

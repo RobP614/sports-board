@@ -265,8 +265,8 @@ static void showCalibration() {
 
 static void leaveOverride() {
   if (override_ == Override::Calibration) {
-    setBrightnessCapped(BRIGHTNESS_CAP);
-    Serial.printf("calibration off; brightness restored to cap %u, automatic day/night resumes\n", BRIGHTNESS_CAP);
+    setBrightnessCapped(BRIGHTNESS_DAY);
+    Serial.printf("calibration off; brightness restored to day level %u, automatic day/night resumes\n", BRIGHTNESS_DAY);
   }
   fader.jumpTo(currentBrightness());   // whatever is on the panel now: auto dimming fades on from there
   manualBrightness = false;
@@ -276,8 +276,8 @@ static void leaveOverride() {
 
 static void cycleTest() {
   if (override_ == Override::Calibration) {
-    setBrightnessCapped(BRIGHTNESS_CAP);
-    fader.jumpTo(BRIGHTNESS_CAP);
+    setBrightnessCapped(BRIGHTNESS_DAY);
+    fader.jumpTo(BRIGHTNESS_DAY);
   }
   if (override_ == Override::None) override_ = Override::TestOrientation;
   else if (override_ == Override::TestOrientation) override_ = Override::TestBars;

@@ -16,9 +16,10 @@ void drawBall(Frame &f, int x, int y) {
     }
 }
 
-void drawHeader(Frame &f, const char *oppAbbr, int toB, int toO, uint32_t oppBg) {
+void drawHeader(Frame &f, const char *oppAbbr, int toB, int toO, uint32_t oppBg, double preDim) {
   f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
-  f.rect(32, 0, 63, 9, dimColor(oppBg, HEADER_DIM));
+  f.rect(32, 0, 63, 9, dimColor(preDim < 1.0 ? dimColor(oppBg, preDim) : oppBg,
+                               isLightColor(oppBg) ? HEADER_DIM * LIGHT_DIM_SCALE : HEADER_DIM));
   drawText(f, "BUF", 2, 1, COLOR_WHITE);
   drawText(f, oppAbbr, 34, 1, COLOR_WHITE);
   for (int i = 0; i < 3; i++) {   // timeouts: yellow = left, dark = used
@@ -88,7 +89,7 @@ void screenFinal(Frame &f, const BillsState &s) {
   const bool tie = s.bufScore == s.oppScore;
   f.clear();
   // After a win the opponent bar is very dark; after a loss it is the opponent's color.
-  drawHeader(f, s.oppAbbr, 0, 0, win ? dimColor(s.oppBg, WIN_OPP_DIM) : s.oppBg);
+  drawHeader(f, s.oppAbbr, 0, 0, s.oppBg, win ? WIN_OPP_DIM : 1.0);
   drawScores(f, s.bufScore, s.oppScore, Poss::None, win || tie ? COLOR_WHITE : COLOR_GRAY,
              win ? COLOR_GRAY : COLOR_WHITE);
   char line[16];
@@ -107,7 +108,7 @@ void drawNextHeader(Frame &f, const char *oppAbbr, bool away, uint32_t oppBg) {
   char hdr[16];
   snprintf(hdr, sizeof hdr, "%s %s", away ? "AT" : "VS", oppAbbr);
   f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
-  f.rect(32, 0, 63, 9, dimColor(oppBg, HEADER_DIM));
+  f.rect(32, 0, 63, 9, oppBarColor(oppBg, HEADER_DIM));
   drawText(f, "BUF", 2, 1, COLOR_WHITE);
   drawText(f, hdr, 34, 1, COLOR_WHITE);
 }

@@ -25,7 +25,7 @@ bool displayBegin() {
 
   panel = new MatrixPanel_I2S_DMA(cfg);
   if (!panel->begin()) return false;
-  setBrightnessCapped(BRIGHTNESS_CAP);
+  setBrightnessCapped(BRIGHTNESS_DAY);
   panel->clearScreen();
   panel->flipDMABuffer();
   panel->clearScreen();

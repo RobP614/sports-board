@@ -34,7 +34,7 @@ Same as the Bills board; Rob has the parts.
 - Controller: Waveshare ESP32-S3-RGB-Matrix (ESP32-S3-WROOM-2, N32R16: 32 MB flash, 16 MB PSRAM), on the panel's HUB75 IN header.
 - Panel: Waveshare RGB-Matrix-P4-64x32, 1/16 scan. Text upright with panel power cables at the bottom.
 - Power: 5 V 3 A USB-C into POWER. **Brightness cap 90/255** (Waveshare demo value; no USB meter yet, so do not raise
-  without measuring). Day = 90, night = 38.
+  without measuring). Day = 81 (10% below the cap), night = 30.
 - Pin map: copy from Bills `firmware/include/pins.h` (source recorded there: Waveshare official demo, repo
   `waveshareteam/ESP32-S3-RGB-Matrix`, commit `6e92fbe4f982d078150fa901fcc48e3f19b59313`,
   `example/arduino_v3.3.7/01_SimpleTestShapes/platforms/esp32s3/esp32s3-default-pins.hpp`; FM6126A driver, E = GPIO 9,
@@ -327,7 +327,7 @@ start until the final is known the phase is `ATGAME` (`roc_at_game`, 8 s in the 
 game that night behaves as a single live game); then the normal final card until 06:00. **No live screen, no animations, no WIN animation.**
 
 ### 8.7 Night
-22:00-07:00 brightness 38, rotation continues, cap 90 unchanged. A live game keeps day brightness at night, with one exception: a game that
+22:00-07:00 brightness 30, rotation continues, cap 90 unchanged. A live game keeps day brightness at night, with one exception: a game that
 starts at **21:30 ET or later** stays at night brightness after 22:00 (animations still play, dim).
 
 ### 8.8 Worked example (Saturday: Sabres 7:00 PM home, Amerks 7:05 PM at Hartford, Bills Sunday)
@@ -341,14 +341,14 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 | 7:45 PM | Amerks intermission, Sabres in play: Sabres 20 s, Amerks `END 1ST` 8 s |
 | 9:40 PM | Sabres win: WIN animation, final card in the peek slot 3 min, then Amerks alone |
 | 9:50 PM | Amerks final: 3 min alone, then idle: Amerks final 10 s -> Sabres final 10 s -> Bills game-day/next -> clock |
-| 10:00 PM | dims to 38 |
+| 10:00 PM | dims to 30 |
 | 6:00 AM | finals drop; Bills GAME DAY from 8:00 AM |
 
 ## 9. Firmware behavior (carried over from Bills SPEC §7)
 - **Library:** ESP32-HUB75-MatrixPanel-DMA, double-buffered.
 - **WiFi:** WiFiManager captive portal, SSID **`SPORTS-BOARD`**, shows `sys_wifi`. Hold BOOT 5 s = clear WiFi + reboot to portal.
 - **Time:** NTP, TZ `EST5EDT,M3.2.0,M11.1.0`; fallback to relay `ts`.
-- **Brightness:** cap 90 (provisional, see §3); day = 90, night (22:00-07:00 ET) = 38, live-game and late-start rules per 8.7; ~2 s fades; never
+- **Brightness:** cap 90 (provisional, see §3); day = 81, night (22:00-07:00 ET) = 30, live-game and late-start rules per 8.7; ~2 s fades; never
   above the cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff; keep last good data per team.
 - **OTA:** nightly 03:00 ET + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and

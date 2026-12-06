@@ -124,7 +124,7 @@ Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with E
 | `w` | calibration: full-screen white at the calibration level (never above `BRIGHTNESS_CAP`) |
 | `+` / `-` | brightness +/- 8 (range 8..`BRIGHTNESS_CAP` in calibration, starts at 32); prints `brightness=<n> (<pct>%)`. Outside calibration it pauses automatic day/night dimming until `x` |
 | `c` | show the cap, the day / night values and the current brightness |
-| `x` | exit calibration / test screen, restore capped brightness and resume automatic day/night dimming |
+| `x` | exit calibration / test screen, restore day brightness and resume automatic day/night dimming |
 | `v` | version, channel, running partition, OTA state (`PENDING_VERIFY` / `VALID`), rollback gate, install-attempt count, last OTA check |
 | `u` + Enter | check for an update now (ignores the nightly schedule; still skips while a game is `in` or within 3 h of kickoff) |
 | `u!` + Enter | same, but forces the update even during a game / near kickoff / past the 3-strike limit / without a good last poll (still only if the manifest version is newer) |
@@ -138,7 +138,7 @@ with built-in sample data and needs no network, so it is the quickest check that
 right. Press `d` again to return to the real screens.
 
 ## Hardening
-- **Night dimming.** Day brightness = `BRIGHTNESS_CAP` (90); night (22:00-07:00 Eastern) = 38 (about 15%). While the relay
+- **Night dimming.** Day brightness = 81 (10% below the cap of 90); night (22:00-07:00 Eastern) = 30 (about 11.8%). While the relay
   state is `in` (a live game, including overtime after 22:00) it stays at the day value. Changes fade over about 2 s; the
   time is the board clock (NTP, else the relay `ts`); with no clock yet it uses the day value. Never above the cap.
 - **Task watchdog (30 s).** The loop task, the relay poll task and the OTA task are subscribed to the ESP-IDF task watchdog
@@ -174,7 +174,7 @@ Do not raise it without measuring.
    cap: to test above it, temporarily raise `CAL_MAX` in `include/config.h`, only while watching the meter.)
 3. Take the highest `brightness=<n>` that stayed under 2.5 A with full white, and set
    `BRIGHTNESS_CAP` to it (a bit lower for margin), then update the comment with the measured value.
-   `BRIGHTNESS_DAY` is the cap itself; `BRIGHTNESS_NIGHT` is a fixed 38 (about 15%), so check it is still below the cap.
+   `BRIGHTNESS_DAY` is a fixed 81 (10% below the cap) and `BRIGHTNESS_NIGHT` a fixed 30 (about 11.8%), so check day is still at or below the cap.
 4. Rebuild and flash.
 
 ## Layout
