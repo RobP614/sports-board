@@ -419,9 +419,25 @@ interface HtUp {
   raw?: string; // every call answers this 200 body
   status?: number; // every call answers this status
   hang?: boolean;
+  fail?: Set<string>; // call kinds ("schedule" | "standings" | "clock" | "summary") answering 404
+  delays?: Record<string, number>; // call kind -> answer after this many ms (aborts honoured)
 }
 let ht: HtUp;
 const jsonp = (x: unknown): string => `(${JSON.stringify(x)})`;
+
+function htResponse(call: Call, q: (k: string) => string, href: string): Response {
+  const kind =
+    call.view === "schedule" ? "schedule" : call.feed === "modulekit" ? "standings" : call.tab === "clock" ? "clock" : call.view === "gameSummary" ? "summary" : "";
+  if (ht.fail?.has(kind)) return new Response("nope", { status: 404 });
+  if (ht.status) return new Response(`denied ${href}`, { status: ht.status });
+  if (ht.raw !== undefined) return new Response(ht.raw, { status: 200 });
+  let body: string | null = null;
+  if (kind === "schedule") body = jsonp(scheduleRaw);
+  else if (kind === "standings" && q("type") === "standings") body = JSON.stringify(standingsRaw);
+  else if (kind === "clock" && ht.clocks[call.gameId]) body = JSON.stringify(ht.clocks[call.gameId]);
+  else if (kind === "summary" && ht.summaries[call.gameId]) body = jsonp(ht.summaries[call.gameId]);
+  return body === null ? new Response("not found", { status: 404 }) : new Response(body, { status: 200 });
+}
 
 function installHtStub(): void {
   vi.stubGlobal(
@@ -431,24 +447,23 @@ function installHtStub(): void {
       const q = (k: string) => u.searchParams.get(k) ?? "";
       const call = { feed: q("feed"), view: q("view"), tab: q("tab"), gameId: q("game_id"), key: q("key") };
       ht.calls.push(call);
-      if (ht.hang) {
-        return new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new Error(`network error for ${u.href}`)));
+      const kind = call.view === "schedule" ? "schedule" : call.tab === "clock" ? "clock" : call.view === "gameSummary" ? "summary" : "standings";
+      const delay = ht.hang ? Infinity : (ht.delays?.[kind] ?? 0);
+      if (!delay) return Promise.resolve(htResponse(call, q, u.href));
+      return new Promise<Response>((resolve, reject) => {
+        const t = Number.isFinite(delay) ? setTimeout(() => resolve(htResponse(call, q, u.href)), delay) : undefined;
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          reject(new Error(`network error for ${u.href}`));
         });
-      }
-      if (ht.status) return Promise.resolve(new Response(`denied ${u.href}`, { status: ht.status }));
-      if (ht.raw !== undefined) return Promise.resolve(new Response(ht.raw, { status: 200 }));
-      let body: string | null = null;
-      if (call.feed === "statviewfeed" && call.view === "schedule") body = jsonp(scheduleRaw);
-      else if (call.feed === "modulekit" && q("type") === "standings") body = JSON.stringify(standingsRaw);
-      else if (call.feed === "gc" && call.tab === "clock" && ht.clocks[call.gameId]) body = JSON.stringify(ht.clocks[call.gameId]);
-      else if (call.feed === "statviewfeed" && call.view === "gameSummary" && ht.summaries[call.gameId]) body = jsonp(ht.summaries[call.gameId]);
-      return Promise.resolve(body === null ? new Response("not found", { status: 404 }) : new Response(body, { status: 200 }));
+      });
     }),
   );
 }
 const clockCalls = (id?: string) => ht.calls.filter((c) => c.tab === "clock" && (id === undefined || c.gameId === id)).length;
 const summaryCalls = () => ht.calls.filter((c) => c.view === "gameSummary").length;
+const standingsCalls = () => ht.calls.filter((c) => c.feed === "modulekit").length;
+const scheduleCalls = () => ht.calls.filter((c) => c.view === "schedule").length;
 
 describe("fetchRoc", () => {
   beforeEach(() => {
@@ -619,5 +634,73 @@ describe("fetchRoc", () => {
     const b = await fetchRoc(s("2026-12-10T20:00:00-05:00"), KEY);
     expect(clockCalls("1029477")).toBe(1);
     expect(b.next?.start).toBe(s("2026-12-11T19:00:00-05:00"));
+  });
+
+  it("fix 1. a failing best-effort call is skipped for 10 min (standings 404 on a live game)", async () => {
+    ht.clocks = { "1029424": j(clock424Live) };
+    ht.summaries = { "1029424": j(sum424) };
+    ht.fail = new Set(["standings"]);
+    const t = s("2026-12-02T20:00:00-05:00");
+    for (const dt of [0, 25, 50]) expect((await fetchRoc(t + dt, KEY)).us.rec).toBe("");
+    expect(standingsCalls()).toBe(1);
+    expect(clockCalls("1029424")).toBe(3); // the required live clock is unaffected
+    await fetchRoc(t + 599, KEY);
+    expect(standingsCalls()).toBe(1);
+    ht.fail = undefined;
+    expect((await fetchRoc(t + 600, KEY)).us.rec).toBe(REC);
+    expect(standingsCalls()).toBe(2);
+  });
+
+  it("fix 1b. a failed summary is backed off too; a required clock failure is not cached", async () => {
+    ht.clocks = { "1029424": j(clock424Live) };
+    ht.fail = new Set(["summary"]);
+    const t = s("2026-12-02T20:00:00-05:00");
+    await fetchRoc(t, KEY);
+    await fetchRoc(t + 25, KEY);
+    expect(summaryCalls()).toBe(1);
+    // 1029477 at 18:00 Dec 11: unplayed, inside 3 h of its start -> its clock is required: every build retries and throws
+    ht.fail = new Set(["clock"]);
+    const g = s("2026-12-11T18:00:00-05:00");
+    await expect(fetchRoc(g, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
+    await expect(fetchRoc(g + 1, KEY)).rejects.toThrow(/^ht clock 1029477: http 404$/);
+    expect(clockCalls("1029477")).toBe(2);
+  });
+
+  it("fix 2. slow schedule + clock: the summary is skipped to stay inside the 2.5 s budget, and retried next build", async () => {
+    ht.clocks = { "1029424": j(clock424Live) };
+    ht.summaries = { "1029424": j(sum424) };
+    ht.delays = { schedule: 1100, clock: 1100 };
+    const t = s("2026-12-02T20:00:00-05:00");
+    const t0 = Date.now();
+    const b = await fetchRoc(t, KEY);
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(b).toMatchObject({ state: "in", us: { score: 4 }, opp: { score: 2 }, per: "2ND", clock: "8:05", event: null });
+    expect(summaryCalls()).toBe(0);
+    ht.delays = undefined;
+    expect((await fetchRoc(t + 5, KEY)).event?.type).toBe("GOAL"); // not marked failed
+    expect(summaryCalls()).toBe(1);
+  });
+
+  it("fix 2b. a hanging summary is cut at the budget, not at 1.5 s past it", async () => {
+    ht.clocks = { "1029424": j(clock424Live) };
+    ht.summaries = { "1029424": j(sum424) };
+    ht.delays = { schedule: 1400, summary: 10_000 };
+    const t = s("2026-12-02T20:00:00-05:00");
+    const t0 = Date.now();
+    const b = await fetchRoc(t, KEY);
+    expect(Date.now() - t0).toBeLessThan(2700);
+    expect(b).toMatchObject({ state: "in", clock: "8:05", event: null });
+    expect(summaryCalls()).toBe(1);
+    ht.delays = undefined;
+    expect((await fetchRoc(t + 5, KEY)).event?.type).toBe("GOAL"); // budget cut-off is not a failure
+  });
+
+  it("fix 3. concurrent builds share in-flight fetches", async () => {
+    const now = s("2026-12-11T12:00:00-05:00");
+    const [a, b] = await Promise.all([fetchRoc(now, KEY), fetchRoc(now, KEY)]);
+    expect(a).toEqual(b);
+    expect(scheduleCalls()).toBe(1);
+    expect(standingsCalls()).toBe(1);
+    expect(clockCalls("1029477")).toBe(1);
   });
 });
