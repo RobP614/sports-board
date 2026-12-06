@@ -48,7 +48,7 @@ USB is then needed only for disaster recovery.
 ## Review Focus
 1. **Two clients, or the page left open on a phone overnight:** `/log` polling every 1 s must not leak memory or starve the loop. Pinned by Task 2, step 5 (an hour of polling, then the `S` min heap is unchanged within 2 KB).
 2. **A reader behind by more than 8 KB:** the reader gets the oldest kept bytes plus a gap marker, never garbage. Pinned by Task 1 tests.
-3. **The WiFi drops and comes back:** the server and mDNS must be serving again after reconnect. The reconnect path is in Task 2, step 3. It is checked on the bench by turning the Mac's hotspot-free path off: unplug the board's power for 10 s and plug it back in, and the page comes back. A true router drop is watched for, not forced: the console logs `web: http://…` again after any reconnect.
+3. **The WiFi drops and comes back:** the server and mDNS must be serving again after reconnect. The reconnect path is in Task 2, step 3. It is checked on the bench like this: unplug the board's power for 10 s and plug it back in, and the page comes back. A true router drop is watched for, not forced: the console logs `web: http://…` again after any reconnect.
 4. **A command line from the web longer than 127 chars, or with control characters:** rejected with 400, nothing run. Pinned by Task 2 tests on the validator (portable).
 5. **Safe mode (crash fallback):** the page still loads and `s`/`S`/`v` work, so Rob can diagnose without USB. Pinned by Task 2, step 5 using `BB_DEV_TOOLS` `P` over serial on the bench. That is the one USB-assisted check, done before shipping.
 
