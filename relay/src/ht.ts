@@ -521,10 +521,10 @@ async function htRequired(
 }
 
 /** Schedule TTL: 15 min while a final is due (a game of today or last night, 2.5 h past its start, not final), else 6 h. */
-function scheduleTtlS(json: Json, nowS: number): number {
+function scheduleTtlS(json: Json, nowS: number, parse: (json: Json) => HtRow[]): number {
   let rows: HtRow[];
   try {
-    rows = parseSchedule(json, nowS);
+    rows = parse(json);
   } catch {
     return 0;
   }
@@ -578,7 +578,16 @@ function newestCached(prefix: string): Json | null {
 export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: number = HT_BUDGET_MS): Promise<HockeyBlock> {
   if (!key) throw new Error("ht: no key");
   const deadlineMs = Date.now() + budgetMs;
-  const scheduleTtl = (j: Json) => scheduleTtlS(j, nowS);
+  // parseSchedule once per body per build: the TTL check, the pre-cache validation and the mapping share it.
+  const parsed: { json?: Json; rows?: HtRow[] } = {};
+  const parse = (j: Json): HtRow[] => {
+    if (parsed.rows && parsed.json === j) return parsed.rows;
+    const rows = parseSchedule(j, nowS);
+    parsed.json = j;
+    parsed.rows = rows;
+    return rows;
+  };
+  const scheduleTtl = (j: Json) => scheduleTtlS(j, nowS, parse);
   // Backing off with nothing to reuse: fail before any request (standings included).
   const cachedSchedule = htCache.get("schedule");
   if (htBackingOff("schedule", nowS) && htFresh("schedule", nowS, scheduleTtl) === undefined && !(cachedSchedule && nowS * 1000 - cachedSchedule.atMs < SCHEDULE_REUSE_S * 1000)) {
@@ -592,7 +601,7 @@ export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: 
       scheduleTtl,
       async () => {
         const j = await htGet("schedule", HT_QUERY.schedule, key, deadlineMs);
-        parseSchedule(j, nowS); // validate before caching (throws on a bad shape)
+        parse(j); // validate before caching (throws on a bad shape)
         return j;
       },
       SCHEDULE_REUSE_S,
@@ -603,7 +612,7 @@ export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: 
       return j;
     }),
   ]);
-  const rows = parseSchedule(schedule, nowS).filter((r) => /^\d+$/.test(r.gameId));
+  const rows = parse(schedule).filter((r) => /^\d+$/.test(r.gameId));
   const { current, next } = pickHtGames(rows, nowS);
   const soon = (r: HtRow) => r.guessStartS - nowS <= NEXT_CLOCK_LEAD_S;
   // The described game: today's / last night's game, or the next game when it starts within 24 h (R-P1).
