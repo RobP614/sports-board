@@ -149,6 +149,29 @@ export interface RocInputs {
 
 const US_NUM = Number(US_ID);
 
+/**
+ * Shots on goal from GC.Clock.shots_on_goal ({home:{"1":n,...}, visiting:{...}}): each side summed over its periods.
+ * null unless both sides have at least one period and every value is a number (never a 0-0 made from missing data).
+ */
+export function sogFromClock(clock: Json | null, home: boolean): HockeyBlock["sog"] {
+  const sum = (side: unknown): number | null => {
+    if (!side || typeof side !== "object") return null;
+    const vals = Object.values(side as Record<string, unknown>);
+    if (!vals.length) return null;
+    let total = 0;
+    for (const v of vals) {
+      const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : NaN;
+      if (!Number.isFinite(n) || n < 0) return null;
+      total += Math.trunc(n);
+    }
+    return total;
+  };
+  const h = sum(clock?.shots_on_goal?.home);
+  const v = sum(clock?.shots_on_goal?.visiting);
+  if (h === null || v === null) return null;
+  return home ? { us: h, opp: v } : { us: v, opp: h };
+}
+
 /** `.GC.Clock` of a gc-clock response when it is for `gameId` (Parameters.game_id, when present, must match). */
 function clockFor(json: Json | null, gameId: string): Json | null {
   const c = json?.GC?.Clock;
@@ -309,6 +332,7 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
     block.brk = block.per !== "SO" && pn >= 1 && pn <= 3 && zero; // R3: no intermission field; a stopped regulation clock
     block.clock = block.brk || block.per === "SO" ? "" : clockOf(clock.game_clock);
     block.so = block.per === "SO" ? shootoutOf(summary, false) : null;
+    block.sog = sogFromClock(clock, false); // pp stays null: no Amerks power play
     block.event = latestGoal(game.gameId, summary);
     return block;
   }

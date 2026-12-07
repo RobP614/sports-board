@@ -49,8 +49,9 @@ Details, endpoints and field notes: `docs/data-sources.md`. Fixtures: `fixtures/
 additive fields in §7.1.1 (optional `brk`).
 
 **Sabres:** primary `api-web.nhle.com` (follow redirects, gzip): `club-schedule-season/BUF/now` (schedule, next game),
-`gamecenter/{id}/landing` (score, clock, period, goals, scorer names, `clock.inIntermission`), play-by-play only if
-`landing.situation` does not give the power play (it is ~125 KB; avoid on the free plan). Fallback: ESPN NHL scoreboard
+`gamecenter/{id}/landing` (score, clock, period, goals, scorer names, `clock.inIntermission`, shots on goal
+`homeTeam.sog` / `awayTeam.sog`, and the power play: `situation` has `situationCode`, `timeRemaining`; confirmed live
+2026-12-06), so play-by-play (~125 KB) is not needed. Fallback: ESPN NHL scoreboard
 for score, period, clock, break and final only (no `pp`, no `who`). Team and opponent colors come from **static tables in
 the relay** (32 NHL, 32 AHL), each run through the Bills `opponentColors()` tuner; the NHL API has none and ESPN is not relied on.
 
@@ -198,6 +199,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
     "brk": false,                         // intermission
     "pp": { "side": "us", "clock": "1:32" },         // null at even strength; side us|opp; clock "" if unknown
     "so": null,                           // shootout only: { "us": 1, "opp": 0 }
+    "sog": { "us": 9, "opp": 4 },         // shots on goal, ours first; null (or absent) when unknown, never a made-up 0-0
     "event": { "id": "2026020481-512", "type": "GOAL", "who": "THOMPSON" },   // GOAL | WIN | null (our team only)
     "fin": "",                            // post only: "" | "OT" | "SO"
     "next": { "start": 1796605200, "day": "SUN 12/6", "time": "8:00 PM",
@@ -245,8 +247,14 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 | none | opponent goals, penalties, period changes, anything in a `detail:false` game | — |
 
 - `event` keeps the latest goal for the rest of the game, hence the board's boot-priming rule (§8).
-- Power play is **state** (`pp`), not an event. NHL: skater counts from `situationCode` after discounting an extra attacker for a
-  pulled goalie; prefer `landing.situation` if the live capture confirms it. Amerks `pp` is best-effort in v1 and omitted when unsure.
+- Power play is **state** (`pp`), not an event. Sabres: from `landing.situation.situationCode`, digits
+  [awayGoalie, awaySkaters, homeSkaters, homeGoalie]: a power play only when both goalies are in and the skater counts differ
+  (the side with more skaters has it); 4-on-4 and a pulled goalie give `pp: null`; `clock` is `timeRemaining` with a leading
+  zero dropped. Set only for the current game, live and not in intermission. **The Amerks have no `pp`** (always null): it would
+  need extra HockeyTech calls, and home games refresh only every 5 min.
+- `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, not in
+  intermission); Amerks from the gc-clock `shots_on_goal` summed over periods (away games, which carry live detail). The ESPN
+  fallback and the amerks.com web fallback give `sog: null`. Missing or non-numeric shots give null.
 - ESPN fallback for the Sabres: goal id synthesized as `{espnEventId}-g{ourScore}`. **When a block's `src` changes between polls the
   board records the event id without animating**, so a source flip never replays a goal.
 - Overturned goals may be celebrated, then waved off; accepted.

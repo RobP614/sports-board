@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NHL, _resetNhlMemo, fetchSabres, mapSabres, pickGames } from "../src/nhl";
+import { NHL, _resetNhlMemo, fetchSabres, mapSabres, pickGames, ppFromSituation } from "../src/nhl";
 import { oppBg } from "../src/teams";
 import type { Json } from "../src/types";
 
@@ -9,6 +9,8 @@ import landing462Raw from "./fixtures/nhl/landing-2026020462.json";
 import landingFut481Raw from "./fixtures/nhl/landing-FUT-2026020481.json";
 import landingLiveRaw from "./fixtures/nhl/landing-LIVE-462.json";
 import landingIntRaw from "./fixtures/nhl/landing-INT-462.json";
+// Copy of the live capture 20261207T012741Z-landing.json: BUF @ SEA, 1st period, SEA on a 5-on-4 power play (2:00 left), SOG SEA 3, BUF 7.
+import landingPp481Raw from "./fixtures/nhl/sog-pp/landing-LIVE-481-pp.json";
 import standingsRaw from "./fixtures/nhl/standings-now.json";
 
 const s = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
@@ -189,6 +191,118 @@ describe("mapSabres", () => {
     expect(mapSabres(schedule(), null, null, s("2026-12-06T23:30:00Z")).poll).toBe(60);
     const empty = mapSabres({ games: [] }, null, null, LIVE_NOW);
     expect(empty).toMatchObject({ state: "none", detail: false, next: null, poll: 21600, src: "nhl" });
+  });
+});
+
+describe("ppFromSituation", () => {
+  const sit = (situationCode: string, timeRemaining?: string): Json => ({ situationCode, ...(timeRemaining === undefined ? {} : { timeRemaining }) });
+
+  it("real capture: BUF away, SEA on the PP with 2:00 left", () => {
+    const real = { situationCode: "1451", timeRemaining: "02:00", homeTeam: { strength: 5 }, awayTeam: { strength: 4 } };
+    expect(ppFromSituation(real, false)).toEqual({ side: "opp", clock: "2:00" });
+    expect(ppFromSituation(real, true)).toEqual({ side: "us", clock: "2:00" });
+  });
+
+  it("the side with more skaters has it (5v3, 4v5)", () => {
+    expect(ppFromSituation(sit("1351", "01:10"), false)).toEqual({ side: "opp", clock: "1:10" });
+    expect(ppFromSituation(sit("1541", "01:10"), false)).toEqual({ side: "us", clock: "1:10" });
+  });
+
+  it("4-on-4 and 5-on-5 are not a power play", () => {
+    expect(ppFromSituation(sit("1441", "01:00"), false)).toBeNull();
+    expect(ppFromSituation(sit("1551", "01:00"), true)).toBeNull();
+  });
+
+  it("a pulled goalie (6v5 either way) is not a power play", () => {
+    expect(ppFromSituation(sit("0651", "01:00"), false)).toBeNull();
+    expect(ppFromSituation(sit("1560", "01:00"), false)).toBeNull();
+    expect(ppFromSituation(sit("0651", "01:00"), true)).toBeNull();
+    expect(ppFromSituation(sit("1560", "01:00"), true)).toBeNull();
+  });
+
+  it("clock: leading zero dropped, empty when absent", () => {
+    expect(ppFromSituation(sit("1451", "00:45"), true)).toEqual({ side: "us", clock: "0:45" });
+    expect(ppFromSituation(sit("1451"), true)).toEqual({ side: "us", clock: "" });
+  });
+
+  it("no situation: null", () => {
+    expect(ppFromSituation(undefined, false)).toBeNull();
+    expect(ppFromSituation({}, false)).toBeNull();
+    expect(ppFromSituation({ situationCode: 1451 }, false)).toBeNull();
+    expect(ppFromSituation({ situationCode: "abc" }, false)).toBeNull();
+  });
+});
+
+describe("mapSabres pp and sog", () => {
+  const NOW = s("2026-12-07T01:27:41Z");
+  const sched481 = (): Json => scheduleWith(2026020481, { gameState: "LIVE" });
+
+  it("live capture: SEA on the power play, shots BUF 7 SEA 3", () => {
+    const b = mapSabres(sched481(), landingPp481Raw, standingsRaw, NOW);
+    expect(b).toMatchObject({ state: "in", home: false, per: "1ST", brk: false });
+    expect(b.pp).toEqual({ side: "opp", clock: "2:00" });
+    expect(b.sog).toEqual({ us: landingPp481Raw.awayTeam.sog, opp: landingPp481Raw.homeTeam.sog });
+    expect(b.sog).toEqual({ us: 7, opp: 3 });
+  });
+
+  it("intermission: pp and sog null (the situation would be stale)", () => {
+    // The tracked 462 intermission landing plus the 481 situation: a stale power play must not show.
+    const int = clone(landingIntRaw) as Json;
+    int.situation = clone(landingPp481Raw.situation);
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), int, standingsRaw, LIVE_NOW);
+    expect(b).toMatchObject({ state: "in", brk: true });
+    expect(b.pp).toBeNull();
+    expect(b.sog).toBeNull();
+    const inter481 = clone(landingPp481Raw) as Json;
+    inter481.clock.inIntermission = true;
+    const b2 = mapSabres(sched481(), inter481, standingsRaw, NOW);
+    expect(b2.pp).toBeNull();
+    expect(b2.sog).toBeNull();
+  });
+
+  it("a landing for a different game: pp and sog null", () => {
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingPp481Raw, standingsRaw, LIVE_NOW);
+    expect(b.pp).toBeNull();
+    expect(b.sog).toBeNull();
+  });
+
+  it("no landing, pre and post: pp and sog null", () => {
+    expect(mapSabres(sched481(), null, standingsRaw, NOW)).toMatchObject({ pp: null, sog: null });
+    expect(mapSabres(scheduleWith(2026020481, { gameState: "FUT" }), null, null, NOW)).toMatchObject({ pp: null, sog: null });
+    expect(mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"))).toMatchObject({ pp: null, sog: null });
+  });
+
+  it("pulled goalie and 4-on-4 in a live landing: pp null, sog still set", () => {
+    for (const code of ["0651", "1560", "1441"]) {
+      const l = clone(landingPp481Raw) as Json;
+      l.situation.situationCode = code;
+      const b = mapSabres(sched481(), l, standingsRaw, NOW);
+      expect(b.pp).toBeNull();
+      expect(b.sog).toEqual({ us: 7, opp: 3 });
+    }
+  });
+
+  it("our power play: BUF away with more skaters is side us", () => {
+    const l = clone(landingPp481Raw) as Json;
+    l.situation.situationCode = "1541";
+    expect(mapSabres(sched481(), l, standingsRaw, NOW).pp).toEqual({ side: "us", clock: "2:00" });
+  });
+
+  it("shots missing or not numbers: sog null, never 0-0", () => {
+    const l = clone(landingPp481Raw) as Json;
+    delete l.homeTeam.sog;
+    expect(mapSabres(sched481(), l, standingsRaw, NOW).sog).toBeNull();
+    l.homeTeam.sog = "";
+    expect(mapSabres(sched481(), l, standingsRaw, NOW).sog).toBeNull();
+    l.homeTeam.sog = 3;
+    l.awayTeam.sog = null;
+    expect(mapSabres(sched481(), l, standingsRaw, NOW).sog).toBeNull();
+  });
+
+  it("existing live landing 462: sog from the team blocks, pp null without a situation", () => {
+    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingLiveRaw, standingsRaw, LIVE_NOW);
+    expect(b.sog).toEqual({ us: landingLiveRaw.awayTeam.sog, opp: landingLiveRaw.homeTeam.sog });
+    expect(b.pp).toBeNull();
   });
 });
 

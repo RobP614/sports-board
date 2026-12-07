@@ -102,6 +102,26 @@ function finOf(type: string): HockeyBlock["fin"] {
 /** "08:42" -> "8:42"; "00:45" -> "0:45". */
 const clockOf = (raw: unknown): string => str(raw).replace(/^0(?=\d)/, "");
 
+/**
+ * Power play from the landing's `situation`. situationCode digits are [awayGoalie, awaySkaters, homeSkaters, homeGoalie]:
+ * a power play needs both goalies in and unequal skater counts (so 4-on-4 and a pulled goalie are null); the side with
+ * more skaters has it. `home` is whether we are the home team.
+ */
+export function ppFromSituation(situation: Json, home: boolean): HockeyBlock["pp"] {
+  const m = /^(\d)(\d)(\d)(\d)$/.exec(str(situation?.situationCode));
+  if (!m) return null;
+  const [awayGoalie, awaySkaters, homeSkaters, homeGoalie] = m.slice(1).map(Number);
+  if (awayGoalie !== 1 || homeGoalie !== 1 || awaySkaters === homeSkaters) return null;
+  const homeAhead = homeSkaters > awaySkaters;
+  return { side: homeAhead === home ? "us" : "opp", clock: clockOf(situation?.timeRemaining) };
+}
+
+/** Shots on goal of both sides from the landing's team blocks; null unless both are numbers. */
+function sogOf(usSide: Json, oppSide: Json): HockeyBlock["sog"] {
+  const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0;
+  return ok(usSide?.sog) && ok(oppSide?.sog) ? { us: Math.trunc(usSide.sog), opp: Math.trunc(oppSide.sog) } : null;
+}
+
 function recordOf(standings: Json | null): string {
   const rows: Json[] = Array.isArray(standings?.standings) ? standings.standings : [];
   const row = rows.find((r) => str(r?.teamAbbrev?.default) === US);
@@ -199,6 +219,11 @@ export function mapSabres(schedule: Json, landing: Json | null, standings: Json 
     block.clock = clockOf(live?.clock?.timeRemaining);
     block.brk = live?.clock?.inIntermission === true;
     block.so = block.per === "SO" && live ? shootoutOf(live, block.home) : null;
+    // PP and SOG only from this game's landing, and not between periods (the situation would be stale).
+    if (live && !block.brk) {
+      block.sog = sogOf(usSide, oppSide);
+      block.pp = block.per === "SO" ? null : ppFromSituation(live.situation, block.home);
+    }
     block.event = live ? latestGoal(int(game.id), live) : null;
     return block;
   }

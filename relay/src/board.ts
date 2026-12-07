@@ -15,6 +15,8 @@ export interface HockeyBlock {
   brk: boolean;
   pp: { side: "us" | "opp"; clock: string } | null;
   so: { us: number; opp: number } | null;
+  /** Shots on goal, ours first; null or absent when unknown (never a made-up 0-0). Additive: older boards ignore it. */
+  sog?: { us: number; opp: number } | null;
   event: { id: string; type: "GOAL" | "WIN"; who: string } | null;
   fin: "" | "OT" | "SO";
   next: { start: number; day: string; time: string; home: boolean; abbr: string; bg: string } | null;
@@ -49,6 +51,7 @@ export function emptyHockey(src: HockeySrc): HockeyBlock {
     brk: false,
     pp: null,
     so: null,
+    sog: null,
     event: null,
     fin: "",
     next: null,

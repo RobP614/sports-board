@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyHockey } from "../src/board";
 import { etDay, etTime } from "../src/et";
-import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, pickHtGames, rocPoll, type RocInputs } from "../src/ht";
+import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, pickHtGames, rocPoll, sogFromClock, type RocInputs } from "../src/ht";
 import { oppBg } from "../src/teams";
 import type { Json } from "../src/types";
 
@@ -249,6 +249,7 @@ describe("mapRoc", () => {
       per: "2ND",
       clock: "8:05",
       brk: false,
+      sog: { us: 29, opp: 23 },
       event: { id: "1029424-155634", type: "GOAL", who: "MCDONOUGH" },
       next: nextOf(r, "1029448"),
       poll: 20,
@@ -272,6 +273,7 @@ describe("mapRoc", () => {
       per: "1ST",
       clock: "",
       brk: true,
+      sog: { us: 29, opp: 23 },
       event: { id: "1029424-155621", type: "GOAL", who: "JONES" },
       next: nextOf(r, "1029448"),
       poll: 20,
@@ -365,6 +367,7 @@ describe("mapRoc", () => {
       clock: "",
       brk: false,
       so: { us: 1, opp: 0 },
+      sog: { us: 33, opp: 19 },
       event: { id: "1029416-155567", type: "GOAL", who: "KUNTAR" },
       next: nextOf(r, "1029424"),
       poll: 20,
@@ -392,6 +395,46 @@ describe("mapRoc", () => {
     expect(at("4", "00:04:40")).toMatchObject({ per: "OT", clock: "4:40", brk: false });
     expect(at("5", "00:00:45")).toMatchObject({ per: "2OT", clock: "0:45" });
     expect(at("6", "00:12:00")).toMatchObject({ per: "3OT", clock: "12:00" });
+  });
+});
+
+describe("sogFromClock", () => {
+  const live = (): Json => (clock424Live as Json).GC.Clock;
+
+  it("sums the periods per side, ours by home", () => {
+    // home {1:2, 2:11, 3:10} = 23, visiting {1:13, 2:11, 3:5} = 29
+    expect(sogFromClock(live(), true)).toEqual({ us: 23, opp: 29 });
+    expect(sogFromClock(live(), false)).toEqual({ us: 29, opp: 23 });
+  });
+
+  it("missing shots_on_goal, or a missing side or period list: null", () => {
+    const c = structuredClone(live());
+    delete c.shots_on_goal;
+    expect(sogFromClock(c, false)).toBeNull();
+    expect(sogFromClock(null, false)).toBeNull();
+    expect(sogFromClock({ shots_on_goal: { home: { "1": 2 } } }, false)).toBeNull();
+    expect(sogFromClock({ shots_on_goal: { home: {}, visiting: {} } }, false)).toBeNull();
+  });
+
+  it("any non-numeric value: null (never a 0-0 from missing data)", () => {
+    const c = structuredClone(live());
+    c.shots_on_goal.home["2"] = "";
+    expect(sogFromClock(c, false)).toBeNull();
+    c.shots_on_goal.home["2"] = null;
+    expect(sogFromClock(c, false)).toBeNull();
+    c.shots_on_goal.home["2"] = "x";
+    expect(sogFromClock(c, false)).toBeNull();
+  });
+
+  it("mapRoc: live away gives sog and pp null; no shots in the clock gives sog null", () => {
+    const now = s("2026-12-02T20:30:00-05:00");
+    const r = rowsAt("2026-12-02T20:30:00-05:00", ["1029424", "1029448"]);
+    const b = mapRoc(inputs({ rows: r, clock: j(clock424Live), summary: j(sum424) }), now);
+    expect(b.sog).toEqual({ us: 29, opp: 23 });
+    expect(b.pp).toBeNull();
+    const c = j(clock424Live);
+    delete c.GC.Clock.shots_on_goal;
+    expect(mapRoc(inputs({ rows: r, clock: c, summary: j(sum424) }), now).sog).toBeNull();
   });
 });
 
