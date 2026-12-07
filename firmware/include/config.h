@@ -166,6 +166,7 @@ constexpr uint32_t HK_ALT_CLOCK_MS = 4000;      // 5.2 live status line: period 
 constexpr uint32_t HK_ALT_LINE_MS = 2000;       // ... then the alternate (PP/PK text, else the scorer) when one applies
 constexpr uint32_t HK_INT_END_MS = 4000;        // 5.2 intermission: "END 1ST" ...
 constexpr uint32_t HK_INT_CLOCK_MS = 2000;      // ... then "INT" + the intermission clock
+constexpr uint32_t HK_INT_SOG_MS = 2000;        // ... then "SOG 18-12" when shots are known (Rob 2026-12-06)
 constexpr uint32_t HK_FINAL_STATUS_MS = 4000;   // 5.4 / 8.5 final: "FINAL" / "FINAL OT" ...
 constexpr uint32_t HK_FINAL_RECORD_MS = 3000;   // ... then the record line ("W 15-9-3")
 constexpr uint32_t HK_SCORER_WINDOW_MS = 60000; // 5.2 the scorer line stays in the alternation this long after a GOAL animation

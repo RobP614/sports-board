@@ -51,8 +51,14 @@ void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const
   if (v.brk) {
     HockeyState h = s;
     if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
-    const bool end = ms % (HK_INT_END_MS + HK_INT_CLOCK_MS) < HK_INT_END_MS;
-    hkLive(f, t, h, end ? HkLine::End : HkLine::IntClock, "", 0);
+    // END 1ST 4 s -> INT + clock 2 s -> SOG 2 s (only when shots are known).
+    char sog[24];
+    const bool haveSog = hkSogText(s, sog, sizeof sog);
+    const uint32_t cycle = HK_INT_END_MS + HK_INT_CLOCK_MS + (haveSog ? HK_INT_SOG_MS : 0);
+    const uint32_t ph = ms % cycle;
+    if (ph < HK_INT_END_MS) hkLive(f, t, h, HkLine::End, "", 0);
+    else if (ph < HK_INT_END_MS + HK_INT_CLOCK_MS) hkLive(f, t, h, HkLine::IntClock, "", 0);
+    else hkLive(f, t, h, HkLine::Alt, sog, COLOR_WHITE);
     return;
   }
   if (!strcmp(s.per, "SO")) {

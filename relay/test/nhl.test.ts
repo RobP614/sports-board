@@ -250,19 +250,20 @@ describe("mapSabres pp and sog", () => {
     expect(b.sog).toEqual({ us: 7, opp: 3 });
   });
 
-  it("intermission: pp and sog null (the situation would be stale)", () => {
+  it("intermission: pp null (the situation would be stale), sog kept for the intermission screen", () => {
     // The tracked 462 intermission landing plus the 481 situation: a stale power play must not show.
     const int = clone(landingIntRaw) as Json;
     int.situation = clone(landingPp481Raw.situation);
     const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), int, standingsRaw, LIVE_NOW);
     expect(b).toMatchObject({ state: "in", brk: true });
     expect(b.pp).toBeNull();
-    expect(b.sog).toBeNull();
+    expect(b.sog).not.toBeNull();
     const inter481 = clone(landingPp481Raw) as Json;
     inter481.clock.inIntermission = true;
     const b2 = mapSabres(sched481(), inter481, standingsRaw, NOW);
     expect(b2.pp).toBeNull();
-    expect(b2.sog).toBeNull();
+    // BUF is the away team in 481.
+    expect(b2.sog).toEqual({ us: inter481.awayTeam.sog, opp: inter481.homeTeam.sog });
   });
 
   it("a landing for a different game: pp and sog null", () => {

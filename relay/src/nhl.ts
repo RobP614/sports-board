@@ -220,10 +220,11 @@ export function mapSabres(schedule: Json, landing: Json | null, standings: Json 
     block.clock = clockOf(live?.clock?.timeRemaining);
     block.brk = live?.clock?.inIntermission === true;
     block.so = block.per === "SO" && live ? shootoutOf(live, block.home) : null;
-    // PP and SOG only from this game's landing, and not between periods (the situation would be stale).
-    if (live && !block.brk) {
+    // SOG from this game's landing, also between periods (Rob 2026-12-06: shots on the intermission screen). PP not
+    // between periods: the situation would be stale.
+    if (live) {
       block.sog = sogOf(usSide, oppSide);
-      block.pp = block.per === "SO" ? null : ppFromSituation(live.situation, block.home);
+      if (!block.brk) block.pp = block.per === "SO" ? null : ppFromSituation(live.situation, block.home);
     }
     block.event = live ? latestGoal(int(game.id), live) : null;
     return block;

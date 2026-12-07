@@ -6027,6 +6027,27 @@ void test_card_hockey_peek_is_still_clock() {
   assertSameFrame(r.want, r.got, "peek in a break");
 }
 
+void test_card_hockey_break_sog() {
+  static CardRig r;
+  snprintf(r.s.clock, sizeof r.s.clock, "14:20");
+  r.s.brk = true;
+  r.s.sogKnown = true;
+  r.s.sogUs = 18;
+  r.s.sogOpp = 12;
+  r.p.update(r.k, sat(19), 1000);
+  TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_SOG_MS);
+  // 8 s cycle: END 0-3999, INT + clock 4000-5999, SOG 6000-7999.
+  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 7999, 8000};
+  for (uint32_t ms : msList) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    const uint32_t ph = ms % 8000;
+    if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+    else if (ph < 6000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
+    else hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 18-12", COLOR_WHITE);
+    assertSameFrame(r.want, r.got, "break with sog");
+  }
+}
+
 void test_card_hockey_break_end_then_int_clock() {
   static CardRig r;
   snprintf(r.s.clock, sizeof r.s.clock, "14:20");
@@ -7086,6 +7107,7 @@ int main() {
   RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
   RUN_TEST(test_card_hockey_peek_is_still_clock);
   RUN_TEST(test_card_hockey_break_end_then_int_clock);
+  RUN_TEST(test_card_hockey_break_sog);
   RUN_TEST(test_card_hockey_stale_hides_clock);
   RUN_TEST(test_card_hockey_final_status_record_cycle);
   RUN_TEST(test_card_hockey_next_amerks_three_steps);

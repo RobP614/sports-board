@@ -136,7 +136,7 @@ sends no `sog` (unknown): `SOG 0-0` is never drawn for missing data. The clock i
 | Time unknown | same rails | `POWER PLAY` YELLOW / `PEN KILL` RED |
 4-on-4 and pulled-goalie situations show nothing. No infraction names in v1.
 
-**Intermission, OT, shootout:** `END 1ST` YELLOW centered 4 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
+**Intermission, OT, shootout:** `END 1ST` YELLOW centered 4 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s, then `SOG 18-12` WHITE centered 2 s when shots are known (Rob 2026-12-06; the relay keeps `sog` between periods, `pp` stays null)
 if the feed gives intermission time. OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
 big scores stay tied until the final; no goal animations in a shootout.
 
