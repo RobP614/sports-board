@@ -14,9 +14,11 @@
 //   Alt      `alt` centered in `altColor` (PP/PK text, scorer, "SEA GOAL"); empty alt falls back to Clock
 //   End      "END 1ST" YELLOW centered (intermission)
 //   IntClock "INT" YELLOW (x1) + intermission clock WHITE right-aligned; empty clock falls back to End
-enum class HkLine : uint8_t { Clock, Alt, End, IntClock };
+//   Sog      shots on goal by team (hkSogText): our shots WHITE centered on x16 (under our score), the opponent's
+//            WHITE centered on x48, "SOG" GRAY centered on x32 ("25 SOG 19"); unknown shots fall back to Clock
+enum class HkLine : uint8_t { Clock, Alt, End, IntClock, Sog };
 
-// Full screen: header + piping, big scores, PP/PK rails (s.pp, drawn for Clock and Alt) and the status line.
+// Full screen: header + piping, big scores, PP/PK rails (s.pp, drawn for Clock, Alt and Sog) and the status line.
 void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt, uint32_t altColor);
 
 // Header only (no clear): hk_header(). Left bar = team bar at HEADER_DIM, right bar = opponent bg at oppDim,
@@ -28,8 +30,9 @@ void hkHeader(Frame &f, Team t, const char *oppAbbr, uint32_t oppBg, double oppD
 // Empty string (color untouched) when s.pp is None. Truncates to n-1 chars.
 void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color);
 
-// "SOG 9-4" (ours first); false with buf "" when the relay did not send shots (s.sogKnown false). Truncates to n-1.
-bool hkSogText(const HockeyState &s, char *buf, size_t n);
+// The two shot counts of the Sog line: `us` and `opp` receive "25" / "19" (truncated to n-1). False with both "" when
+// the relay did not send shots (s.sogKnown false): no SOG line, never 0 for missing data.
+bool hkSogText(const HockeyState &s, char *us, char *opp, size_t n);
 
 // Intermission period summary (SPEC 5.2): two full-screen frames, each a two-team table on black.
 //   y0-9    scope B8 YELLOW at (2,1): s.sumPer ("1ST" / "2ND" / "3RD" / "OT") on the period frame, "GAME" on the game frame;

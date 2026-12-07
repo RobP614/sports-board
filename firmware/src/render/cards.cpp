@@ -88,16 +88,16 @@ void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const
     hkLive(f, t, s, HkLine::Alt, line, COLOR_GRAY);
     return;
   }
-  // The alternate slot rotates through the lines that apply: PP/PK, our last scorer, SOG (SPEC 5.2).
-  char lines[3][24] = {"", "", ""};
-  uint32_t colors[3] = {0, 0, 0};
+  // The alternate slot: PP/PK alone while it applies, else our last scorer and SOG in turn (SPEC 5.2).
+  char lines[2][24] = {"", ""};
+  uint32_t colors[2] = {0, 0};
   hkPpText(s, lines[0], sizeof lines[0], colors[0]);
   if (alt.scorer(t, now)) hkScorerLine(t, s, lines[1], sizeof lines[1], colors[1]);
-  if (hkSogText(s, lines[2], sizeof lines[2])) colors[2] = COLOR_WHITE;
-  const bool have[3] = {lines[0][0] != 0, lines[1][0] != 0, lines[2][0] != 0};
+  const bool have[3] = {lines[0][0] != 0, lines[1][0] != 0, s.sogKnown};
   const int pick = hkAltPick(have, ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS));
-  if (pick >= 0 && ms % (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS) >= HK_ALT_CLOCK_MS) hkLive(f, t, s, HkLine::Alt, lines[pick], colors[pick]);
-  else hkLive(f, t, s, HkLine::Clock, "", 0);
+  if (pick < 0 || ms % (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS) < HK_ALT_CLOCK_MS) hkLive(f, t, s, HkLine::Clock, "", 0);
+  else if (pick == 2) hkLive(f, t, s, HkLine::Sog, "", 0);
+  else hkLive(f, t, s, HkLine::Alt, lines[pick], colors[pick]);
 }
 
 void hockeyPeek(Frame &f, Team t, const HockeyState &s, const TeamView &v) {

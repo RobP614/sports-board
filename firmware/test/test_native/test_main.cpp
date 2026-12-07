@@ -3231,27 +3231,49 @@ static void test_hk_sog() {
   static Frame f;
   HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
   s.sogKnown = true;
-  s.sogUs = 9;
-  s.sogOpp = 4;
-  char buf[16];
-  TEST_ASSERT_TRUE(hkSogText(s, buf, sizeof buf));
-  TEST_ASSERT_EQUAL_STRING("SOG 9-4", buf);
-  hkLive(f, Team::Sabres, s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  s.sogUs = 25;
+  s.sogOpp = 19;
+  char us[8], opp[8];
+  TEST_ASSERT_TRUE(hkSogText(s, us, opp, sizeof us));
+  TEST_ASSERT_EQUAL_STRING("25", us);
+  TEST_ASSERT_EQUAL_STRING("19", opp);
+  hkLive(f, Team::Sabres, s, HkLine::Sog, "", 0);
   assertFrameEquals(EXPECTED_hk_sog, f, "hk_sog");
+  // The widest two-digit counts never touch "SOG" (x24-40): a dark column on each side.
+  s.sogUs = 88;
+  s.sogOpp = 88;
+  hkLive(f, Team::Sabres, s, HkLine::Sog, "", 0);
+  for (int y = 24; y < 32; y++)
+    for (int x : {22, 23, 41, 42}) {
+      const uint8_t *p = &f.rgb[(y * FRAME_W + x) * 3];
+      TEST_ASSERT_EQUAL_UINT8(0, p[0] | p[1] | p[2]);
+    }
+  // The PP rail stays on the Sog line, as on the other alternate lines.
+  s.pp = PpSide::Us;
+  hkLive(f, Team::Sabres, s, HkLine::Sog, "", 0);
+  const uint8_t *rail = &f.rgb[(15 * FRAME_W + 0) * 3];
+  TEST_ASSERT_TRUE(rail[0] | rail[1] | rail[2]);
 }
 
 static void test_hk_sog_text_unknown() {
+  static Frame f, want;
   HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
-  char buf[16] = "junk";
-  TEST_ASSERT_FALSE(hkSogText(s, buf, sizeof buf));   // unknown: never SOG 0-0
-  TEST_ASSERT_EQUAL_STRING("", buf);
+  char us[8] = "junk", opp[8] = "junk";
+  TEST_ASSERT_FALSE(hkSogText(s, us, opp, sizeof us));   // unknown: never 0 SOG 0
+  TEST_ASSERT_EQUAL_STRING("", us);
+  TEST_ASSERT_EQUAL_STRING("", opp);
+  hkLive(f, Team::Sabres, s, HkLine::Sog, "", 0);   // unknown shots: the Sog line falls back to the clock
+  hkLive(want, Team::Sabres, s, HkLine::Clock, "", 0);
+  for (int i = 0; i < FRAME_W * FRAME_H * 3; i++) TEST_ASSERT_EQUAL_UINT8(want.rgb[i], f.rgb[i]);
   s.sogKnown = true;   // a real 0-0 from the feed is shown
-  TEST_ASSERT_TRUE(hkSogText(s, buf, sizeof buf));
-  TEST_ASSERT_EQUAL_STRING("SOG 0-0", buf);
-  s.sogUs = 12;
+  TEST_ASSERT_TRUE(hkSogText(s, us, opp, sizeof us));
+  TEST_ASSERT_EQUAL_STRING("0", us);
+  TEST_ASSERT_EQUAL_STRING("0", opp);
+  s.sogUs = 123;
   s.sogOpp = 31;
-  TEST_ASSERT_TRUE(hkSogText(s, buf, 5));   // truncates, never overflows
-  TEST_ASSERT_EQUAL_STRING("SOG ", buf);
+  TEST_ASSERT_TRUE(hkSogText(s, us, opp, 3));   // truncates, never overflows
+  TEST_ASSERT_EQUAL_STRING("12", us);
+  TEST_ASSERT_EQUAL_STRING("31", opp);
 }
 
 static HockeyState sumState() {
@@ -6181,7 +6203,7 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
   hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
   assertSameFrame(r.want, r.got, "scorer+sog even");
   r.draw(CardKind::Live, Team::Sabres, 5 * 6000 + 5000);
-  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Sog, "", 0);
   assertSameFrame(r.want, r.got, "scorer+sog odd");
   // Scorer window over, PP back: PP every cycle, SOG suspended.
   r.s.pp = PpSide::Us;
@@ -6194,8 +6216,10 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
   // Only SOG: every cycle.
   r.s.pp = PpSide::None;
   r.draw(CardKind::Live, Team::Sabres, 100 * 6000 + 5000);
-  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Sog, "", 0);
   assertSameFrame(r.want, r.got, "sog only");
+  TEST_ASSERT_TRUE(anyLit(r.got, 13, 24, 19, 31));   // "9" under our score (x16)
+  TEST_ASSERT_TRUE(anyLit(r.got, 45, 24, 51, 31));   // "4" under theirs (x48)
   // Unknown shots: no SOG line (and never SOG 0-0); nothing else applies, so the clock stays on.
   r.s.sogKnown = false;
   r.s.sogUs = r.s.sogOpp = 0;

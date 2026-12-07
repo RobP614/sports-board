@@ -95,8 +95,10 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
 
   if (line == HkLine::IntClock && !s.clock[0]) line = HkLine::End;
   if (line == HkLine::Alt && (!alt || !alt[0])) line = HkLine::Clock;
+  char sogUs[8], sogOpp[8];
+  if (line == HkLine::Sog && !hkSogText(s, sogUs, sogOpp, sizeof sogUs)) line = HkLine::Clock;
 
-  if (line == HkLine::Clock || line == HkLine::Alt) {   // PP/PK rails, y11-22
+  if (line == HkLine::Clock || line == HkLine::Alt || line == HkLine::Sog) {   // PP/PK rails, y11-22
     if (s.pp == PpSide::Us) f.rect(0, 11, 1, 22, COLOR_YELLOW);
     else if (s.pp == PpSide::Opp) f.rect(62, 11, 63, 22, COLOR_RED);
   }
@@ -104,6 +106,11 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
   switch (line) {
     case HkLine::Alt:
       drawTextCentered(f, alt, 24, altColor);
+      break;
+    case HkLine::Sog:   // hk_live(line="sog"): each count under its score column, "SOG" between
+      drawTextCentered(f, sogUs, 24, COLOR_WHITE, FONT_B8, 1, 16);
+      drawTextCentered(f, "SOG", 24, COLOR_GRAY);
+      drawTextCentered(f, sogOpp, 24, COLOR_WHITE, FONT_B8, 1, 48);
       break;
     case HkLine::End:
       drawEnd(f, s);
@@ -130,11 +137,12 @@ void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color) {
   else snprintf(buf, n, "%s", us ? "POWER PLAY" : "PEN KILL");
 }
 
-bool hkSogText(const HockeyState &s, char *buf, size_t n) {
-  if (!buf || n == 0) return false;
-  buf[0] = 0;
+bool hkSogText(const HockeyState &s, char *us, char *opp, size_t n) {
+  if (!us || !opp || n == 0) return false;
+  us[0] = opp[0] = 0;
   if (!s.sogKnown) return false;
-  snprintf(buf, n, "SOG %d-%d", s.sogUs, s.sogOpp);
+  snprintf(us, n, "%d", s.sogUs);
+  snprintf(opp, n, "%d", s.sogOpp);
   return true;
 }
 

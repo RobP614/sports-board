@@ -81,6 +81,7 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 | Hockey live, Sabres / Amerks | `hk_live_sabres.png`, `hk_live_amerks.png` (Bills ref: `bills_live_ref.png`) |
 | Power play (us) clock / alternate / no time | `hk_pp_us_clock.png`, `hk_pp_us_alt.png`, `hk_pp_noclock.png` |
 | Penalty kill | `hk_pk_alt.png` |
+| Shots on goal line | `hk_sog.png` |
 | Intermission | `hk_int_end.png`, `hk_int_clock.png` |
 | Overtime / shootout | `hk_ot.png`, `hk_shootout.png` |
 | Scorer tail (normal / long) | `hk_scorer.png`, `hk_scorer_long.png` |
@@ -124,10 +125,11 @@ y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62
 Period text `1ST 2ND 3RD OT 2OT SO`. Status alternation on the featured screen: period + clock 4 s, then an alternate line
 2 s. While a power play or penalty kill applies, its line takes the alternate every cycle and the scorer and SOG lines are
 suspended (Rob 2026-12-06). Otherwise the alternate ROTATES through the lines that currently apply: the scorer of our last
-goal (for 60 s after its animation), then shots on goal `SOG 9-4` (B8 WHITE, centered, ours first). Each cycle (6 s) shows
-the next applicable line, so neither starves; with none applicable the clock stays. The opponent-goal line (below)
-outranks all of these. The SOG line is skipped when the relay
-sends no `sog` (unknown): `SOG 0-0` is never drawn for missing data. The clock is the relay's string, refreshed each poll
+goal (for 60 s after its animation), then shots on goal by team (`raw/hk_sog.png`, Rob 2026-12-06): each team's count
+B8 WHITE centered under its score column (x16 us, x48 opponent, the screen's left/right order) and `SOG` B8 GRAY centered
+on x32, so `25 SOG 19` keeps a 2 px gap each side. Each cycle (6 s) shows the next applicable line, so neither starves;
+with none applicable the clock stays. The opponent-goal line (below) outranks all of these. The SOG line is skipped when
+the relay sends no `sog` (unknown): `0 SOG 0` is never drawn for missing data. The clock is the relay's string, refreshed each poll
 (no local ticking in v1).
 
 **Power play / penalty kill:**

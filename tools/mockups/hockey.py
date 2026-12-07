@@ -37,7 +37,9 @@ def hk_scores(cv, us, opp, c_us=WHT, c_opp=WHT):
     ctext(cv, str(opp), 11, c_opp, B12, 1, 48)
 
 
-def hk_live(t, opp="SEA", opp_bg=SEA, us=3, them=2, per="2ND", clock="8:42", line="clock", alt="", alt_col=WHT, pp=None):
+def hk_live(t, opp="SEA", opp_bg=SEA, us=3, them=2, per="2ND", clock="8:42", line="clock", alt="", alt_col=WHT, pp=None,
+            sog=None):
+    """line="sog": each team's shots (B8 WHT) centred under its score column (x16 us, x48 opp), GRY "SOG" centred on x32."""
     cv = Canvas()
     hk_header(cv, t, opp, opp_bg)
     hk_scores(cv, us, them)
@@ -48,6 +50,10 @@ def hk_live(t, opp="SEA", opp_bg=SEA, us=3, them=2, per="2ND", clock="8:42", lin
     if line == "clock":
         cv.text(per, 1, 24, YEL, B8)
         rtext(cv, clock, 62, 24, WHT, B8)
+    elif line == "sog":
+        ctext(cv, str(sog[0]), 24, WHT, B8, 1, 16)
+        ctext(cv, "SOG", 24, GRY, B8)
+        ctext(cv, str(sog[1]), 24, WHT, B8, 1, 48)
     else:
         ctext(cv, alt, 24, alt_col, B8)
     return cv
@@ -280,7 +286,7 @@ if __name__ == "__main__":
         ("hk_pp_us_alt", hk_live(SABRES, pp="us", line="alt", alt="PP 1:32", alt_col=YEL)),
         ("hk_pk_alt", hk_live(AMERKS, "HFD", HFD, 2, 1, pp="opp", line="alt", alt="PK 0:48", alt_col=RED)),
         ("hk_pp_noclock", hk_live(SABRES, pp="us", line="alt", alt="POWER PLAY", alt_col=YEL)),
-        ("hk_sog", hk_live(SABRES, line="alt", alt="SOG 9-4", alt_col=WHT)),
+        ("hk_sog", hk_live(SABRES, line="sog", sog=(25, 19))),
         ("hk_int_end", hk_intermission(SABRES)),
         ("hk_int_clock", hk_intermission(SABRES, "12:45")),
         ("hk_sum_period", hk_summary(SABRES, "2ND", (1, 0), (12, 8))),
