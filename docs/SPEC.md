@@ -302,7 +302,13 @@ no firmware change.
 
 ### 7.6 Dev endpoints and OTA
 `GET /board?mock=1&bills=<case>&sabres=<case>&roc=<case>` composes per-team fixture cases so every overlap is testable.
-`GET /firmware/:channel.json` as Bills (manifest written by CI, `beta`/`stable`), pointed at the new firmware repo.
+`GET /firmware/:channel.json` as Bills (manifest written by CI, `beta`/`stable`), pointed at the new firmware repo:
+`{ "version", "url", "sha256" }` plus an optional `"now": true` (the owner's update-now switch, §9; absent by default).
+The relay reads `<channel>.json` from the `channels` release of `FW_REPO` (`cf.cacheTtlByStatus` 200-299: 60 s), validates
+it (semver `version`, https `url` on github.com, 64-hex `sha256`) and returns it with `cache-control: max-age=60`; `now`
+is passed through only when it is exactly `true`, otherwise dropped (older boards ignore unknown fields). On any failure
+it falls back to the `FW_*` vars (empty sha, which boards reject); never 5xx. The release workflow writes the manifests
+without `now`, so every tagged release clears the switch.
 
 ## 8. Rotation and priority rules (Director)
 ### 8.1 Per-team phase (computed on the board)
@@ -400,6 +406,20 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 - **OTA:** nightly 03:00 ET + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and
   update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
+- **Update now (owner switch):** besides the nightly window the OTA task fetches the manifest every **5 min + 0-60 s**, only
+  after a good `/board` poll (not while a `?mock=` fixture is shown), never while the running image is pending verify and
+  never during a download (same task, off the render loop). Without `"now": true` this only logs one line, including the
+  free heap and the heap low-water mark (`ESP.getMinFreeHeap`, each check is a TLS handshake). With it, the board installs
+  at once, ignoring the night window and the game / start-time guards (the `u!` path: same forced `/board` poll, which
+  must succeed, HTTPS download, SHA-256 check, attempt counter, reboot, 20 min rollback gate), but only if `version` is
+  newer (SemVer) and that version has not used up its 3 install attempts (unlike `u!`, the limit is never ignored, so a
+  version that keeps rolling back stops after 3; a flag left on for the installed version does nothing). A download that
+  fails (network, SHA mismatch) counts in RAM; after 3 failures of one version the switch is ignored until the next
+  reboot (the nightly check still tries). Decision: `otaDecideNow` in `model/ota_policy`. Rob sets / clears the flag with
+  the `update-now.yml` workflow (`gh workflow run update-now.yml -f channel=beta -f now=true`; needs the file on `main`,
+  the default branch) or `tools/update_now.sh beta true`; both rewrite `<channel>.json` in the `channels` release, and the
+  next tagged release rewrites it without `now`. A flip reaches boards within about 2 min (relay cache 60 s) plus up to
+  6 min until their next check. `v` shows when the next update-now check is due.
 - **Channels:** dev unit = `beta`, Rob's unit = `stable`; releases go dev -> `beta` first, then `stable`.
 - **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/board`; else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).

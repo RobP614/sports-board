@@ -9,3 +9,4 @@ Status: **design only**. No firmware or relay code yet.
 - `fixtures/` - saved real upstream responses
 - `assets/mockups/` - pixel-exact mockups (`sheet.png` is the overview)
 - `tools/mockups/` - Python that renders them; `python3 -B tools/mockups/hockey.py` then `check_bold.py`
+- `tools/update_now.sh` - owner-only "update now" switch for OTA (same as the `update-now.yml` workflow; see `docs/SPEC.md` §9)
