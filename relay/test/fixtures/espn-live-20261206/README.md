@@ -11,3 +11,4 @@ Used by `test/live_20261206.test.ts`.
 | 183445 | Kickoff | the summary's TD play now carries "T.Bass extra point is GOOD" (PAT) |
 | 184604 | End Period ("END QUARTER 3") | status already period 4, 15:00 |
 | 185420 | Timeout ("Timeout #1 by NE at 11:33.", `team` = BUF, the team with the ball) | `brk` to_opp; BUF 1st & Goal at NE 5, red zone stays on |
+| 192106 | Two-minute warning ("Two-Minute Warning") | real `brk` 2min; BUF 4th & Goal at NE 1, red zone stays on |

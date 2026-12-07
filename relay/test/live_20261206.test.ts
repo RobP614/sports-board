@@ -13,10 +13,12 @@ import sum183445 from "./fixtures/espn-live-20261206/sum-183445.json";
 import sb184604 from "./fixtures/espn-live-20261206/sb-184604.json";
 import sb185420 from "./fixtures/espn-live-20261206/sb-185420.json";
 import sum185420 from "./fixtures/espn-live-20261206/sum-185420.json";
+import sb192106 from "./fixtures/espn-live-20261206/sb-192106.json";
+import sum192106 from "./fixtures/espn-live-20261206/sum-192106.json";
 
-/** File names are local (EST) capture times: 183104 = 18:31:04 EST = 23:31:04Z. */
+/** File names are local (EST) capture times: 183104 = 18:31:04 EST (-05:00). */
 const at = (hhmmss: string): number =>
-  Date.parse(`2026-12-06T${Number(hhmmss.slice(0, 2)) + 5}:${hhmmss.slice(2, 4)}:${hhmmss.slice(4, 6)}Z`);
+  Date.parse(`2026-12-06T${hhmmss.slice(0, 2)}:${hhmmss.slice(2, 4)}:${hhmmss.slice(4, 6)}-05:00`);
 
 const situationOf = (sb: Json): Json =>
   sb.events.find((e: Json) => e.id === "401873105").competitions[0].situation;
@@ -104,5 +106,17 @@ describe("real live captures 2026-12-06: PAT", () => {
     expect(at("183445") - tdWall).toBeGreaterThan(240_000); // past the TD's own window
     expect(out.event).toEqual({ id: "4018731052718-pat", type: "PAT" });
     expect(buildBills({ scoreboard: sb183445, summary: sum183445 }, tdWall + (PAT_WINDOW_S + 1) * 1000).event).toBeNull();
+  });
+});
+
+describe("real live capture 192106: two-minute warning", () => {
+  it("BUF 4th & Goal at NE 1 during the two-minute warning: brk 2min, red zone stays on", () => {
+    for (const summary of [sum192106, undefined]) {
+      const out = buildBills({ scoreboard: sb192106, summary }, at("192106"));
+      expectValidContract(out);
+      expect(out.brk).toBe("2min");
+      expect(out.poss).toBe("BUF");
+      expect(out.redzone).toBe(true);
+    }
   });
 });
