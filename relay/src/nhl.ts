@@ -125,7 +125,7 @@ function sogOf(usSide: Json, oppSide: Json): HockeyBlock["sog"] {
 
 /**
  * The intermission period summary: the period that just ended is periodDescriptor (NHL keeps the ended period's number
- * through the break; confirmed on landing-INT-462). Goals are counted by team from that period's summary.scoring entry;
+ * through the break; confirmed on the real 2026-12-06 capture, fixtures/nhl/live). Goals are counted by team from that period's summary.scoring entry;
  * the landing has no per-period shots (only the game totals), so sog is null rather than a new upstream call.
  */
 function perSumOf(live: Json, per: string, usAbbr: string): PerSum | null {

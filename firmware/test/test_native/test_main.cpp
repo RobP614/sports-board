@@ -3609,6 +3609,17 @@ static void parseHockeyFixture(const char *name, BoardState &b) {
   TEST_ASSERT_TRUE(b.sabres.valid);
 }
 
+// The next game after the live 481 capture (live and int fixtures): THU 12/10 7:00 PM vs EDM at home.
+static void assertSabresNextEdm(const HockeyState &s) {
+  TEST_ASSERT_TRUE(s.hasNext);
+  TEST_ASSERT_EQUAL_INT64(1796947200, s.nextStart);
+  TEST_ASSERT_EQUAL_STRING("THU 12/10", s.nextDay);
+  TEST_ASSERT_EQUAL_STRING("7:00 PM", s.nextTime);
+  TEST_ASSERT_TRUE(s.nextHome);
+  TEST_ASSERT_EQUAL_STRING("EDM", s.nextAbbr);
+  TEST_ASSERT_EQUAL_UINT32(0xFF4C00, s.nextBg);
+}
+
 static void assertSabresNext(const HockeyState &s) {
   TEST_ASSERT_TRUE(s.hasNext);
   TEST_ASSERT_EQUAL_INT64(1796605200, s.nextStart);
@@ -3655,44 +3666,58 @@ void test_hockey_pre_fixture() {
 }
 
 void test_hockey_live_fixture() {
+  // Real capture of BUF @ SEA (game 481), 3rd period 17:45, the minute after BUF's first goal.
   BoardState b;
   parseHockeyFixture("board-sabres-live", b);
   const HockeyState &s = b.sabres;
   TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
   TEST_ASSERT_TRUE(s.detail);
   TEST_ASSERT_FALSE(s.home);
-  TEST_ASSERT_EQUAL(4, s.usScore);
+  TEST_ASSERT_EQUAL(1, s.usScore);
   TEST_ASSERT_EQUAL_STRING("13-11-5", s.usRec);
-  TEST_ASSERT_EQUAL_STRING("VAN", s.oppAbbr);
+  TEST_ASSERT_EQUAL_STRING("SEA", s.oppAbbr);
   TEST_ASSERT_EQUAL(3, s.oppScore);
-  TEST_ASSERT_EQUAL_UINT32(0x00843D, s.oppBg);
-  TEST_ASSERT_EQUAL_STRING("2ND", s.per);
-  TEST_ASSERT_EQUAL_STRING("8:42", s.clock);
+  TEST_ASSERT_EQUAL_UINT32(0x99D9D9, s.oppBg);
+  TEST_ASSERT_EQUAL_STRING("3RD", s.per);
+  TEST_ASSERT_EQUAL_STRING("17:45", s.clock);
   TEST_ASSERT_FALSE(s.brk);
   TEST_ASSERT_EQUAL((int)PpSide::None, (int)s.pp);
   TEST_ASSERT_FALSE(s.so);
-  TEST_ASSERT_EQUAL_STRING("2026020462-618", s.eventId);
+  TEST_ASSERT_TRUE(s.sogKnown);
+  TEST_ASSERT_EQUAL(27, s.sogUs);
+  TEST_ASSERT_EQUAL(18, s.sogOpp);
+  TEST_ASSERT_EQUAL_STRING("2026020481-823", s.eventId);
   TEST_ASSERT_EQUAL_STRING("GOAL", s.eventType);
-  TEST_ASSERT_EQUAL_STRING("BENSON", s.who);
+  TEST_ASSERT_EQUAL_STRING("QUINN", s.who);
   TEST_ASSERT_EQUAL_STRING("", s.fin);
-  assertSabresNext(s);
+  assertSabresNextEdm(s);
   TEST_ASSERT_EQUAL(10, s.poll);
   TEST_ASSERT_EQUAL(10, b.poll);
 }
 
 void test_hockey_int_fixture() {
+  // Real capture of BUF @ SEA (game 481), 2nd intermission: BUF 0-3, the break clock at 16:19, no goal by BUF yet.
   BoardState b;
   parseHockeyFixture("board-sabres-int", b);
   const HockeyState &s = b.sabres;
   TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
   TEST_ASSERT_TRUE(s.brk);
   TEST_ASSERT_EQUAL_STRING("2ND", s.per);
-  TEST_ASSERT_EQUAL_STRING("12:45", s.clock);
-  TEST_ASSERT_EQUAL(4, s.usScore);
+  TEST_ASSERT_EQUAL_STRING("16:19", s.clock);
+  TEST_ASSERT_EQUAL(0, s.usScore);
   TEST_ASSERT_EQUAL(3, s.oppScore);
-  TEST_ASSERT_EQUAL_STRING("GOAL", s.eventType);
-  TEST_ASSERT_EQUAL_STRING("BENSON", s.who);
-  assertSabresNext(s);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)s.pp);   // the landing's stale SEA power play is not passed on
+  TEST_ASSERT_TRUE(s.sogKnown);
+  TEST_ASSERT_EQUAL(27, s.sogUs);
+  TEST_ASSERT_EQUAL(17, s.sogOpp);
+  TEST_ASSERT_EQUAL_STRING("2ND", s.sumPer);
+  TEST_ASSERT_TRUE(s.sumGoalsKnown);
+  TEST_ASSERT_EQUAL(0, s.sumGoalsUs);
+  TEST_ASSERT_EQUAL(1, s.sumGoalsOpp);
+  TEST_ASSERT_FALSE(s.sumSogKnown);
+  TEST_ASSERT_EQUAL_STRING("", s.eventId);   // BUF has not scored: no GOAL event
+  TEST_ASSERT_EQUAL_STRING("", s.eventType);
+  assertSabresNextEdm(s);
 }
 
 void test_hockey_final_w_fixture() {

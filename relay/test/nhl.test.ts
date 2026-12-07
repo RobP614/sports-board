@@ -7,8 +7,6 @@ import scheduleRaw from "./fixtures/nhl/club-schedule-season-BUF.json";
 import landing441Raw from "./fixtures/nhl/landing-2026020441.json";
 import landing462Raw from "./fixtures/nhl/landing-2026020462.json";
 import landingFut481Raw from "./fixtures/nhl/landing-FUT-2026020481.json";
-import landingLiveRaw from "./fixtures/nhl/landing-LIVE-462.json";
-import landingIntRaw from "./fixtures/nhl/landing-INT-462.json";
 // Copy of the live capture 20261207T012741Z-landing.json: BUF @ SEA, 1st period, SEA on a 5-on-4 power play (2:00 left), SOG SEA 3, BUF 7.
 import landingPp481Raw from "./fixtures/nhl/sog-pp/landing-LIVE-481-pp.json";
 import standingsRaw from "./fixtures/nhl/standings-now.json";
@@ -22,6 +20,10 @@ import cap013745 from "./fixtures/nhl/live/20261207T013745Z-landing.json";
 import cap023407 from "./fixtures/nhl/live/20261207T023407Z-landing.json";
 import cap024913 from "./fixtures/nhl/live/20261207T024913Z-landing.json";
 import cap033933 from "./fixtures/nhl/live/20261207T033933Z-landing.json";
+// Real live and intermission states, replacing the hand-edited 462 copies: the minute after BUF's first goal (3rd, 17:45, BUF 1-3)
+// and the 2nd intermission (BUF 0-3).
+import landingLiveRaw from "./fixtures/nhl/live/20261207T031022Z-landing.json";
+import landingIntRaw from "./fixtures/nhl/live/20261207T024913Z-landing.json";
 
 const s = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
 const clone = <T>(x: T): T => structuredClone(x);
@@ -39,6 +41,8 @@ const HEX = /^[0-9A-F]{6}$/;
 // 441: BUF @ EDM, 2026-12-02T01:00Z (8 PM ET Dec 1), lost 2-3 in a shootout.
 // 481: BUF @ SEA, 2026-12-07T01:00Z (8 PM ET Dec 6).
 const LIVE_NOW = s("2026-12-05T03:15:00Z"); // 10:15 PM ET Dec 4, mid second period
+const NOW481 = s("2026-12-07T03:10:30Z"); // 10:10 PM ET Dec 6, 3rd period of 481 (the capture minute of landingLiveRaw)
+const live481 = (): Json => scheduleWith(2026020481, { gameState: "LIVE" });
 
 describe("pickGames", () => {
   it("finished game today is current; next skips it", () => {
@@ -100,34 +104,35 @@ describe("mapSabres", () => {
   });
 
   it("live_goal_event", () => {
-    // Edited summary keeps periods 1-2; the last BUF goal listed is Z. Benson, eventId 618 (2nd, 07:54).
-    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingLiveRaw, standingsRaw, LIVE_NOW);
+    // Real capture, 3rd period 17:45: BUF 1-3 SEA, the last BUF goal listed is J. Quinn, eventId 823 (3rd, 02:15).
+    const b = mapSabres(live481(), landingLiveRaw, standingsRaw, NOW481);
     expect(b).toMatchObject({
       state: "in",
       detail: true,
       home: false,
-      us: { score: 4 },
-      opp: { abbr: "VAN", score: 3 },
-      per: "2ND",
-      clock: "8:42",
+      us: { score: 1 },
+      opp: { abbr: "SEA", score: 3, bg: oppBg("nhl", "SEA") },
+      per: "3RD",
+      clock: "17:45",
       brk: false,
       fin: "",
       so: null,
       pp: null,
-      event: { id: "2026020462-618", type: "GOAL", who: "BENSON" },
+      event: { id: "2026020481-823", type: "GOAL", who: "QUINN" },
       poll: 10,
     });
   });
 
-  it("live: landing state wins over a schedule still saying OFF", () => {
-    const b = mapSabres(schedule(), landingLiveRaw, standingsRaw, LIVE_NOW);
+  it("live: landing state wins over a schedule still saying FUT after puck drop", () => {
+    const b = mapSabres(schedule(), landingLiveRaw, standingsRaw, NOW481);
     expect(b.state).toBe("in");
-    expect(b.event?.id).toBe("2026020462-618");
+    expect(b.event?.id).toBe("2026020481-823");
   });
 
   it("intermission", () => {
-    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingIntRaw, standingsRaw, LIVE_NOW);
-    expect(b).toMatchObject({ state: "in", per: "2ND", brk: true, clock: "12:45" });
+    // The break clock counts down the intermission (16:19 left), and the period number is still the one that ended.
+    const b = mapSabres(live481(), landingIntRaw, standingsRaw, NOW481);
+    expect(b).toMatchObject({ state: "in", per: "2ND", brk: true, clock: "16:19", us: { score: 0 }, opp: { abbr: "SEA", score: 3 } });
   });
 
   it("goal events: list order within a period, never a shootout goal", () => {
@@ -302,10 +307,10 @@ describe("mapSabres pp and sog", () => {
   });
 
   it("intermission: pp null (the situation would be stale), sog kept for the intermission screen", () => {
-    // The tracked 462 intermission landing plus the 481 situation: a stale power play must not show.
-    const int = clone(landingIntRaw) as Json;
-    int.situation = clone(landingPp481Raw.situation);
-    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), int, standingsRaw, LIVE_NOW);
+    // The real 2nd-intermission landing still carries SEA's power play (1451, 0:31): it must not show.
+    const int = landingIntRaw as Json;
+    expect(int.situation.situationCode).toBe("1451");
+    const b = mapSabres(live481(), int, standingsRaw, NOW481);
     expect(b).toMatchObject({ state: "in", brk: true });
     expect(b.pp).toBeNull();
     expect(b.sog).not.toBeNull();
@@ -356,8 +361,8 @@ describe("mapSabres pp and sog", () => {
     expect(mapSabres(sched481(), l, standingsRaw, NOW).sog).toBeNull();
   });
 
-  it("existing live landing 462: sog from the team blocks, pp null without a situation", () => {
-    const b = mapSabres(scheduleWith(2026020462, { gameState: "LIVE" }), landingLiveRaw, standingsRaw, LIVE_NOW);
+  it("real live landing 3rd period: sog from the team blocks, pp null without a situation", () => {
+    const b = mapSabres(live481(), landingLiveRaw, standingsRaw, NOW481);
     expect(b.sog).toEqual({ us: landingLiveRaw.awayTeam.sog, opp: landingLiveRaw.homeTeam.sog });
     expect(b.pp).toBeNull();
   });
@@ -416,15 +421,16 @@ describe("fetchSabres", () => {
   });
 
   it("schedule still FUT after puck drop: the landing's LIVE state wins", async () => {
-    const fut = scheduleWith(2026020462, { gameState: "FUT" });
+    const fut = scheduleWith(2026020481, { gameState: "FUT" });
     const calls = stub({
       [NHL.schedule]: () => Response.json(fut),
-      [NHL.landing(2026020462)]: () => Response.json(landingLiveRaw),
+      [NHL.landing(2026020481)]: () => Response.json(landingLiveRaw),
       [NHL.standings]: () => Response.json(standingsRaw),
     });
-    const b = await fetchSabres(LIVE_NOW);
-    expect(b).toMatchObject({ state: "in", per: "2ND", clock: "8:42", event: { id: "2026020462-618" }, next: { abbr: "SEA" } });
-    expect(calls.some((c) => c.url === NHL.landing(2026020462))).toBe(true);
+    const b = await fetchSabres(NOW481);
+    expect(b).toMatchObject({ state: "in", per: "3RD", clock: "17:45", event: { id: "2026020481-823" }, opp: { abbr: "SEA" } });
+    expect(b.next?.abbr).not.toBe("SEA"); // the game after this one
+    expect(calls.some((c) => c.url === NHL.landing(2026020481))).toBe(true);
   });
 
   it("started_but_fut_landing_fails_throws", async () => {
@@ -437,12 +443,12 @@ describe("fetchSabres", () => {
     const futLanding = clone(landingLiveRaw) as Json;
     futLanding.gameState = "FUT";
     stub({
-      [NHL.schedule]: () => Response.json(scheduleWith(2026020462, { gameState: "FUT" })),
-      [NHL.landing(2026020462)]: () => Response.json(futLanding),
+      [NHL.schedule]: () => Response.json(scheduleWith(2026020481, { gameState: "FUT" })),
+      [NHL.landing(2026020481)]: () => Response.json(futLanding),
       [NHL.standings]: () => Response.json(standingsRaw),
     });
-    const b = await fetchSabres(LIVE_NOW);
-    expect(b).toMatchObject({ state: "pre", opp: { abbr: "VAN" }, poll: 60, next: { abbr: "VAN", start: s("2026-12-05T02:00:00Z") } });
+    const b = await fetchSabres(NOW481);
+    expect(b).toMatchObject({ state: "pre", opp: { abbr: "SEA" }, poll: 60, next: { abbr: "SEA", start: s("2026-12-07T01:00:00Z") } });
   });
 
   it("standings failure is best-effort (rec empty)", async () => {
@@ -489,15 +495,15 @@ describe("fetchSabres", () => {
     });
 
     it("game day: the schedule copy lasts 600 s (the game-day cacheTtl), standings still 3600 s", async () => {
-      const live = scheduleWith(2026020462, { gameState: "LIVE" });
-      const calls = stub({ ...full(), [NHL.schedule]: () => Response.json(live), [NHL.landing(2026020462)]: () => Response.json(landingLiveRaw) });
-      await fetchSabres(LIVE_NOW);
-      await fetchSabres(LIVE_NOW + 599);
+      const live = live481();
+      const calls = stub({ ...full(), [NHL.schedule]: () => Response.json(live), [NHL.landing(2026020481)]: () => Response.json(landingLiveRaw) });
+      await fetchSabres(NOW481);
+      await fetchSabres(NOW481 + 599);
       expect(count(calls, NHL.schedule)).toBe(1);
-      await fetchSabres(LIVE_NOW + 600);
+      await fetchSabres(NOW481 + 600);
       expect(count(calls, NHL.schedule)).toBe(2);
       expect(count(calls, NHL.standings)).toBe(1);
-      expect(count(calls, NHL.landing(2026020462))).toBe(3);
+      expect(count(calls, NHL.landing(2026020481))).toBe(3);
     });
 
     it("failures are not kept: a failed schedule or standings is retried on the next build", async () => {
@@ -523,46 +529,46 @@ describe("fetchSabres", () => {
 });
 
 describe("mapSabres perSum (intermission period summary)", () => {
-  const inSched = (): Json => scheduleWith(2026020462, { gameState: "LIVE" });
+  const inSched = (): Json => live481();
 
-  it("the intermission fixture: the 2nd period just ended, BUF scored 3, VAN 0; no per-period shots in the landing", () => {
-    const b = mapSabres(inSched(), landingIntRaw, standingsRaw, LIVE_NOW);
+  it("the real 2nd intermission: BUF scored 0, SEA 1 in the period; no per-period shots in the landing", () => {
+    const b = mapSabres(inSched(), landingIntRaw, standingsRaw, NOW481);
     expect(b).toMatchObject({ state: "in", per: "2ND", brk: true });
-    expect(b.perSum).toEqual({ per: "2ND", goals: { us: 3, opp: 0 }, sog: null });
+    expect(b.perSum).toEqual({ per: "2ND", goals: { us: 0, opp: 1 }, sog: null });
   });
 
   it("counts by team, ours first, whichever side we are", () => {
     const l = clone(landingIntRaw) as Json;
     l.periodDescriptor.number = 1;
-    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toEqual({ per: "1ST", goals: { us: 1, opp: 3 }, sog: null });
+    expect(mapSabres(inSched(), l, standingsRaw, NOW481).perSum).toEqual({ per: "1ST", goals: { us: 0, opp: 2 }, sog: null });
   });
 
   it("a scoreless period is 0-0 (its entry is present); a missing entry is unknown, not 0-0", () => {
     const l = clone(landingIntRaw) as Json;
     l.summary.scoring[1].goals = [];
-    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toEqual({ per: "2ND", goals: { us: 0, opp: 0 }, sog: null });
+    expect(mapSabres(inSched(), l, standingsRaw, NOW481).perSum).toEqual({ per: "2ND", goals: { us: 0, opp: 0 }, sog: null });
     l.summary.scoring.splice(1, 1);
-    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toBeNull();
+    expect(mapSabres(inSched(), l, standingsRaw, NOW481).perSum).toBeNull();
     delete l.summary.scoring;
-    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toBeNull();
+    expect(mapSabres(inSched(), l, standingsRaw, NOW481).perSum).toBeNull();
   });
 
   it("null when not in a break", () => {
     const l = clone(landingIntRaw) as Json;
     l.clock.inIntermission = false;
-    const b = mapSabres(inSched(), l, standingsRaw, LIVE_NOW);
+    const b = mapSabres(inSched(), l, standingsRaw, NOW481);
     expect(b.brk).toBe(false);
     expect(b.perSum).toBeNull();
-    expect(mapSabres(inSched(), landingLiveRaw, standingsRaw, LIVE_NOW).perSum).toBeNull();
+    expect(mapSabres(inSched(), landingLiveRaw, standingsRaw, NOW481).perSum).toBeNull();
     expect(mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z")).perSum).toBeNull();
   });
 
   it("the break before overtime labels the 3rd; a shootout break has none", () => {
     const l = clone(landingIntRaw) as Json;
     l.periodDescriptor.number = 3;
-    l.summary.scoring.push({ periodDescriptor: { number: 3, periodType: "REG", maxRegulationPeriods: 3 }, goals: [{ teamAbbrev: { default: "VAN" } }] });
-    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toEqual({ per: "3RD", goals: { us: 0, opp: 1 }, sog: null });
+    l.summary.scoring.push({ periodDescriptor: { number: 3, periodType: "REG", maxRegulationPeriods: 3 }, goals: [{ teamAbbrev: { default: "SEA" } }] });
+    expect(mapSabres(inSched(), l, standingsRaw, NOW481).perSum).toEqual({ per: "3RD", goals: { us: 0, opp: 1 }, sog: null });
     l.periodDescriptor = { number: 5, periodType: "SO", maxRegulationPeriods: 3 };
-    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toBeNull();
+    expect(mapSabres(inSched(), l, standingsRaw, NOW481).perSum).toBeNull();
   });
 });

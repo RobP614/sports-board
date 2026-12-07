@@ -12,8 +12,9 @@ import standings from "../test/fixtures/nhl/standings-now.json";
 import landing441 from "../test/fixtures/nhl/landing-2026020441.json";
 import landing462 from "../test/fixtures/nhl/landing-2026020462.json";
 import landingFut481 from "../test/fixtures/nhl/landing-FUT-2026020481.json";
-import landingInt from "../test/fixtures/nhl/landing-INT-462.json";
-import landingLive from "../test/fixtures/nhl/landing-LIVE-462.json";
+// Real captures of BUF @ SEA (2026020481, 2026-12-06): a minute after the first BUF goal (3rd, 17:45) and the 2nd intermission.
+import landingLive from "../test/fixtures/nhl/live/20261207T031022Z-landing.json";
+import landingInt from "../test/fixtures/nhl/live/20261207T024913Z-landing.json";
 
 import ahlSchedule from "../test/fixtures/ahl/schedule-323.json";
 import ahlStandings from "../test/fixtures/ahl/standings.json";
@@ -39,13 +40,13 @@ function scheduleWith(id: number, gameState: string): Json {
   return sc;
 }
 
-const LIVE_NOW = s("2026-12-05T03:15:00Z"); // mid second period of game 462
+const LIVE_NOW = s("2026-12-05T03:15:00Z"); // the board's ts stamp for mocks without a Bills case
 
 const SABRES: Record<string, () => HockeyBlock> = {
   none: () => emptyHockey("nhl"),
   pre: () => mapSabres(structuredClone(schedule) as Json, landingFut481, standings, s("2026-12-06T15:00:00Z")),
-  live: () => mapSabres(scheduleWith(2026020462, "LIVE"), landingLive, standings, LIVE_NOW),
-  int: () => mapSabres(scheduleWith(2026020462, "LIVE"), landingInt, standings, LIVE_NOW),
+  live: () => mapSabres(scheduleWith(2026020481, "LIVE"), landingLive, standings, s("2026-12-07T03:10:30Z")),
+  int: () => mapSabres(scheduleWith(2026020481, "LIVE"), landingInt, standings, s("2026-12-07T02:50:00Z")),
   final_w: () => mapSabres(structuredClone(schedule) as Json, landing462, standings, s("2026-12-05T04:45:00Z")), // inside the win window
   final_so: () => mapSabres(structuredClone(schedule) as Json, landing441, standings, s("2026-12-02T06:00:00Z")),
 };

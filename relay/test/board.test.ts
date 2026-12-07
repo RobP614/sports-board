@@ -5,7 +5,8 @@ import { buildBills } from "../src/map";
 import { cases, expectValidContract } from "./helpers";
 import { mapSabres } from "../src/nhl";
 import nhlSchedule from "./fixtures/nhl/club-schedule-season-BUF.json";
-import nhlLandingLive from "./fixtures/nhl/landing-LIVE-462.json";
+// Real capture of BUF @ SEA (2026020481), 3rd period 17:45, the minute after BUF's first goal.
+import nhlLandingLive from "./fixtures/nhl/live/20261207T031022Z-landing.json";
 import nhlStandings from "./fixtures/nhl/standings-now.json";
 import type { BillsResponse } from "../src/types";
 import { mapRocWeb, parseAmerksGames } from "../src/web_roc";
@@ -77,8 +78,8 @@ describe("composeBoard", () => {
       .sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0];
     expect(largest.state).toBe("in");
     const games = structuredClone(nhlSchedule);
-    games.games.find((g: { id: number }) => g.id === 2026020462)!.gameState = "LIVE";
-    const live = mapSabres(games, nhlLandingLive, nhlStandings, Math.floor(Date.parse("2026-12-05T03:15:00Z") / 1000));
+    games.games.find((g: { id: number }) => g.id === 2026020481)!.gameState = "LIVE";
+    const live = mapSabres(games, nhlLandingLive, nhlStandings, Math.floor(Date.parse("2026-12-07T03:10:30Z") / 1000));
     expect(live.event?.type).toBe("GOAL");
     const worst = { ...live, pp: { side: "opp" as const, clock: "10:00" }, so: { us: 10, opp: 10 }, event: { ...live.event!, who: "X".repeat(16) }, stale: true };
     const board = composeBoard({ bills: largest, sabres: worst, roc: { ...worst, src: "ht" } }, NOW);

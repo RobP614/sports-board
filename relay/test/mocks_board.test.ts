@@ -22,7 +22,9 @@ describe("composable /board mocks", () => {
   it("sabres cases map to the expected states", async () => {
     expect((await board("sabres=none")).sabres.state).toBe("none");
     expect((await board("sabres=pre")).sabres.state).toBe("pre");
-    expect((await board("sabres=int")).sabres).toMatchObject({ state: "in", brk: true });
+    // live and int are real captures of BUF @ SEA (2026-12-06): 3rd period after BUF's first goal; the 2nd intermission.
+    expect((await board("sabres=live")).sabres).toMatchObject({ state: "in", per: "3RD", clock: "17:45", us: { score: 1 }, opp: { abbr: "SEA", score: 3 }, event: { id: "2026020481-823", who: "QUINN" } });
+    expect((await board("sabres=int")).sabres).toMatchObject({ state: "in", brk: true, per: "2ND", clock: "16:19", pp: null, perSum: { per: "2ND", goals: { us: 0, opp: 1 } } });
     expect((await board("sabres=final_w")).sabres).toMatchObject({ state: "post", us: { score: 6 } });
     expect((await board("sabres=final_so")).sabres).toMatchObject({ state: "post", fin: "SO" });
   });
