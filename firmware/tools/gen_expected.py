@@ -20,7 +20,7 @@ NAMES = ["live", "live_down", "live_brk_tv", "live_brk_to_buf", "live_brk_to_opp
 RAW_PNGS = {"wifi_setup": os.path.join(RAW, "sys_wifi.png"), "safe_mode": os.path.join(RAW, "sys_safe.png")}
 # Hockey screens (tools/mockups/hockey.py): PNGs live directly in raw/, identifier = file name.
 HOCKEY_NAMES = ["hk_live_sabres", "hk_live_amerks", "hk_pp_us_clock", "hk_pp_us_alt", "hk_pk_alt", "hk_pp_noclock", "hk_sog",
-                "hk_int_end", "hk_int_clock", "hk_shootout", "hk_ot", "hk_scorer", "hk_scorer_long", "hk_opp_goal",
+                "hk_int_end", "hk_int_clock", "hk_sum_period", "hk_sum_game", "hk_shootout", "hk_ot", "hk_scorer", "hk_scorer_long", "hk_opp_goal",
                 "hk_final_a", "hk_final_w", "hk_final_l", "hk_final_otl", "hk_next_sabres", "hk_next_sabres_worst",
                 "hk_next_amerks_away", "hk_next_amerks_home", "hk_gameday_sabres", "roc_at_game", "roc_away_nofeed",
                 "clock_sabres", "clock_amerks"]

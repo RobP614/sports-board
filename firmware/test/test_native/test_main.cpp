@@ -567,7 +567,7 @@ static void test_parse_variants() {
   TEST_ASSERT_TRUE(s.home);
   TEST_ASSERT_EQUAL_STRING("WIN", s.eventType);
   TEST_ASSERT_EQUAL_HEX32(0xE31837, s.oppBg);
-  TEST_ASSERT_EQUAL(900, s.poll);
+  TEST_ASSERT_EQUAL(60, s.poll);   // relay_cases.h regenerated: a fresh win polls every 60 s (post-game window)
 }
 
 static void test_parse_missing_fields() {
@@ -3254,6 +3254,103 @@ static void test_hk_sog_text_unknown() {
   TEST_ASSERT_EQUAL_STRING("SOG ", buf);
 }
 
+static HockeyState sumState() {
+  HockeyState s = hkState(2, 1, "SEA", HK_SEA, "2ND", "");
+  s.brk = true;
+  snprintf(s.sumPer, sizeof s.sumPer, "2ND");
+  s.sumGoalsKnown = true;
+  s.sumGoalsUs = 1;
+  s.sumGoalsOpp = 0;
+  s.sumSogKnown = true;
+  s.sumSogUs = 12;
+  s.sumSogOpp = 8;
+  s.sogKnown = true;
+  s.sogUs = 25;
+  s.sogOpp = 19;
+  return s;
+}
+
+static void test_hk_sum_rows() {
+  HockeyState s = sumState();
+  HkSumRows r;
+  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
+  TEST_ASSERT_EQUAL_STRING("2ND PERIOD", r.head);
+  TEST_ASSERT_EQUAL_STRING("GOALS 1-0", r.goals);
+  TEST_ASSERT_EQUAL_STRING("SOG  12-8", r.sog);
+  TEST_ASSERT_TRUE(hkSumRows(s, true, r));
+  TEST_ASSERT_EQUAL_STRING("GAME TOTAL", r.head);
+  TEST_ASSERT_EQUAL_STRING("GOALS 2-1", r.goals);
+  TEST_ASSERT_EQUAL_STRING("SOG  25-19", r.sog);
+  // The other periods and a real 0-0 (a scoreless period with shots is data, not missing).
+  snprintf(s.sumPer, sizeof s.sumPer, "3RD");
+  s.sumGoalsUs = s.sumGoalsOpp = 0;
+  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
+  TEST_ASSERT_EQUAL_STRING("3RD PERIOD", r.head);
+  TEST_ASSERT_EQUAL_STRING("GOALS 0-0", r.goals);
+  snprintf(s.sumPer, sizeof s.sumPer, "OT");
+  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
+  TEST_ASSERT_EQUAL_STRING("OT PERIOD", r.head);
+  // Every row fits the panel, even with big numbers.
+  s.sumGoalsUs = 12;
+  s.sumGoalsOpp = 10;
+  s.sumSogUs = 35;
+  s.sumSogOpp = 28;
+  s.sogUs = 100;
+  s.sogOpp = 99;
+  for (int g = 0; g < 2; g++) {
+    TEST_ASSERT_TRUE(hkSumRows(s, g == 1, r));
+    TEST_ASSERT_TRUE(textWidth(r.head) <= 62);
+    TEST_ASSERT_TRUE(textWidth(r.goals) <= 62);
+    TEST_ASSERT_TRUE(textWidth(r.sog) <= 62);
+  }
+}
+
+static void test_hk_sum_rows_missing_data() {
+  HockeyState s = sumState();
+  HkSumRows r;
+  // Period frame with goals but no period shots: GOALS only.
+  s.sumSogKnown = false;
+  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
+  TEST_ASSERT_EQUAL_STRING("GOALS 1-0", r.goals);
+  TEST_ASSERT_EQUAL_STRING("", r.sog);
+  // Shots but no goals: SOG only.
+  s.sumSogKnown = true;
+  s.sumGoalsKnown = false;
+  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
+  TEST_ASSERT_EQUAL_STRING("", r.goals);
+  TEST_ASSERT_EQUAL_STRING("SOG  12-8", r.sog);
+  // No period data at all: no period frame; the game frame stays (game shots are known).
+  s.sumSogKnown = false;
+  TEST_ASSERT_FALSE(hkSumRows(s, false, r));
+  TEST_ASSERT_TRUE(hkSumRows(s, true, r));
+  // No game sog: the game frame has only its GOALS row.
+  s = sumState();
+  s.sogKnown = false;
+  TEST_ASSERT_TRUE(hkSumRows(s, true, r));
+  TEST_ASSERT_EQUAL_STRING("GOALS 2-1", r.goals);
+  TEST_ASSERT_EQUAL_STRING("", r.sog);
+  // No label: no period frame, never "PERIOD" alone.
+  s.sumPer[0] = 0;
+  TEST_ASSERT_FALSE(hkSumRows(s, false, r));
+  // Neither period data nor game shots: neither frame (the score is already the big numbers).
+  s.sogKnown = false;
+  TEST_ASSERT_FALSE(hkSumRows(s, true, r));
+}
+
+static void test_hk_sum_frames() {
+  static Frame f;
+  HockeyState s = sumState();
+  hkPeriodSummary(f, s, false);
+  assertFrameEquals(EXPECTED_hk_sum_period, f, "hk_sum_period");
+  hkPeriodSummary(f, s, true);
+  assertFrameEquals(EXPECTED_hk_sum_game, f, "hk_sum_game");
+  // An unavailable frame is black.
+  s.sumPer[0] = 0;
+  s.sogKnown = false;
+  hkPeriodSummary(f, s, true);
+  for (int i = 0; i < FRAME_W * FRAME_H * 3; i++) TEST_ASSERT_EQUAL_UINT8(0, f.rgb[i]);
+}
+
 static void test_hk_alt_pick() {
   const bool all[3] = {true, true, true};
   TEST_ASSERT_EQUAL(0, hkAltPick(all, 0));
@@ -3724,6 +3821,52 @@ void test_hockey_sog_parse() {
     TEST_ASSERT_TRUE(parseSabresLiteral(j, b));
     TEST_ASSERT_FALSE_MESSAGE(b.sabres.sogKnown, j);
   }
+}
+
+void test_hockey_persum_parse() {
+  BoardState b;
+  TEST_ASSERT_TRUE(parseSabresLiteral(
+      R"({"state":"in","brk":true,"perSum":{"per":"2ND","goals":{"us":1,"opp":0},"sog":{"us":12,"opp":8}}})", b));
+  const HockeyState &h = b.sabres;
+  TEST_ASSERT_EQUAL_STRING("2ND", h.sumPer);
+  TEST_ASSERT_TRUE(h.sumGoalsKnown);
+  TEST_ASSERT_EQUAL(1, h.sumGoalsUs);
+  TEST_ASSERT_EQUAL(0, h.sumGoalsOpp);
+  TEST_ASSERT_TRUE(h.sumSogKnown);
+  TEST_ASSERT_EQUAL(12, h.sumSogUs);
+  TEST_ASSERT_EQUAL(8, h.sumSogOpp);
+  // Goals only (Sabres: sog null); shots only.
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","perSum":{"per":"OT","goals":{"us":0,"opp":0},"sog":null}})", b));
+  TEST_ASSERT_EQUAL_STRING("OT", b.sabres.sumPer);
+  TEST_ASSERT_TRUE(b.sabres.sumGoalsKnown);
+  TEST_ASSERT_FALSE(b.sabres.sumSogKnown);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","perSum":{"per":"1ST","goals":null,"sog":{"us":3,"opp":4}}})", b));
+  TEST_ASSERT_FALSE(b.sabres.sumGoalsKnown);
+  TEST_ASSERT_TRUE(b.sabres.sumSogKnown);
+  // Not known: null, absent, unknown label, nothing usable, negative / non-int / missing counts.
+  const char *bad[] = {R"({"state":"in"})",
+                       R"({"state":"in","perSum":null})",
+                       R"({"state":"in","perSum":[1]})",
+                       R"({"state":"in","perSum":{"per":"2OT","goals":{"us":1,"opp":0}}})",
+                       R"({"state":"in","perSum":{"per":"SO","goals":{"us":1,"opp":0}}})",
+                       R"({"state":"in","perSum":{"goals":{"us":1,"opp":0}}})",
+                       R"({"state":"in","perSum":{"per":2,"goals":{"us":1,"opp":0}}})",
+                       R"({"state":"in","perSum":{"per":"2ND","goals":null,"sog":null}})",
+                       R"({"state":"in","perSum":{"per":"2ND"}})",
+                       R"({"state":"in","perSum":{"per":"2ND","goals":{"us":-1,"opp":0},"sog":{"us":3}}})",
+                       R"({"state":"in","perSum":{"per":"2ND","goals":{"us":"1","opp":0},"sog":{"us":1.5,"opp":2}}})"};
+  for (const char *j : bad) {
+    TEST_ASSERT_TRUE(parseSabresLiteral(j, b));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", b.sabres.sumPer, j);
+    TEST_ASSERT_FALSE_MESSAGE(b.sabres.sumGoalsKnown, j);
+    TEST_ASSERT_FALSE_MESSAGE(b.sabres.sumSogKnown, j);
+  }
+  // One good piece next to a bad one keeps the good one.
+  TEST_ASSERT_TRUE(parseSabresLiteral(
+      R"({"state":"in","perSum":{"per":"3RD","goals":{"us":-1,"opp":0},"sog":{"us":6,"opp":5}}})", b));
+  TEST_ASSERT_EQUAL_STRING("3RD", b.sabres.sumPer);
+  TEST_ASSERT_FALSE(b.sabres.sumGoalsKnown);
+  TEST_ASSERT_TRUE(b.sabres.sumSogKnown);
 }
 
 void test_hockey_opp_bg_parse_default() {
@@ -6027,24 +6170,87 @@ void test_card_hockey_peek_is_still_clock() {
   assertSameFrame(r.want, r.got, "peek in a break");
 }
 
-void test_card_hockey_break_sog() {
+// Fills the period summary and the game shots the way the mockups show them: 2ND PERIOD goals 1-0, shots 12-8; game 2-1, 25-19.
+static void setSummary(HockeyState &s) {
+  snprintf(s.sumPer, sizeof s.sumPer, "2ND");
+  s.sumGoalsKnown = true;
+  s.sumGoalsUs = 1;
+  s.sumGoalsOpp = 0;
+  s.sumSogKnown = true;
+  s.sumSogUs = 12;
+  s.sumSogOpp = 8;
+  s.usScore = 2;
+  s.oppScore = 1;
+  s.sogKnown = true;
+  s.sogUs = 25;
+  s.sogOpp = 19;
+}
+
+void test_card_hockey_break_summary_cycle() {
   static CardRig r;
   snprintf(r.s.clock, sizeof r.s.clock, "14:20");
   r.s.brk = true;
-  r.s.sogKnown = true;
-  r.s.sogUs = 18;
-  r.s.sogOpp = 12;
+  setSummary(r.s);
   r.p.update(r.k, sat(19), 1000);
-  TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_SOG_MS);
-  // 8 s cycle: END 0-3999, INT + clock 4000-5999, SOG 6000-7999.
-  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 7999, 8000};
+  TEST_ASSERT_EQUAL_UINT32(3000, HK_INT_SUM_MS);
+  // 12 s cycle: END 0-3999, INT + clock 4000-5999, period frame 6000-8999, game frame 9000-11999.
+  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 8999, 9000, 11999, 12000, 12000 + 6000, 12000 + 9000};
   for (uint32_t ms : msList) {
     r.draw(CardKind::Live, Team::Sabres, ms);
-    const uint32_t ph = ms % 8000;
+    const uint32_t ph = ms % 12000;
     if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
     else if (ph < 6000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
-    else hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 18-12", COLOR_WHITE);
-    assertSameFrame(r.want, r.got, "break with sog");
+    else hkPeriodSummary(r.want, r.s, ph >= 9000);
+    assertSameFrame(r.want, r.got, "break summary cycle");
+  }
+  // The two summary frames are the mockups.
+  r.draw(CardKind::Live, Team::Sabres, 6000);
+  assertFrameEquals(EXPECTED_hk_sum_period, r.got, "card period frame");
+  r.draw(CardKind::Live, Team::Sabres, 9000);
+  assertFrameEquals(EXPECTED_hk_sum_game, r.got, "card game frame");
+}
+
+void test_card_hockey_break_summary_frames_drop_out() {
+  static CardRig r;
+  snprintf(r.s.clock, sizeof r.s.clock, "14:20");
+  r.s.brk = true;
+  r.p.update(r.k, sat(19), 1000);
+  // No summary and no sog: END 4 s + INT 2 s only (6 s cycle).
+  for (uint32_t ms : {0u, 3999u, 4000u, 5999u, 6000u, 9999u, 10000u}) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    hkLive(r.want, Team::Sabres, r.s, ms % 6000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
+    assertSameFrame(r.want, r.got, "no data");
+  }
+  // No perSum, game shots known: END, INT, then the game frame only (9 s cycle).
+  r.s.sogKnown = true;
+  r.s.sogUs = 25;
+  r.s.sogOpp = 19;
+  for (uint32_t ms : {0u, 3999u, 4000u, 5999u, 6000u, 8999u, 9000u, 15000u}) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    const uint32_t ph = ms % 9000;
+    if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+    else if (ph < 6000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
+    else hkPeriodSummary(r.want, r.s, true);
+    assertSameFrame(r.want, r.got, "game frame only");
+  }
+  // Period summary with goals only (the Sabres: the landing has no per-period shots) and no game shots: both frames,
+  // each with just its GOALS row.
+  r.s.sogKnown = false;
+  snprintf(r.s.sumPer, sizeof r.s.sumPer, "1ST");
+  r.s.sumGoalsKnown = true;
+  r.s.sumGoalsUs = 2;
+  r.s.sumGoalsOpp = 1;
+  for (uint32_t ms : {6000u, 8999u, 9000u, 11999u, 12000u + 6000u}) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    hkPeriodSummary(r.want, r.s, ms % 12000 >= 9000);
+    assertSameFrame(r.want, r.got, "goals only frames");
+  }
+  // A period summary that has neither goals nor shots is no summary: back to END / INT only.
+  r.s.sumGoalsKnown = false;
+  for (uint32_t ms : {0u, 4000u, 6000u, 6001u, 10000u}) {
+    r.draw(CardKind::Live, Team::Sabres, ms);
+    hkLive(r.want, Team::Sabres, r.s, ms % 6000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
+    assertSameFrame(r.want, r.got, "empty summary");
   }
 }
 
@@ -7022,6 +7228,10 @@ int main() {
   RUN_TEST(test_hk_pp_noclock);
   RUN_TEST(test_hk_sog);
   RUN_TEST(test_hk_sog_text_unknown);
+  RUN_TEST(test_hk_sum_rows);
+  RUN_TEST(test_hk_sum_rows_missing_data);
+  RUN_TEST(test_hk_sum_frames);
+  RUN_TEST(test_hockey_persum_parse);
   RUN_TEST(test_hk_alt_pick);
   RUN_TEST(test_hk_int_end);
   RUN_TEST(test_hk_int_clock);
@@ -7107,7 +7317,8 @@ int main() {
   RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
   RUN_TEST(test_card_hockey_peek_is_still_clock);
   RUN_TEST(test_card_hockey_break_end_then_int_clock);
-  RUN_TEST(test_card_hockey_break_sog);
+  RUN_TEST(test_card_hockey_break_summary_cycle);
+  RUN_TEST(test_card_hockey_break_summary_frames_drop_out);
   RUN_TEST(test_card_hockey_stale_hides_clock);
   RUN_TEST(test_card_hockey_final_status_record_cycle);
   RUN_TEST(test_card_hockey_next_amerks_three_steps);

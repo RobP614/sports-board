@@ -31,6 +31,23 @@ void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color);
 // "SOG 9-4" (ours first); false with buf "" when the relay did not send shots (s.sogKnown false). Truncates to n-1.
 bool hkSogText(const HockeyState &s, char *buf, size_t n);
 
+// Intermission period summary (SPEC 5.2): two full-screen text frames on black, no header bars, B8 centered rows at
+// y1 YELLOW / y12 WHITE / y23 WHITE.
+//   Period frame  "2ND PERIOD" / "GOALS 1-0" / "SOG  12-8"   (that period only: s.sumPer, s.sumGoals*, s.sumSog*)
+//   Game frame    "GAME TOTAL" / "GOALS 2-1" / "SOG  25-19"  (the game score so far and the game shots, s.sog*)
+// Ours first. A row with no data is "" (never zeros): the period frame has GOALS only when it has no shots, the game
+// frame has GOALS only when the relay sent no sog.
+struct HkSumRows {
+  char head[16];
+  char goals[16];
+  char sog[16];
+};
+// Fills `rows` and returns whether the frame exists: the period frame needs a known period with goals or shots; the
+// game frame needs known game shots or a period summary (otherwise the intermission shows just END / INT).
+bool hkSumRows(const HockeyState &s, bool gameFrame, HkSumRows &rows);
+// Draws one frame (clears first); an unavailable frame is left black.
+void hkPeriodSummary(Frame &f, const HockeyState &s, bool gameFrame);
+
 // Which line takes the status-line alternate slot: have[] = {power play, scorer, SOG} applicability. Returns the
 // index (0 = PP, 1 = scorer, 2 = SOG) of the (cycle % count)-th applicable line, or -1 when none apply. `cycle` is
 // ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS), so each applicable line gets a turn and none starves.

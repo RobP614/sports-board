@@ -1,5 +1,5 @@
 /** Amerks block from HockeyTech (AHL) — parsers are pure; I/O lives below. */
-import { emptyHockey, type HockeyBlock } from "./board";
+import { emptyHockey, type HockeyBlock, type PerSum } from "./board";
 import { UPSTREAM_HEADERS } from "./http";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { HOCKEY_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
@@ -171,6 +171,30 @@ export function sogFromClock(clock: Json | null, home: boolean): HockeyBlock["so
   const v = sum(clock?.shots_on_goal?.visiting);
   if (h === null || v === null) return null;
   return home ? { us: h, opp: v } : { us: v, opp: h };
+}
+
+/**
+ * The intermission period summary from the gc-clock: the period that just ended is `clock.period`. Goals from
+ * GC.Clock.scoring and shots from GC.Clock.shots_on_goal ({home:{"1":n,...}, visiting:{...}}), both by that period's key.
+ * Each piece is null unless both sides have a numeric value for the key; null overall when neither is known.
+ */
+export function perSumFromClock(clock: Json | null, per: string, home: boolean): PerSum | null {
+  if (per !== "1ST" && per !== "2ND" && per !== "3RD" && per !== "OT") return null;
+  const key = str(clock?.period).trim();
+  if (!/^\d+$/.test(key)) return null;
+  const val = (x: unknown): number | null => {
+    const n = typeof x === "number" ? x : typeof x === "string" && /^\d+$/.test(x.trim()) ? Number(x) : NaN;
+    return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : null;
+  };
+  const pair = (table: Json | null | undefined): { us: number; opp: number } | null => {
+    const h = val(table?.home?.[key]);
+    const v = val(table?.visiting?.[key]);
+    if (h === null || v === null) return null;
+    return home ? { us: h, opp: v } : { us: v, opp: h };
+  };
+  const g = pair(clock?.scoring);
+  const sog = pair(clock?.shots_on_goal);
+  return g || sog ? { per, goals: g, sog } : null;
 }
 
 /** `.GC.Clock` of a gc-clock response when it is for `gameId` (Parameters.game_id, when present, must match). */
@@ -366,6 +390,7 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
     block.brk = block.per !== "SO" && pn >= 1 && pn <= 3 && zero; // R3: no intermission field; a stopped regulation clock
     block.clock = block.brk || block.per === "SO" ? "" : clockOf(clock.game_clock);
     block.so = block.per === "SO" ? shootoutOf(summary, false) : null;
+    if (block.brk) block.perSum = perSumFromClock(clock, block.per, false);
     block.sog = sogFromClock(clock, false); // pp stays null: no Amerks power play
     block.event = latestGoal(game.gameId, summary);
     return block;

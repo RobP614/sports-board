@@ -256,3 +256,42 @@ void hkClockCard(Frame &f, Team t, int hour24, int minute) {
   const TextPart parts[2] = {{tm, &FONT_B12, COLOR_WHITE, 0}, {isPm(hour24) ? "PM" : "AM", &FONT_B8, COLOR_YELLOW, 3}};
   drawGroup(f, parts, 2, 29);
 }
+
+namespace {
+
+// "GOALS 1-0" / "SOG  12-8": the label (SOG gets two spaces so the numbers line up with GOALS), dropped to one space and
+// then to just the numbers when the row would not fit in 62 px (a double-digit blowout never overflows the panel).
+void sumRow(char *buf, size_t n, const char *label, bool wide, int us, int opp) {
+  snprintf(buf, n, "%s%s%d-%d", label, wide ? "  " : " ", us, opp);
+  if (textWidth(buf) > MAX_TEXT_W && wide) snprintf(buf, n, "%s %d-%d", label, us, opp);
+  if (textWidth(buf) > MAX_TEXT_W) snprintf(buf, n, "%d-%d", us, opp);
+}
+
+bool sumPeriodKnown(const HockeyState &s) { return s.sumPer[0] && (s.sumGoalsKnown || s.sumSogKnown); }
+
+}  // namespace
+
+bool hkSumRows(const HockeyState &s, bool gameFrame, HkSumRows &rows) {
+  rows.head[0] = rows.goals[0] = rows.sog[0] = 0;
+  if (!gameFrame) {
+    if (!sumPeriodKnown(s)) return false;
+    snprintf(rows.head, sizeof rows.head, "%s PERIOD", s.sumPer);
+    if (s.sumGoalsKnown) sumRow(rows.goals, sizeof rows.goals, "GOALS", false, s.sumGoalsUs, s.sumGoalsOpp);
+    if (s.sumSogKnown) sumRow(rows.sog, sizeof rows.sog, "SOG", true, s.sumSogUs, s.sumSogOpp);
+    return true;
+  }
+  if (!s.sogKnown && !sumPeriodKnown(s)) return false;
+  snprintf(rows.head, sizeof rows.head, "GAME TOTAL");
+  sumRow(rows.goals, sizeof rows.goals, "GOALS", false, s.usScore, s.oppScore);
+  if (s.sogKnown) sumRow(rows.sog, sizeof rows.sog, "SOG", true, s.sogUs, s.sogOpp);
+  return true;
+}
+
+void hkPeriodSummary(Frame &f, const HockeyState &s, bool gameFrame) {
+  f.clear();
+  HkSumRows r;
+  if (!hkSumRows(s, gameFrame, r)) return;
+  drawTextCentered(f, r.head, 1, COLOR_YELLOW);
+  if (r.goals[0]) drawTextCentered(f, r.goals, 12, COLOR_WHITE);
+  if (r.sog[0]) drawTextCentered(f, r.sog, 23, COLOR_WHITE);
+}

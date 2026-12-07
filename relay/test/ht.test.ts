@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyHockey } from "../src/board";
 import { etDay, etTime } from "../src/et";
-import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, pickHtGames, rocPoll, sogFromClock, type RocInputs } from "../src/ht";
+import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, perSumFromClock, pickHtGames, rocPoll, sogFromClock, type RocInputs } from "../src/ht";
 import { oppBg } from "../src/teams";
 import type { Json } from "../src/types";
 
@@ -281,6 +281,7 @@ describe("mapRoc", () => {
       clock: "",
       brk: true,
       sog: { us: 29, opp: 23 },
+      perSum: { per: "1ST", goals: { us: 2, opp: 0 }, sog: { us: 13, opp: 2 } },
       event: { id: "1029424-155621", type: "GOAL", who: "JONES" },
       next: nextOf(r, "1029448"),
       poll: 20,
@@ -1105,5 +1106,60 @@ describe("final review fixes (mapRoc)", () => {
     expect(at("cle")).toBe("");
     expect(at("ABCDE")).toBe("");
     expect(at(42)).toBe("");
+  });
+});
+
+describe("perSumFromClock (intermission period summary)", () => {
+  const int = (): Json => structuredClone((clock424Int as Json).GC.Clock);
+
+  it("1st-period goals and shots from the INT clock, ours first (ROC is visiting)", () => {
+    // scoring home {1:0} visiting {1:2}; shots home {1:2} visiting {1:13}; the later keys in the fixture are ignored.
+    expect(perSumFromClock(int(), "1ST", false)).toEqual({ per: "1ST", goals: { us: 2, opp: 0 }, sog: { us: 13, opp: 2 } });
+    expect(perSumFromClock(int(), "1ST", true)).toEqual({ per: "1ST", goals: { us: 0, opp: 2 }, sog: { us: 2, opp: 13 } });
+  });
+
+  it("uses the clock's period key", () => {
+    const c = int();
+    c.period = "2";
+    expect(perSumFromClock(c, "2ND", false)).toEqual({ per: "2ND", goals: { us: 2, opp: 2 }, sog: { us: 11, opp: 11 } });
+  });
+
+  it("missing keys give null pieces, never zeros", () => {
+    const c = int();
+    delete c.shots_on_goal.home["1"];
+    expect(perSumFromClock(c, "1ST", false)).toEqual({ per: "1ST", goals: { us: 2, opp: 0 }, sog: null });
+    const d = int();
+    delete d.scoring.visiting["1"];
+    expect(perSumFromClock(d, "1ST", false)).toEqual({ per: "1ST", goals: null, sog: { us: 13, opp: 2 } });
+    const e = int();
+    delete e.scoring;
+    delete e.shots_on_goal;
+    expect(perSumFromClock(e, "1ST", false)).toBeNull();
+    const f = int();
+    f.scoring.home["1"] = "";
+    f.shots_on_goal.visiting["1"] = "x";
+    expect(perSumFromClock(f, "1ST", false)).toBeNull();
+    expect(perSumFromClock(null, "1ST", false)).toBeNull();
+  });
+
+  it("an unknown period label or key gives null", () => {
+    expect(perSumFromClock(int(), "", false)).toBeNull();
+    expect(perSumFromClock(int(), "SO", false)).toBeNull();
+    const c = int();
+    c.period = "";
+    expect(perSumFromClock(c, "1ST", false)).toBeNull();
+  });
+
+  it("mapRoc: only in a break; live play has none", () => {
+    const now = s("2026-12-02T19:45:00-05:00");
+    const r = rowsAt("2026-12-02T19:45:00-05:00", ["1029424", "1029448"]);
+    expect(mapRoc(inputs({ rows: r, clock: j(clock424Int), summary: j(sum424) }), now).perSum).toEqual({
+      per: "1ST",
+      goals: { us: 2, opp: 0 },
+      sog: { us: 13, opp: 2 },
+    });
+    const live = mapRoc(inputs({ rows: rowsAt("2026-12-02T20:30:00-05:00", ["1029424", "1029448"]), clock: j(clock424Live), summary: j(sum424) }), s("2026-12-02T20:30:00-05:00"));
+    expect(live.brk).toBe(false);
+    expect(live.perSum).toBeNull();
   });
 });

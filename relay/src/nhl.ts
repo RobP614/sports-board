@@ -1,6 +1,6 @@
 /** Sabres block from the NHL public API (api-web.nhle.com) — SPEC §7. mapSabres is pure; fetchSabres does the I/O. */
 import { UPSTREAM_HEADERS } from "./http";
-import { emptyHockey, type HockeyBlock } from "./board";
+import { emptyHockey, type HockeyBlock, type PerSum } from "./board";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { HOCKEY_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
 import { b8Name } from "./names";
@@ -123,6 +123,26 @@ function sogOf(usSide: Json, oppSide: Json): HockeyBlock["sog"] {
   return ok(usSide?.sog) && ok(oppSide?.sog) ? { us: Math.trunc(usSide.sog), opp: Math.trunc(oppSide.sog) } : null;
 }
 
+/**
+ * The intermission period summary: the period that just ended is periodDescriptor (NHL keeps the ended period's number
+ * through the break; confirmed on landing-INT-462). Goals are counted by team from that period's summary.scoring entry;
+ * the landing has no per-period shots (only the game totals), so sog is null rather than a new upstream call.
+ */
+function perSumOf(live: Json, per: string, usAbbr: string): PerSum | null {
+  if (per !== "1ST" && per !== "2ND" && per !== "3RD" && per !== "OT") return null;
+  const n = int(live?.periodDescriptor?.number);
+  const periods: Json[] = Array.isArray(live?.summary?.scoring) ? live.summary.scoring : [];
+  const entry = periods.find((p) => int(p?.periodDescriptor?.number) === n && str(p?.periodDescriptor?.periodType) !== "SO");
+  if (!entry || !Array.isArray(entry.goals)) return null;
+  let us = 0;
+  let opp = 0;
+  for (const g of entry.goals) {
+    if (str(g?.teamAbbrev?.default) === usAbbr) us++;
+    else opp++;
+  }
+  return { per, goals: { us, opp }, sog: null };
+}
+
 function recordOf(standings: Json | null): string {
   const rows: Json[] = Array.isArray(standings?.standings) ? standings.standings : [];
   const row = rows.find((r) => str(r?.teamAbbrev?.default) === US);
@@ -226,6 +246,7 @@ export function mapSabres(schedule: Json, landing: Json | null, standings: Json 
       block.sog = sogOf(usSide, oppSide);
       if (!block.brk) block.pp = block.per === "SO" ? null : ppFromSituation(live.situation, block.home);
     }
+    if (live && block.brk) block.perSum = perSumOf(live, block.per, US);
     block.event = live ? latestGoal(int(game.id), live) : null;
     return block;
   }

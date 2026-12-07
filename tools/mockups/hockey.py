@@ -123,6 +123,18 @@ def clock_card(go_col, word, word_col, divider, hour=7, minute=42, pm=True):
     return cv
 
 
+def hk_summary(head, goals, sog=None):
+    """Intermission period summary (SPEC 5.2): black, no header bars; three centered B8 rows at y1 YEL / y12 WHT / y23 WHT.
+    A row with no data is skipped (never zeros). SOG gets two spaces so its numbers line up with GOALS."""
+    cv = Canvas()
+    ctext(cv, head, 1, YEL, B8)
+    if goals:
+        ctext(cv, goals, 12, WHT, B8)
+    if sog:
+        ctext(cv, sog, 23, WHT, B8)
+    return cv
+
+
 def rows_card(rows):
     """Three B8 rows (y2, y12, y22): team word left (x1, team color), value right-aligned (x62)."""
     cv = Canvas()
@@ -261,6 +273,8 @@ if __name__ == "__main__":
         ("hk_sog", hk_live(SABRES, line="alt", alt="SOG 9-4", alt_col=WHT)),
         ("hk_int_end", hk_intermission(SABRES)),
         ("hk_int_clock", hk_intermission(SABRES, "12:45")),
+        ("hk_sum_period", hk_summary("2ND PERIOD", "GOALS 1-0", "SOG  12-8")),
+        ("hk_sum_game", hk_summary("GAME TOTAL", "GOALS 2-1", "SOG  25-19")),
         ("hk_shootout", hk_shootout(SABRES)),
         ("hk_ot", hk_live(AMERKS, "HFD", HFD, 2, 2, "OT", "3:21")),
         ("hk_scorer", hk_live(SABRES, us=4, line="alt", alt="THOMPSON", alt_col=SGOLD)),

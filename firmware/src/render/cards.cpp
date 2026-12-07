@@ -51,14 +51,24 @@ void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const
   if (v.brk) {
     HockeyState h = s;
     if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
-    // END 1ST 4 s -> INT + clock 2 s -> SOG 2 s (only when shots are known).
-    char sog[24];
-    const bool haveSog = hkSogText(s, sog, sizeof sog);
-    const uint32_t cycle = HK_INT_END_MS + HK_INT_CLOCK_MS + (haveSog ? HK_INT_SOG_MS : 0);
-    const uint32_t ph = ms % cycle;
-    if (ph < HK_INT_END_MS) hkLive(f, t, h, HkLine::End, "", 0);
-    else if (ph < HK_INT_END_MS + HK_INT_CLOCK_MS) hkLive(f, t, h, HkLine::IntClock, "", 0);
-    else hkLive(f, t, h, HkLine::Alt, sog, COLOR_WHITE);
+    // END 1ST 4 s -> INT + clock 2 s -> period summary 3 s -> game total 3 s (SPEC 5.2). A summary frame without data
+    // drops out of the cycle.
+    HkSumRows rows;
+    const bool haveP = hkSumRows(s, false, rows);
+    const bool haveG = hkSumRows(s, true, rows);
+    const uint32_t cycle = HK_INT_END_MS + HK_INT_CLOCK_MS + (haveP ? HK_INT_SUM_MS : 0) + (haveG ? HK_INT_SUM_MS : 0);
+    uint32_t ph = ms % cycle;
+    if (ph < HK_INT_END_MS) {
+      hkLive(f, t, h, HkLine::End, "", 0);
+      return;
+    }
+    ph -= HK_INT_END_MS;
+    if (ph < HK_INT_CLOCK_MS) {
+      hkLive(f, t, h, HkLine::IntClock, "", 0);
+      return;
+    }
+    ph -= HK_INT_CLOCK_MS;
+    hkPeriodSummary(f, s, !(haveP && ph < HK_INT_SUM_MS));
     return;
   }
   if (!strcmp(s.per, "SO")) {

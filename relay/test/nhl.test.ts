@@ -470,3 +470,48 @@ describe("fetchSabres", () => {
     });
   });
 });
+
+describe("mapSabres perSum (intermission period summary)", () => {
+  const inSched = (): Json => scheduleWith(2026020462, { gameState: "LIVE" });
+
+  it("the intermission fixture: the 2nd period just ended, BUF scored 3, VAN 0; no per-period shots in the landing", () => {
+    const b = mapSabres(inSched(), landingIntRaw, standingsRaw, LIVE_NOW);
+    expect(b).toMatchObject({ state: "in", per: "2ND", brk: true });
+    expect(b.perSum).toEqual({ per: "2ND", goals: { us: 3, opp: 0 }, sog: null });
+  });
+
+  it("counts by team, ours first, whichever side we are", () => {
+    const l = clone(landingIntRaw) as Json;
+    l.periodDescriptor.number = 1;
+    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toEqual({ per: "1ST", goals: { us: 1, opp: 3 }, sog: null });
+  });
+
+  it("a scoreless period is 0-0 (its entry is present); a missing entry is unknown, not 0-0", () => {
+    const l = clone(landingIntRaw) as Json;
+    l.summary.scoring[1].goals = [];
+    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toEqual({ per: "2ND", goals: { us: 0, opp: 0 }, sog: null });
+    l.summary.scoring.splice(1, 1);
+    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toBeNull();
+    delete l.summary.scoring;
+    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toBeNull();
+  });
+
+  it("null when not in a break", () => {
+    const l = clone(landingIntRaw) as Json;
+    l.clock.inIntermission = false;
+    const b = mapSabres(inSched(), l, standingsRaw, LIVE_NOW);
+    expect(b.brk).toBe(false);
+    expect(b.perSum).toBeNull();
+    expect(mapSabres(inSched(), landingLiveRaw, standingsRaw, LIVE_NOW).perSum).toBeNull();
+    expect(mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z")).perSum).toBeNull();
+  });
+
+  it("the break before overtime labels the 3rd; a shootout break has none", () => {
+    const l = clone(landingIntRaw) as Json;
+    l.periodDescriptor.number = 3;
+    l.summary.scoring.push({ periodDescriptor: { number: 3, periodType: "REG", maxRegulationPeriods: 3 }, goals: [{ teamAbbrev: { default: "VAN" } }] });
+    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toEqual({ per: "3RD", goals: { us: 0, opp: 1 }, sog: null });
+    l.periodDescriptor = { number: 5, periodType: "SO", maxRegulationPeriods: 3 };
+    expect(mapSabres(inSched(), l, standingsRaw, LIVE_NOW).perSum).toBeNull();
+  });
+});

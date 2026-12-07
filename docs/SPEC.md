@@ -136,8 +136,15 @@ sends no `sog` (unknown): `SOG 0-0` is never drawn for missing data. The clock i
 | Time unknown | same rails | `POWER PLAY` YELLOW / `PEN KILL` RED |
 4-on-4 and pulled-goalie situations show nothing. No infraction names in v1.
 
-**Intermission, OT, shootout:** `END 1ST` YELLOW centered 4 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s, then `SOG 18-12` WHITE centered 2 s when shots are known (Rob 2026-12-06; the relay keeps `sog` between periods, `pp` stays null)
-if the feed gives intermission time. OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
+**Intermission, OT, shootout:** `END 1ST` YELLOW centered 4 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
+if the feed gives intermission time, then the **period summary** (Rob 2026-12-06), two frames of 3 s each, repeating the
+cycle: full-screen black, no header bars, B8 centered rows at y1 YELLOW / y12 WHITE / y23 WHITE, ours first. Frame P
+(`raw/hk_sum_period.png`): `2ND PERIOD` / `GOALS 1-0` / `SOG  12-8`, that period only (`perSum`, 3RD shows in the break
+before OT). Frame G (`raw/hk_sum_game.png`): `GAME TOTAL` / `GOALS 2-1` / `SOG  25-19`, the game score so far and the game
+`sog`. A row or frame with no data is skipped, never zeros: no `perSum.sog` leaves frame P its GOALS row only (the Sabres: the
+NHL landing has no per-period shots), no `perSum` goals or shots drops frame P, no `sog` leaves frame G its GOALS row only;
+with neither `perSum` nor `sog` there are no summary frames and the cycle is END + INT only (the relay keeps `sog` between
+periods, `pp` stays null). OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
 big scores stay tied until the final; no goal animations in a shootout.
 
 **Opponent goal:** no animation; status line `SEA GOAL` GRAY for 5 s, derived by the board from the opponent score rising.
@@ -203,6 +210,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
     "pp": { "side": "us", "clock": "1:32" },         // null at even strength; side us|opp; clock "" if unknown
     "so": null,                           // shootout only: { "us": 1, "opp": 0 }
     "sog": { "us": 9, "opp": 4 },         // shots on goal, ours first; null (or absent) when unknown, never a made-up 0-0
+    "perSum": null,                       // only while brk: { "per": "2ND", "goals": {us,opp}|null, "sog": {us,opp}|null }, null if unknown
     "event": { "id": "2026020481-512", "type": "GOAL", "who": "THOMPSON" },   // GOAL | WIN | null (our team only)
     "fin": "",                            // post only: "" | "OT" | "SO"
     "endTs": 1796614800,                  // post only, optional: epoch s the game ended (never in the future); 8.5 hold
@@ -266,9 +274,15 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   (the side with more skaters has it); 4-on-4 and a pulled goalie give `pp: null`; `clock` is `timeRemaining` with a leading
   zero dropped. Set only for the current game, live and not in intermission. **The Amerks have no `pp`** (always null): it would
   need extra HockeyTech calls, and home games refresh only every 5 min.
-- `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, not in
-  intermission); Amerks from the gc-clock `shots_on_goal` summed over periods (away games, which carry live detail). The ESPN
+- `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, also between
+  periods); Amerks from the gc-clock `shots_on_goal` summed over periods (away games, which carry live detail). The ESPN
   fallback and the amerks.com web fallback give `sog: null`. Missing or non-numeric shots give null.
+- `perSum` (intermission period summary, additive, present only while `brk` is true, else null): the period that just ended,
+  `per` is `1ST | 2ND | 3RD | OT`, `goals` and `sog` that period's own counts, ours first, each null when unknown (the whole
+  field null when neither is known). Sabres: goals counted by team from the landing's `summary.scoring` entry for
+  `periodDescriptor.number` (the NHL keeps the ended period's number through the break); `sog` is always null because the
+  landing has only game totals. Amerks (away games with live detail): `GC.Clock.scoring` and `GC.Clock.shots_on_goal` at the key
+  `GC.Clock.period`. The ESPN fallback and the amerks.com web fallback give `perSum: null`.
 - ESPN fallback for the Sabres: goal id synthesized as `{espnEventId}-g{ourScore}`. **When a block's `src` changes between polls the
   board records the event id without animating**, so a source flip never replays a goal.
 - Overturned goals may be celebrated, then waved off; accepted.

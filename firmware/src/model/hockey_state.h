@@ -31,6 +31,14 @@ struct HockeyState {
   bool sogKnown = false;         // "sog" block present with two int fields: never show SOG 0-0 for missing data
   int sogUs = 0, sogOpp = 0;     // shots on goal, ours first
 
+  // Intermission period summary (relay `perSum`, only while brk): the period that just ended. sumPer is "" when
+  // unknown (missing, or a label other than 1ST / 2ND / 3RD / OT); each pair is known only with two non-negative ints.
+  char sumPer[4] = "";
+  bool sumGoalsKnown = false;
+  int sumGoalsUs = 0, sumGoalsOpp = 0;   // goals scored in that period, ours first
+  bool sumSogKnown = false;
+  int sumSogUs = 0, sumSogOpp = 0;       // shots in that period, ours first
+
   char eventId[40] = "";
   char eventType[8] = "";        // GOAL | WIN | ""
   char who[17] = "";             // scorer, max 16 chars

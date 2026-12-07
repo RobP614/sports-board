@@ -58,7 +58,7 @@ describe("composeBoard", () => {
     expect(emptyHockey("espn")).toEqual({
       state: "none", detail: false, home: false,
       us: { score: 0, rec: "" }, opp: { abbr: "", score: 0, bg: "" },
-      per: "", clock: "", brk: false, pp: null, so: null, sog: null, event: null, fin: "", next: null,
+      per: "", clock: "", brk: false, pp: null, so: null, sog: null, perSum: null, event: null, fin: "", next: null,
       poll: 21600, src: "espn",
     });
   });

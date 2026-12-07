@@ -4,6 +4,12 @@ import type { BillsResponse } from "./types";
 export type TeamKey = "bills" | "sabres" | "roc";
 export type HockeySrc = "nhl" | "espn" | "ht" | "web";
 
+export interface PerSum {
+  per: "1ST" | "2ND" | "3RD" | "OT";
+  goals: { us: number; opp: number } | null;
+  sog: { us: number; opp: number } | null;
+}
+
 export interface HockeyBlock {
   state: "none" | "pre" | "in" | "post";
   detail: boolean;
@@ -17,6 +23,12 @@ export interface HockeyBlock {
   so: { us: number; opp: number } | null;
   /** Shots on goal, ours first; null or absent when unknown (never a made-up 0-0). Additive: older boards ignore it. */
   sog?: { us: number; opp: number } | null;
+  /**
+   * Optional, present only while `brk` is true: the period that just ended (the intermission period summary, SPEC §7.1).
+   * `goals` / `sog` are that period's own counts, ours first; either is null when upstream does not say (never a made-up
+   * 0-0). The whole field is null when neither is known, and for the ESPN / amerks.com fallbacks.
+   */
+  perSum?: PerSum | null;
   event: { id: string; type: "GOAL" | "WIN"; who: string } | null;
   fin: "" | "OT" | "SO";
   /** post only, optional: epoch seconds the game ended, never in the future (SPEC §7.1; the board's final hold). */
@@ -54,6 +66,7 @@ export function emptyHockey(src: HockeySrc): HockeyBlock {
     pp: null,
     so: null,
     sog: null,
+    perSum: null,
     event: null,
     fin: "",
     next: null,

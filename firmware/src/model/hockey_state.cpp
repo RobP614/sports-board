@@ -47,6 +47,25 @@ bool parseHockeyObject(JsonObjectConst root, HockeyState &out) {
     s.sogKnown = s.sogUs >= 0 && s.sogOpp >= 0;
   }
 
+  if (root["perSum"].is<JsonObjectConst>()) {
+    JsonObjectConst ps = root["perSum"];
+    const char *pl = ps["per"] | "";
+    const bool labelOk = !strcmp(pl, "1ST") || !strcmp(pl, "2ND") || !strcmp(pl, "3RD") || !strcmp(pl, "OT");
+    const auto pair = [](JsonObjectConst o, int &us, int &opp) {
+      if (!o["us"].is<int>() || !o["opp"].is<int>()) return false;
+      us = o["us"];
+      opp = o["opp"];
+      return us >= 0 && opp >= 0;
+    };
+    if (labelOk) {
+      s.sumGoalsKnown = ps["goals"].is<JsonObjectConst>() && pair(ps["goals"], s.sumGoalsUs, s.sumGoalsOpp);
+      s.sumSogKnown = ps["sog"].is<JsonObjectConst>() && pair(ps["sog"], s.sumSogUs, s.sumSogOpp);
+      // An unknown label or no usable count is no summary at all: a period with nothing to show is skipped.
+      if (s.sumGoalsKnown || s.sumSogKnown) copyStr(s.sumPer, sizeof s.sumPer, pl);
+      else s.sumGoalsUs = s.sumGoalsOpp = s.sumSogUs = s.sumSogOpp = 0;
+    }
+  }
+
   copyStr(s.eventId, sizeof s.eventId, root["event"]["id"] | "");
   copyStr(s.eventType, sizeof s.eventType, root["event"]["type"] | "");
   copyStr(s.who, sizeof s.who, root["event"]["who"] | "");
