@@ -409,7 +409,8 @@ function eventFromSummary(summary: Json, gameId: string, bufId: string, nowMs: n
 
 /**
  * When the game ended, epoch seconds (SPEC §7.1 `endTs`): the wallclock of the summary's "End of Game" play, else of the
- * latest play with a wallclock (by sequence), else kickoff + 3 h 15 min. A play wallclock before kickoff is ignored.
+ * latest play with a wallclock (by sequence), else the summary's `meta.lastPlayWallClock`, else kickoff + 3 h 15 min. A
+ * wallclock before kickoff is ignored.
  * Never later than now; undefined with no summary play and no kickoff.
  */
 export function billsEndS(summary: Json, gameId: string, kickoffMs: number | undefined, nowMs: number): number | undefined {
@@ -420,6 +421,8 @@ export function billsEndS(summary: Json, gameId: string, kickoffMs: number | und
   const pickLatest = (xs: PlayRef[]) => xs.reduce<PlayRef | null>((b, p) => (!b || p.seq > b.seq ? p : b), null);
   const play = pickLatest(ends) ?? pickLatest(plays);
   if (play?.wallMs != null) return clampEnd(play.wallMs / 1000, nowS);
+  const meta = parseMs(summary?.meta?.lastPlayWallClock);
+  if (meta !== null && (kickoffMs === undefined || meta >= kickoffMs)) return clampEnd(meta / 1000, nowS);
   return kickoffMs === undefined ? undefined : clampEnd(kickoffMs / 1000 + BILLS_END_FALLBACK_S, nowS);
 }
 

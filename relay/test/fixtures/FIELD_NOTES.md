@@ -49,8 +49,8 @@ Real captures in this folder (`*-raw.json`, unmodified):
 15. **End time (`endTs`, SPEC §7.1; checked 2026-12-06).** The post scoreboard has no end time (no `situation`, status
     has only clock/period). The summary's last play is `End of Game` ("END GAME") with a `wallclock`: HOU win
     2026-09-13T20:18:13Z (kickoff 17:00Z, 3 h 18 min; same wallclock as the final kneel), NE loss 2026-10-04T20:11:48Z
-    (3 h 12 min). So the relay fetches the summary in `post` too (until 6 h after kickoff) and falls back to kickoff
-    + 3 h 15 min.
+    (3 h 12 min); `meta.lastPlayWallClock` holds the same time (next fallback). So the relay fetches the summary in `post`
+    too (until 6 h after kickoff) and falls back to kickoff + 3 h 15 min.
 
 ## Hockey end times (`endTs`, checked 2026-12-06)
 - **NHL api-web:** no wallclock anywhere for a final. `landing` (OFF: `gameState`, `periodDescriptor`, `clock.timeRemaining`

@@ -222,7 +222,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - **`endTs`** (2026-12-06, Rob; additive, every block incl. Bills): when the game ended, epoch seconds, only in `post`, clamped
   to the relay's now (a fallback still ahead reads as now until it passes). The board times the post-game hold from it (8.5).
   Sources (stateless; FIELD_NOTES): **Bills** the summary's "End of Game" play `wallclock`, else the latest play's wallclock
-  (by sequence), else kickoff + 3 h 15 min; the summary is fetched in `post` only until 6 h after kickoff (cf TTL 300 s).
+  (by sequence), else the summary's `meta.lastPlayWallClock`, else kickoff + 3 h 15 min; the summary is fetched in `post` only until 6 h after kickoff (cf TTL 300 s).
   **Sabres** (NHL API and the ESPN fallback): start + 2 h 40 min; no NHL endpoint carries an end time (landing, schedule,
   score, play-by-play) and ESPN's NHL summary, which does, is not fetched. **Amerks** away: the statview summary's
   `details.endTime` ("9:40 pm EST" on the local date of `GameDateISO8601`; next day when earlier than the start), else

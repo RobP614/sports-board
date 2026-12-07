@@ -118,6 +118,13 @@ describe("Bills endTs", () => {
     expect(billsEndS(sum, HOU_GAME, HOU_KICK, Date.parse("2026-09-14T00:00:00Z"))).toBe(s("2026-09-13T20:30:00Z"));
   });
 
+  it("summary without plays: meta.lastPlayWallClock", () => {
+    const sum = { drives: { previous: [] }, meta: j(summaryHou).meta }; // lastPlayWallClock 2026-09-13T20:18:13Z
+    expect(billsEndS(sum, HOU_GAME, HOU_KICK, Date.parse("2026-09-14T00:00:00Z"))).toBe(HOU_END);
+    sum.meta.lastPlayWallClock = "2026-09-13T16:00:00Z"; // before kickoff: ignored
+    expect(billsEndS(sum, HOU_GAME, HOU_KICK, Date.parse("2026-09-14T00:00:00Z"))).toBe(HOU_KICK / 1000 + BILLS_END_FALLBACK_S);
+  });
+
   it("no summary: kickoff + 3 h 15 min, clamped to now; no kickoff and no summary: none", () => {
     const now = Date.parse("2026-09-14T00:00:00Z");
     expect(billsEndS(undefined, HOU_GAME, HOU_KICK, now)).toBe(HOU_KICK / 1000 + BILLS_END_FALLBACK_S);
