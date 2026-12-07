@@ -496,7 +496,7 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 - Real games: dev unit through one Sabres night, one Amerks away night and one overlap night before the `stable` unit is flashed.
 
 ## 11. Open items to verify
-1. **Live NHL capture, Sun 12/6 Sabres at SEA, 8:00 PM ET** (`2026-12-07T01:00Z`): confirm `LIVE`/`CRIT`, intermission clock, `landing.situation`, goal fields; save as fixtures before writing the mapper.
+1. ~~Live NHL capture, Sun 12/6 Sabres at SEA~~ **Done 2026-12-06:** `LIVE`/`CRIT`, the intermission clock, `landing.situation` (BUF and SEA power plays) and the goal fields were checked against a real capture; findings in `docs/data-sources.md` ("Verified live"), fixtures in `relay/test/fixtures/nhl/live/`.
 2. **Amerks away, Fri 12/11 7:00 PM at HFD:** first real test of the HockeyTech live path; Rob supplies the key before 12/11 (2026-12-05); save AHL fixtures at that game (no AHL JSON fixture exists; field names are unverified).
 3. ~~Panel look~~ **Done 2026-12-05:** Rob viewed `cmp_headers`, `cmp_golds` and all hockey mockups on the real panel; all approved as drawn (SGOLD, SNAVY unchanged).
 4. Worker CPU: Rob is on Workers Paid ($5/month: 10M requests and 30M CPU-ms a month included), so the free plan's
