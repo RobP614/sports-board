@@ -136,15 +136,25 @@ sends no `sog` (unknown): `SOG 0-0` is never drawn for missing data. The clock i
 | Time unknown | same rails | `POWER PLAY` YELLOW / `PEN KILL` RED |
 4-on-4 and pulled-goalie situations show nothing. No infraction names in v1.
 
-**Intermission, OT, shootout:** `END 1ST` YELLOW centered 4 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
-if the feed gives intermission time, then the **period summary** (Rob 2026-12-06), two frames of 3 s each, repeating the
-cycle: full-screen black, no header bars, B8 centered rows at y1 YELLOW / y12 WHITE / y23 WHITE, ours first. Frame P
-(`raw/hk_sum_period.png`): `2ND PERIOD` / `GOALS 1-0` / `SOG  12-8`, that period only (`perSum`, 3RD shows in the break
-before OT). Frame G (`raw/hk_sum_game.png`): `GAME TOTAL` / `GOALS 2-1` / `SOG  25-19`, the game score so far and the game
-`sog`. A row or frame with no data is skipped, never zeros: no `perSum.sog` leaves frame P its GOALS row only (the Sabres: the
-NHL landing has no per-period shots), no `perSum` goals or shots drops frame P, no `sog` leaves frame G its GOALS row only;
-with neither `perSum` nor `sog` there are no summary frames and the cycle is END + INT only (the relay keeps `sog` between
-periods, `pp` stays null). OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
+**Intermission, OT, shootout:** `END 1ST` YELLOW centered 2 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
+if the feed gives intermission time, then the **period summary** (Rob 2026-12-06, table layout and timings revised the same day), two
+frames of 4 s each, repeating the cycle (2 + 2 + 4 + 4 = 12 s, the whole break slot of 8.3; `HK_INT_END_MS`,
+`HK_INT_CLOCK_MS`, `HK_INT_SUM_MS`). Each frame is a two-team table on black, ours on the first row:
+```
+y0-9    header   scope B8 YELLOW at (2,1): 1ST / 2ND / 3RD / OT (frame P) or GAME (frame G)
+                 column heads B8 GRAY: G right-aligned to x40, SOG right-aligned to x62
+y11-20  us       team bar x0-20 at 35% (as the live header), our label centered on the bar (x2) in team lettering
+                 (Sabres: navy bar, gold BUF; Amerks: red bar, white ROC); numbers B8 WHITE right-aligned to x40 / x62
+y22-31  opponent opp.bg bar x0-20 at 35% (the live header's opponent bar), abbreviation WHITE; numbers as above
+```
+Frame P (`raw/hk_sum_period.png`): `2ND`, G 1-0, SOG 12-8, that period only (`perSum`, 3RD shows in the break before OT).
+Frame G (`raw/hk_sum_game.png`, Amerks `raw/hk_sum_game_roc.png`): `GAME`, the game score so far and the game `sog`.
+**Collapse rule:** a column with no data is never drawn and never shows 0. With one known column it moves to x62 under its
+full name: no `perSum.sog` makes frame P `2ND` + `GOALS` with the goals at x62 (`raw/hk_sum_period_goals.png`; always the
+Sabres: the NHL landing has no per-period shots); no `sog` makes frame G `GAME` + `GOALS` the same way; `perSum` shots without
+goals make frame P `2ND` + `SOG`. No `perSum` goals or shots drops frame P; with neither `perSum` nor `sog` there are no summary
+frames and the cycle is END + INT only, 4 s (the relay keeps `sog` between periods, `pp` stays null). A frame that drops out
+shortens the cycle by its 4 s. OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
 big scores stay tied until the final; no goal animations in a shootout.
 
 **Opponent goal:** no animation; status line `SEA GOAL` GRAY for 5 s, derived by the board from the opponent score rising.
@@ -382,7 +392,7 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 | Live games | Playlist |
 |---|---|
 | 1, in play | `F` holds the screen; no rotation |
-| 1, in a break | `F` break screen 12 s, then one other card 6 s (finals, TODAY, NEXT of other teams in turn; no clock card), repeat |
+| 1, in a break | `F` break screen 12 s (hockey: the length of one intermission cycle, 5.2), then one other card 6 s (finals, TODAY, NEXT of other teams in turn; no clock card), repeat |
 | 2 | `F` 20 s, other 8 s |
 | 3 | `F` 16 s, second 10 s, third 8 s |
 - Break handover: an intermission/halftime in the top-priority game hands the 20 s slot to a game in play, and takes it back at the next card boundary after play resumes.
