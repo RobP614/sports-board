@@ -175,5 +175,5 @@ constexpr uint32_t HK_FINAL_STATUS_MS = 4000;   // 5.4 / 8.5 final: "FINAL" / "F
 constexpr uint32_t HK_FINAL_RECORD_MS = 3000;   // ... then the record line ("W 15-9-3")
 constexpr uint32_t HK_HOLD_FINAL_MS = 4000;     // 8.5 post-game hold with final shots: the final card 4 s ...
 constexpr uint32_t HK_HOLD_SUM_MS = 4000;       // ... then the GAME table (final score + game SOG) 4 s, repeating
-constexpr uint32_t HK_SCORER_WINDOW_MS = 60000; // 5.2 the scorer line stays in the alternation this long after a GOAL animation
+constexpr uint32_t HK_SCORER_WINDOW_MS = 30000; // 5.2 the scorer line stays in the alternation this long after a GOAL animation
 constexpr uint32_t HK_OPP_GOAL_MS = 5000;       // 5.2 / 8.4 the "<ABBR> GOAL" line (GRAY) after an opponent goal

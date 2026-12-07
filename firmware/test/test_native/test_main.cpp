@@ -6138,10 +6138,13 @@ void test_card_hockey_live_alternates_pp_then_clock() {
   assertSameFrame(r.want, r.got, "no alternate");
 }
 
-void test_card_hockey_live_scorer_window_60s() {
+void test_card_hockey_live_scorer_window_30s() {
   static CardRig r;
   snprintf(r.s.who, sizeof r.s.who, "Thompson");
+  TEST_ASSERT_EQUAL_UINT32(30000, HK_SCORER_WINDOW_MS);
   r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 10000);
+  TEST_ASSERT_TRUE(r.alt.scorer(Team::Sabres, 39999));
+  TEST_ASSERT_FALSE(r.alt.scorer(Team::Sabres, 40000));
   TEST_ASSERT_TRUE(r.alt.scorer(Team::Sabres, 10000));
   TEST_ASSERT_TRUE(r.alt.scorer(Team::Sabres, 10000 + HK_SCORER_WINDOW_MS - 1));
   TEST_ASSERT_FALSE(r.alt.scorer(Team::Sabres, 10000 + HK_SCORER_WINDOW_MS));
@@ -6153,9 +6156,9 @@ void test_card_hockey_live_scorer_window_60s() {
   r.draw(CardKind::Live, Team::Sabres, 12000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
   assertSameFrame(r.want, r.got, "clock half");
-  // Window over: the scorer line is gone.
-  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 70000);
-  r.draw(CardKind::Live, Team::Sabres, 70000);
+  // Window over (30 s after the animation ended): the scorer line is gone.
+  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 40000);
+  r.draw(CardKind::Live, Team::Sabres, 40000);   // 40000 % 6000 = 4000: the alt half, nothing applies
   hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
   assertSameFrame(r.want, r.got, "after the window");
   // A power play takes the slot every cycle while the scorer waits; a WIN end does not open the window.
@@ -6185,7 +6188,7 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
   r.s.sogKnown = true;
   r.s.sogUs = 9;
   r.s.sogOpp = 4;
-  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 10000);   // scorer window 10000..70000
+  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 10000);   // scorer window 10000..40000
   struct Step { uint32_t cycle; const char *text; uint32_t color; };
   const Step steps[] = {{3, "PP 1:32", COLOR_YELLOW}, {4, "PP 1:32", COLOR_YELLOW}, {5, "PP 1:32", COLOR_YELLOW},
                         {6, "PP 1:32", COLOR_YELLOW}};
@@ -7573,7 +7576,7 @@ int main() {
   RUN_TEST(test_live_amerks_home_atgame_never_slotted);
   RUN_TEST(test_live_to_idle_when_last_game_ends);
   RUN_TEST(test_card_hockey_live_alternates_pp_then_clock);
-  RUN_TEST(test_card_hockey_live_scorer_window_60s);
+  RUN_TEST(test_card_hockey_live_scorer_window_30s);
   RUN_TEST(test_card_hockey_live_rotates_pp_scorer_sog);
   RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
   RUN_TEST(test_card_hockey_peek_is_still_clock);
