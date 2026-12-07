@@ -60,3 +60,7 @@ Real captures in this folder (`*-raw.json`, unmodified):
   `plays[]` end with "Period End" and "End of Game" ("Game End") carrying `wallclock` 2026-12-05T04:36:15Z (start 02:00Z,
   2 h 36 min, inside 4 min of the fallback). The relay does not fetch it (an extra call per poll); a later option.
 - **HockeyTech:** see `ahl/FIELD_NOTES.md` 3b (`details.endTime`).
+
+## Worker CPU (`wrangler tail` cpuTime, checked 2026-12-06)
+- Post-game /board requests (Bills final, Sabres live into final, Amerks): 8-40 ms CPU, average 19.5 ms, every outcome ok,
+  wall time 52-350 ms. Well inside the Workers Paid limits. A full live-game sample with all three blocks live is still to take.
