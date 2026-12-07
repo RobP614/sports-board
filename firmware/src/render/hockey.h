@@ -31,22 +31,27 @@ void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color);
 // "SOG 9-4" (ours first); false with buf "" when the relay did not send shots (s.sogKnown false). Truncates to n-1.
 bool hkSogText(const HockeyState &s, char *buf, size_t n);
 
-// Intermission period summary (SPEC 5.2): two full-screen text frames on black, no header bars, B8 centered rows at
-// y1 YELLOW / y12 WHITE / y23 WHITE.
-//   Period frame  "2ND PERIOD" / "GOALS 1-0" / "SOG  12-8"   (that period only: s.sumPer, s.sumGoals*, s.sumSog*)
-//   Game frame    "GAME TOTAL" / "GOALS 2-1" / "SOG  25-19"  (the game score so far and the game shots, s.sog*)
-// Ours first. A row with no data is "" (never zeros): the period frame has GOALS only when it has no shots, the game
-// frame has GOALS only when the relay sent no sog.
-struct HkSumRows {
-  char head[16];
-  char goals[16];
-  char sog[16];
+// Intermission period summary (SPEC 5.2): two full-screen frames, each a two-team table on black.
+//   y0-9    scope B8 YELLOW at (2,1): s.sumPer ("1ST" / "2ND" / "3RD" / "OT") on the period frame, "GAME" on the game frame;
+//           column heads B8 GRAY: "G" right-aligned to x40, "SOG" right-aligned to x62
+//   y11-20  us: team bar x0-20 at HEADER_DIM (as the live header), our label centred on the bar in team lettering;
+//           numbers B8 WHITE right-aligned under their heads
+//   y22-31  opponent: s.oppBg bar (oppBarColor, as the live header), s.oppAbbr WHITE; numbers as above
+// Period frame: that period only (s.sumGoals*, s.sumSog*). Game frame: the game score so far and the game shots (s.sog*).
+// A column with no data is never drawn and never shows 0: with only one known column it collapses to x62 under its full
+// name ("GOALS", or "SOG" for a period frame with shots but no goals), so the header reads "2ND GOALS" / "GAME GOALS".
+struct HkSumTable {
+  char scope[5];          // "2ND", "GAME"
+  bool goalsKnown;
+  int goalsUs, goalsOpp;
+  bool sogKnown;
+  int sogUs, sogOpp;
 };
-// Fills `rows` and returns whether the frame exists: the period frame needs a known period with goals or shots; the
+// Fills `out` and returns whether the frame exists: the period frame needs a known period with goals or shots; the
 // game frame needs known game shots or a period summary (otherwise the intermission shows just END / INT).
-bool hkSumRows(const HockeyState &s, bool gameFrame, HkSumRows &rows);
-// Draws one frame (clears first); an unavailable frame is left black.
-void hkPeriodSummary(Frame &f, const HockeyState &s, bool gameFrame);
+bool hkSumTable(const HockeyState &s, bool gameFrame, HkSumTable &out);
+// Draws one frame for team `t` (clears first); an unavailable frame is left black.
+void hkPeriodSummary(Frame &f, Team t, const HockeyState &s, bool gameFrame);
 
 // Which line takes the status-line alternate slot: have[] = {power play, scorer, SOG} applicability. Returns the
 // index (0 = PP, 1 = scorer, 2 = SOG) of the (cycle % count)-th applicable line, or -1 when none apply. `cycle` is

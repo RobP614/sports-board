@@ -3270,85 +3270,149 @@ static HockeyState sumState() {
   return s;
 }
 
-static void test_hk_sum_rows() {
+static void test_hk_sum_table() {
   HockeyState s = sumState();
-  HkSumRows r;
-  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
-  TEST_ASSERT_EQUAL_STRING("2ND PERIOD", r.head);
-  TEST_ASSERT_EQUAL_STRING("GOALS 1-0", r.goals);
-  TEST_ASSERT_EQUAL_STRING("SOG  12-8", r.sog);
-  TEST_ASSERT_TRUE(hkSumRows(s, true, r));
-  TEST_ASSERT_EQUAL_STRING("GAME TOTAL", r.head);
-  TEST_ASSERT_EQUAL_STRING("GOALS 2-1", r.goals);
-  TEST_ASSERT_EQUAL_STRING("SOG  25-19", r.sog);
+  HkSumTable d;
+  TEST_ASSERT_TRUE(hkSumTable(s, false, d));
+  TEST_ASSERT_EQUAL_STRING("2ND", d.scope);
+  TEST_ASSERT_TRUE(d.goalsKnown);
+  TEST_ASSERT_EQUAL(1, d.goalsUs);
+  TEST_ASSERT_EQUAL(0, d.goalsOpp);
+  TEST_ASSERT_TRUE(d.sogKnown);
+  TEST_ASSERT_EQUAL(12, d.sogUs);
+  TEST_ASSERT_EQUAL(8, d.sogOpp);
+  TEST_ASSERT_TRUE(hkSumTable(s, true, d));
+  TEST_ASSERT_EQUAL_STRING("GAME", d.scope);
+  TEST_ASSERT_TRUE(d.goalsKnown);
+  TEST_ASSERT_EQUAL(2, d.goalsUs);
+  TEST_ASSERT_EQUAL(1, d.goalsOpp);
+  TEST_ASSERT_TRUE(d.sogKnown);
+  TEST_ASSERT_EQUAL(25, d.sogUs);
+  TEST_ASSERT_EQUAL(19, d.sogOpp);
   // The other periods and a real 0-0 (a scoreless period with shots is data, not missing).
   snprintf(s.sumPer, sizeof s.sumPer, "3RD");
   s.sumGoalsUs = s.sumGoalsOpp = 0;
-  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
-  TEST_ASSERT_EQUAL_STRING("3RD PERIOD", r.head);
-  TEST_ASSERT_EQUAL_STRING("GOALS 0-0", r.goals);
+  TEST_ASSERT_TRUE(hkSumTable(s, false, d));
+  TEST_ASSERT_EQUAL_STRING("3RD", d.scope);
+  TEST_ASSERT_TRUE(d.goalsKnown);
+  TEST_ASSERT_EQUAL(0, d.goalsUs);
   snprintf(s.sumPer, sizeof s.sumPer, "OT");
-  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
-  TEST_ASSERT_EQUAL_STRING("OT PERIOD", r.head);
-  // Every row fits the panel, even with big numbers.
-  s.sumGoalsUs = 12;
-  s.sumGoalsOpp = 10;
-  s.sumSogUs = 35;
-  s.sumSogOpp = 28;
-  s.sogUs = 100;
-  s.sogOpp = 99;
-  for (int g = 0; g < 2; g++) {
-    TEST_ASSERT_TRUE(hkSumRows(s, g == 1, r));
-    TEST_ASSERT_TRUE(textWidth(r.head) <= 62);
-    TEST_ASSERT_TRUE(textWidth(r.goals) <= 62);
-    TEST_ASSERT_TRUE(textWidth(r.sog) <= 62);
-  }
+  TEST_ASSERT_TRUE(hkSumTable(s, false, d));
+  TEST_ASSERT_EQUAL_STRING("OT", d.scope);
 }
 
-static void test_hk_sum_rows_missing_data() {
+static void test_hk_sum_table_missing_data() {
   HockeyState s = sumState();
-  HkSumRows r;
-  // Period frame with goals but no period shots: GOALS only.
+  HkSumTable d;
+  // Period frame with goals but no period shots: goals only.
   s.sumSogKnown = false;
-  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
-  TEST_ASSERT_EQUAL_STRING("GOALS 1-0", r.goals);
-  TEST_ASSERT_EQUAL_STRING("", r.sog);
-  // Shots but no goals: SOG only.
+  TEST_ASSERT_TRUE(hkSumTable(s, false, d));
+  TEST_ASSERT_TRUE(d.goalsKnown);
+  TEST_ASSERT_FALSE(d.sogKnown);
+  // Shots but no goals: shots only (the frame stays).
   s.sumSogKnown = true;
   s.sumGoalsKnown = false;
-  TEST_ASSERT_TRUE(hkSumRows(s, false, r));
-  TEST_ASSERT_EQUAL_STRING("", r.goals);
-  TEST_ASSERT_EQUAL_STRING("SOG  12-8", r.sog);
+  TEST_ASSERT_TRUE(hkSumTable(s, false, d));
+  TEST_ASSERT_FALSE(d.goalsKnown);
+  TEST_ASSERT_TRUE(d.sogKnown);
   // No period data at all: no period frame; the game frame stays (game shots are known).
   s.sumSogKnown = false;
-  TEST_ASSERT_FALSE(hkSumRows(s, false, r));
-  TEST_ASSERT_TRUE(hkSumRows(s, true, r));
-  // No game sog: the game frame has only its GOALS row.
+  TEST_ASSERT_FALSE(hkSumTable(s, false, d));
+  TEST_ASSERT_TRUE(hkSumTable(s, true, d));
+  // No game sog: the game frame has goals only.
   s = sumState();
   s.sogKnown = false;
-  TEST_ASSERT_TRUE(hkSumRows(s, true, r));
-  TEST_ASSERT_EQUAL_STRING("GOALS 2-1", r.goals);
-  TEST_ASSERT_EQUAL_STRING("", r.sog);
-  // No label: no period frame, never "PERIOD" alone.
+  TEST_ASSERT_TRUE(hkSumTable(s, true, d));
+  TEST_ASSERT_TRUE(d.goalsKnown);
+  TEST_ASSERT_FALSE(d.sogKnown);
+  // No label: no period frame, never a table without its scope.
   s.sumPer[0] = 0;
-  TEST_ASSERT_FALSE(hkSumRows(s, false, r));
+  TEST_ASSERT_FALSE(hkSumTable(s, false, d));
   // Neither period data nor game shots: neither frame (the score is already the big numbers).
   s.sogKnown = false;
-  TEST_ASSERT_FALSE(hkSumRows(s, true, r));
+  TEST_ASSERT_FALSE(hkSumTable(s, true, d));
+}
+
+// True when any pixel in the rectangle (inclusive) is lit.
+static bool anyLit(const Frame &f, int x0, int y0, int x1, int y1) {
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      const uint8_t *p = &f.rgb[(y * FRAME_W + x) * 3];
+      if (p[0] || p[1] || p[2]) return true;
+    }
+  return false;
 }
 
 static void test_hk_sum_frames() {
   static Frame f;
   HockeyState s = sumState();
-  hkPeriodSummary(f, s, false);
+  hkPeriodSummary(f, Team::Sabres, s, false);
   assertFrameEquals(EXPECTED_hk_sum_period, f, "hk_sum_period");
-  hkPeriodSummary(f, s, true);
+  hkPeriodSummary(f, Team::Sabres, s, true);
   assertFrameEquals(EXPECTED_hk_sum_game, f, "hk_sum_game");
+  // The Sabres period frame (no per-period shots): collapses to "2ND GOALS", numbers at x62.
+  s.sumSogKnown = false;
+  hkPeriodSummary(f, Team::Sabres, s, false);
+  assertFrameEquals(EXPECTED_hk_sum_period_goals, f, "hk_sum_period_goals");
+  // Amerks game frame against HFD: red bar, white ROC.
+  HockeyState r = hkState(2, 1, "HFD", HK_HFD, "2ND", "");
+  r.brk = true;
+  r.sogKnown = true;
+  r.sogUs = 24;
+  r.sogOpp = 17;
+  hkPeriodSummary(f, Team::Amerks, r, true);
+  assertFrameEquals(EXPECTED_hk_sum_game_roc, f, "hk_sum_game_roc");
   // An unavailable frame is black.
   s.sumPer[0] = 0;
   s.sogKnown = false;
-  hkPeriodSummary(f, s, true);
+  hkPeriodSummary(f, Team::Sabres, s, true);
   for (int i = 0; i < FRAME_W * FRAME_H * 3; i++) TEST_ASSERT_EQUAL_UINT8(0, f.rgb[i]);
+}
+
+// The header row (y0-9) of `f` is exactly the scope at (2,1) YELLOW and `head` right-aligned to x62 GRAY.
+static void assertSumHeader(const Frame &f, const char *scope, const char *head) {
+  static Frame want;
+  want.clear();
+  drawText(want, scope, 2, 1, COLOR_YELLOW);
+  drawTextRight(want, head, 62, 1, COLOR_GRAY);
+  for (int i = 0; i < FRAME_W * 10 * 3; i++) TEST_ASSERT_EQUAL_UINT8_MESSAGE(want.rgb[i], f.rgb[i], head);
+}
+
+// Collapse rule: with one known column there is no blank column and no 0 for missing data; the lone column sits at x62
+// under its full name. The G column (x30-40 with two-digit goals) is used only when both columns are known.
+static void test_hk_sum_collapse() {
+  static Frame f;
+  // Game frame without game shots: "GAME GOALS"; the rows match the collapsed period golden (same 1-0 numbers).
+  HockeyState s = sumState();
+  s.sogKnown = false;
+  s.usScore = 1;
+  s.oppScore = 0;
+  hkPeriodSummary(f, Team::Sabres, s, true);
+  assertSumHeader(f, "GAME", "GOALS");
+  for (int i = FRAME_W * 10 * 3; i < FRAME_W * FRAME_H * 3; i++)
+    TEST_ASSERT_EQUAL_UINT8(EXPECTED_hk_sum_period_goals[i], f.rgb[i]);
+  // Period frame with shots but no goals: "2ND SOG", shots at x62, nothing in the G column.
+  s = sumState();
+  s.sumGoalsKnown = false;
+  hkPeriodSummary(f, Team::Sabres, s, false);
+  assertSumHeader(f, "2ND", "SOG");
+  TEST_ASSERT_FALSE_MESSAGE(anyLit(f, 21, 10, 51, 31), "no goals column, no 0 for unknown goals");
+  TEST_ASSERT_TRUE(anyLit(f, 52, 12, 62, 19));   // "12"
+  TEST_ASSERT_TRUE(anyLit(f, 58, 23, 62, 30));   // "8"
+  // Both known: the G column is drawn.
+  s = sumState();
+  hkPeriodSummary(f, Team::Sabres, s, false);
+  TEST_ASSERT_TRUE(anyLit(f, 36, 1, 40, 8));
+  TEST_ASSERT_TRUE(anyLit(f, 36, 12, 40, 19));
+  // Big numbers keep a gap between the columns: two-digit goals end at x40, three-digit shots start at x46.
+  s.usScore = 12;
+  s.oppScore = 10;
+  s.sogUs = 100;
+  s.sogOpp = 99;
+  hkPeriodSummary(f, Team::Sabres, s, true);
+  TEST_ASSERT_TRUE(anyLit(f, 30, 12, 40, 19));
+  TEST_ASSERT_TRUE(anyLit(f, 46, 12, 62, 19));
+  TEST_ASSERT_FALSE(anyLit(f, 41, 0, 45, 31));
 }
 
 static void test_hk_alt_pick() {
@@ -4377,6 +4441,8 @@ static void test_demo_covers_every_hockey_screen() {
       {"hk_pk_alt", EXPECTED_hk_pk_alt},           {"hk_pp_noclock", EXPECTED_hk_pp_noclock},
       {"hk_int_end", EXPECTED_hk_int_end},         {"hk_int_clock", EXPECTED_hk_int_clock},
       {"hk_sum_period", EXPECTED_hk_sum_period},   {"hk_sum_game", EXPECTED_hk_sum_game},
+      {"hk_sum_period_goals", EXPECTED_hk_sum_period_goals},
+      {"hk_sum_game_roc", EXPECTED_hk_sum_game_roc},
       {"hk_shootout", EXPECTED_hk_shootout},       {"hk_ot", EXPECTED_hk_ot},
       {"hk_scorer", EXPECTED_hk_scorer},           {"hk_scorer_long", EXPECTED_hk_scorer_long},
       {"hk_opp_goal", EXPECTED_hk_opp_goal},       {"hk_final_a", EXPECTED_hk_final_a},
@@ -6218,21 +6284,25 @@ void test_card_hockey_break_summary_cycle() {
   r.s.brk = true;
   setSummary(r.s);
   r.p.update(r.k, sat(19), 1000);
-  TEST_ASSERT_EQUAL_UINT32(3000, HK_INT_SUM_MS);
-  // 12 s cycle: END 0-3999, INT + clock 4000-5999, period frame 6000-8999, game frame 9000-11999.
-  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 8999, 9000, 11999, 12000, 12000 + 6000, 12000 + 9000};
+  TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_END_MS);
+  TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_CLOCK_MS);
+  TEST_ASSERT_EQUAL_UINT32(4000, HK_INT_SUM_MS);
+  // 12 s cycle (the whole break slot, LIVE_BREAK_F_MS): END 0-1999, INT + clock 2000-3999, period frame 4000-7999,
+  // game frame 8000-11999.
+  TEST_ASSERT_EQUAL_UINT32(LIVE_BREAK_F_MS, HK_INT_END_MS + HK_INT_CLOCK_MS + 2 * HK_INT_SUM_MS);
+  const uint32_t msList[] = {0, 1999, 2000, 3999, 4000, 7999, 8000, 11999, 12000, 12000 + 4000, 12000 + 8000};
   for (uint32_t ms : msList) {
     r.draw(CardKind::Live, Team::Sabres, ms);
     const uint32_t ph = ms % 12000;
-    if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
-    else if (ph < 6000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
-    else hkPeriodSummary(r.want, r.s, ph >= 9000);
+    if (ph < 2000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+    else if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
+    else hkPeriodSummary(r.want, Team::Sabres, r.s, ph >= 8000);
     assertSameFrame(r.want, r.got, "break summary cycle");
   }
   // The two summary frames are the mockups.
-  r.draw(CardKind::Live, Team::Sabres, 6000);
+  r.draw(CardKind::Live, Team::Sabres, 4000);
   assertFrameEquals(EXPECTED_hk_sum_period, r.got, "card period frame");
-  r.draw(CardKind::Live, Team::Sabres, 9000);
+  r.draw(CardKind::Live, Team::Sabres, 8000);
   assertFrameEquals(EXPECTED_hk_sum_game, r.got, "card game frame");
 }
 
@@ -6241,41 +6311,41 @@ void test_card_hockey_break_summary_frames_drop_out() {
   snprintf(r.s.clock, sizeof r.s.clock, "14:20");
   r.s.brk = true;
   r.p.update(r.k, sat(19), 1000);
-  // No summary and no sog: END 4 s + INT 2 s only (6 s cycle).
-  for (uint32_t ms : {0u, 3999u, 4000u, 5999u, 6000u, 9999u, 10000u}) {
+  // No summary and no sog: END 2 s + INT 2 s only (4 s cycle).
+  for (uint32_t ms : {0u, 1999u, 2000u, 3999u, 4000u, 5999u, 6000u, 9999u}) {
     r.draw(CardKind::Live, Team::Sabres, ms);
-    hkLive(r.want, Team::Sabres, r.s, ms % 6000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
+    hkLive(r.want, Team::Sabres, r.s, ms % 4000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
     assertSameFrame(r.want, r.got, "no data");
   }
-  // No perSum, game shots known: END, INT, then the game frame only (9 s cycle).
+  // No perSum, game shots known: END, INT, then the game frame only (8 s cycle).
   r.s.sogKnown = true;
   r.s.sogUs = 25;
   r.s.sogOpp = 19;
-  for (uint32_t ms : {0u, 3999u, 4000u, 5999u, 6000u, 8999u, 9000u, 15000u}) {
+  for (uint32_t ms : {0u, 1999u, 2000u, 3999u, 4000u, 7999u, 8000u, 12000u}) {
     r.draw(CardKind::Live, Team::Sabres, ms);
-    const uint32_t ph = ms % 9000;
-    if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
-    else if (ph < 6000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
-    else hkPeriodSummary(r.want, r.s, true);
+    const uint32_t ph = ms % 8000;
+    if (ph < 2000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+    else if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
+    else hkPeriodSummary(r.want, Team::Sabres, r.s, true);
     assertSameFrame(r.want, r.got, "game frame only");
   }
   // Period summary with goals only (the Sabres: the landing has no per-period shots) and no game shots: both frames,
-  // each with just its GOALS row.
+  // each collapsed to its GOALS column.
   r.s.sogKnown = false;
   snprintf(r.s.sumPer, sizeof r.s.sumPer, "1ST");
   r.s.sumGoalsKnown = true;
   r.s.sumGoalsUs = 2;
   r.s.sumGoalsOpp = 1;
-  for (uint32_t ms : {6000u, 8999u, 9000u, 11999u, 12000u + 6000u}) {
+  for (uint32_t ms : {4000u, 7999u, 8000u, 11999u, 12000u + 4000u}) {
     r.draw(CardKind::Live, Team::Sabres, ms);
-    hkPeriodSummary(r.want, r.s, ms % 12000 >= 9000);
+    hkPeriodSummary(r.want, Team::Sabres, r.s, ms % 12000 >= 8000);
     assertSameFrame(r.want, r.got, "goals only frames");
   }
   // A period summary that has neither goals nor shots is no summary: back to END / INT only.
   r.s.sumGoalsKnown = false;
-  for (uint32_t ms : {0u, 4000u, 6000u, 6001u, 10000u}) {
+  for (uint32_t ms : {0u, 2000u, 4000u, 4001u, 6000u}) {
     r.draw(CardKind::Live, Team::Sabres, ms);
-    hkLive(r.want, Team::Sabres, r.s, ms % 6000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
+    hkLive(r.want, Team::Sabres, r.s, ms % 4000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
     assertSameFrame(r.want, r.got, "empty summary");
   }
 }
@@ -6285,17 +6355,17 @@ void test_card_hockey_break_end_then_int_clock() {
   snprintf(r.s.clock, sizeof r.s.clock, "14:20");
   r.s.brk = true;
   r.p.update(r.k, sat(19), 1000);
-  const uint32_t msList[] = {0, 3999, 4000, 5999, 6000, 9999, 10000};
+  const uint32_t msList[] = {0, 1999, 2000, 3999, 4000, 5999, 6000};
   for (uint32_t ms : msList) {
     r.draw(CardKind::Live, Team::Sabres, ms);
-    hkLive(r.want, Team::Sabres, r.s, ms % 6000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
+    hkLive(r.want, Team::Sabres, r.s, ms % 4000 < HK_INT_END_MS ? HkLine::End : HkLine::IntClock, "", 0);
     assertSameFrame(r.want, r.got, "break");
   }
-  TEST_ASSERT_EQUAL_UINT32(4000, HK_INT_END_MS);
+  TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_END_MS);
   TEST_ASSERT_EQUAL_UINT32(2000, HK_INT_CLOCK_MS);
   // No intermission clock: IntClock falls back to End.
   r.s.clock[0] = 0;
-  r.draw(CardKind::Live, Team::Sabres, 4500);
+  r.draw(CardKind::Live, Team::Sabres, 2500);
   hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
   assertSameFrame(r.want, r.got, "no clock");
 }
@@ -7254,9 +7324,10 @@ int main() {
   RUN_TEST(test_hk_pp_noclock);
   RUN_TEST(test_hk_sog);
   RUN_TEST(test_hk_sog_text_unknown);
-  RUN_TEST(test_hk_sum_rows);
-  RUN_TEST(test_hk_sum_rows_missing_data);
+  RUN_TEST(test_hk_sum_table);
+  RUN_TEST(test_hk_sum_table_missing_data);
   RUN_TEST(test_hk_sum_frames);
+  RUN_TEST(test_hk_sum_collapse);
   RUN_TEST(test_hockey_persum_parse);
   RUN_TEST(test_hk_alt_pick);
   RUN_TEST(test_hk_int_end);

@@ -259,39 +259,65 @@ void hkClockCard(Frame &f, Team t, int hour24, int minute) {
 
 namespace {
 
-// "GOALS 1-0" / "SOG  12-8": the label (SOG gets two spaces so the numbers line up with GOALS), dropped to one space and
-// then to just the numbers when the row would not fit in 62 px (a double-digit blowout never overflows the panel).
-void sumRow(char *buf, size_t n, const char *label, bool wide, int us, int opp) {
-  snprintf(buf, n, "%s%s%d-%d", label, wide ? "  " : " ", us, opp);
-  if (textWidth(buf) > MAX_TEXT_W && wide) snprintf(buf, n, "%s %d-%d", label, us, opp);
-  if (textWidth(buf) > MAX_TEXT_W) snprintf(buf, n, "%d-%d", us, opp);
-}
+constexpr int SUM_BAR_X1 = 20;   // team bars x0-20 (as the next / at-game header's team bar)
+constexpr int SUM_G_X = 40;      // right edge of the G column when both columns show
+constexpr int SUM_LAST_X = 62;   // right edge of the SOG column, or of the lone column
 
 bool sumPeriodKnown(const HockeyState &s) { return s.sumPer[0] && (s.sumGoalsKnown || s.sumSogKnown); }
 
+// One table row: the bar (y..y+9), the label centred on it (x2 for three letters), the known numbers.
+void sumTeamRow(Frame &f, int y, uint32_t bar, const char *label, uint32_t lettering, const HkSumTable &d, bool us) {
+  f.rect(0, y, SUM_BAR_X1, y + 9, bar);
+  int x = (SUM_BAR_X1 + 1 - textWidth(label)) / 2;
+  if (x < 0) x = 0;
+  drawText(f, label, x, y + 1, lettering);
+  const bool both = d.goalsKnown && d.sogKnown;
+  char b[12];
+  if (d.goalsKnown) {
+    snprintf(b, sizeof b, "%d", us ? d.goalsUs : d.goalsOpp);
+    drawTextRight(f, b, both ? SUM_G_X : SUM_LAST_X, y + 1, COLOR_WHITE);
+  }
+  if (d.sogKnown) {
+    snprintf(b, sizeof b, "%d", us ? d.sogUs : d.sogOpp);
+    drawTextRight(f, b, SUM_LAST_X, y + 1, COLOR_WHITE);
+  }
+}
+
 }  // namespace
 
-bool hkSumRows(const HockeyState &s, bool gameFrame, HkSumRows &rows) {
-  rows.head[0] = rows.goals[0] = rows.sog[0] = 0;
+bool hkSumTable(const HockeyState &s, bool gameFrame, HkSumTable &out) {
+  out = HkSumTable{};
   if (!gameFrame) {
     if (!sumPeriodKnown(s)) return false;
-    snprintf(rows.head, sizeof rows.head, "%s PERIOD", s.sumPer);
-    if (s.sumGoalsKnown) sumRow(rows.goals, sizeof rows.goals, "GOALS", false, s.sumGoalsUs, s.sumGoalsOpp);
-    if (s.sumSogKnown) sumRow(rows.sog, sizeof rows.sog, "SOG", true, s.sumSogUs, s.sumSogOpp);
+    snprintf(out.scope, sizeof out.scope, "%s", s.sumPer);
+    out.goalsKnown = s.sumGoalsKnown;
+    out.goalsUs = s.sumGoalsUs;
+    out.goalsOpp = s.sumGoalsOpp;
+    out.sogKnown = s.sumSogKnown;
+    out.sogUs = s.sumSogUs;
+    out.sogOpp = s.sumSogOpp;
     return true;
   }
   if (!s.sogKnown && !sumPeriodKnown(s)) return false;
-  snprintf(rows.head, sizeof rows.head, "GAME TOTAL");
-  sumRow(rows.goals, sizeof rows.goals, "GOALS", false, s.usScore, s.oppScore);
-  if (s.sogKnown) sumRow(rows.sog, sizeof rows.sog, "SOG", true, s.sogUs, s.sogOpp);
+  snprintf(out.scope, sizeof out.scope, "GAME");
+  out.goalsKnown = true;
+  out.goalsUs = s.usScore;
+  out.goalsOpp = s.oppScore;
+  out.sogKnown = s.sogKnown;
+  out.sogUs = s.sogUs;
+  out.sogOpp = s.sogOpp;
   return true;
 }
 
-void hkPeriodSummary(Frame &f, const HockeyState &s, bool gameFrame) {
+void hkPeriodSummary(Frame &f, Team t, const HockeyState &s, bool gameFrame) {
   f.clear();
-  HkSumRows r;
-  if (!hkSumRows(s, gameFrame, r)) return;
-  drawTextCentered(f, r.head, 1, COLOR_YELLOW);
-  if (r.goals[0]) drawTextCentered(f, r.goals, 12, COLOR_WHITE);
-  if (r.sog[0]) drawTextCentered(f, r.sog, 23, COLOR_WHITE);
+  HkSumTable d;
+  if (!hkSumTable(s, gameFrame, d)) return;
+  const bool both = d.goalsKnown && d.sogKnown;
+  drawText(f, d.scope, 2, 1, COLOR_YELLOW);
+  if (d.goalsKnown) drawTextRight(f, both ? "G" : "GOALS", both ? SUM_G_X : SUM_LAST_X, 1, COLOR_GRAY);
+  if (d.sogKnown) drawTextRight(f, "SOG", SUM_LAST_X, 1, COLOR_GRAY);
+  const TeamStyle &ts = teamStyle(t);
+  sumTeamRow(f, 11, dimColor(ts.barBase, HEADER_DIM), ts.label, ts.lettering, d, true);
+  sumTeamRow(f, 22, oppBarColor(s.oppBg, HEADER_DIM), s.oppAbbr, COLOR_WHITE, d, false);
 }

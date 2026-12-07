@@ -123,15 +123,25 @@ def clock_card(go_col, word, word_col, divider, hour=7, minute=42, pm=True):
     return cv
 
 
-def hk_summary(head, goals, sog=None):
-    """Intermission period summary (SPEC 5.2): black, no header bars; three centered B8 rows at y1 YEL / y12 WHT / y23 WHT.
-    A row with no data is skipped (never zeros). SOG gets two spaces so its numbers line up with GOALS."""
+def hk_summary(t, scope, goals, sog=None, opp="SEA", opp_bg=SEA):
+    """Intermission period summary (SPEC 5.2): a two-team table on black.
+    Header y1: scope (1ST/2ND/3RD/OT or GAME) YEL at x2; column heads GRY B8, G right-aligned to x40, SOG to x62.
+    Rows y11-20 (us) / y22-31 (opponent): the 35% team bar x0-20 with the abbreviation centred on it (x2 for 3 letters) in
+    the live header's lettering (ours: team text colour; theirs: WHT), numbers WHT right-aligned under their heads.
+    goals / sog are (us, opp) or None when unknown: a lone known column collapses to x62 with its full name
+    (GOALS, or SOG), so there is never a blank column and never a 0 for missing data."""
     cv = Canvas()
-    ctext(cv, head, 1, YEL, B8)
-    if goals:
-        ctext(cv, goals, 12, WHT, B8)
-    if sog:
-        ctext(cv, sog, 23, WHT, B8)
+    cols = [c for c in (("G", "GOALS", goals), ("SOG", "SOG", sog)) if c[2] is not None]
+    xs = [40, 62] if len(cols) == 2 else [62]
+    cv.text(scope, 2, 1, YEL, B8)
+    for (short, full, _), x in zip(cols, xs):
+        rtext(cv, short if len(cols) == 2 else full, x, 1, GRY, B8)
+    rows = [(11, dim(t["bar"], HEADER_DIM), t["abbr"], t["text"]), (22, R.opp_dim(opp_bg, HEADER_DIM), opp, WHT)]
+    for i, (y, bar, abbr, col) in enumerate(rows):
+        cv.rect(0, y, 20, y + 9, bar)
+        cv.text(abbr, max(0, (21 - tw(abbr)) // 2), y + 1, col, B8)
+        for (_, _, vals), x in zip(cols, xs):
+            rtext(cv, str(vals[i]), x, y + 1, WHT, B8)
     return cv
 
 
@@ -273,8 +283,10 @@ if __name__ == "__main__":
         ("hk_sog", hk_live(SABRES, line="alt", alt="SOG 9-4", alt_col=WHT)),
         ("hk_int_end", hk_intermission(SABRES)),
         ("hk_int_clock", hk_intermission(SABRES, "12:45")),
-        ("hk_sum_period", hk_summary("2ND PERIOD", "GOALS 1-0", "SOG  12-8")),
-        ("hk_sum_game", hk_summary("GAME TOTAL", "GOALS 2-1", "SOG  25-19")),
+        ("hk_sum_period", hk_summary(SABRES, "2ND", (1, 0), (12, 8))),
+        ("hk_sum_game", hk_summary(SABRES, "GAME", (2, 1), (25, 19))),
+        ("hk_sum_period_goals", hk_summary(SABRES, "2ND", (1, 0))),
+        ("hk_sum_game_roc", hk_summary(AMERKS, "GAME", (2, 1), (24, 17), "HFD", HFD)),
         ("hk_shootout", hk_shootout(SABRES)),
         ("hk_ot", hk_live(AMERKS, "HFD", HFD, 2, 2, "OT", "3:21")),
         ("hk_scorer", hk_live(SABRES, us=4, line="alt", alt="THOMPSON", alt_col=SGOLD)),

@@ -13,6 +13,7 @@ enum Sample : uint8_t {
   S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_END1, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
   // Hockey samples (hockey.py __main__ inputs, as in the golden tests); every one from H_FIRST on is a hockey step.
   H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK, H_SUM_PERIOD, H_SUM_GAME,
+  H_SUM_PERIOD_GOALS, H_SUM_GAME_ROC,
   H_SHOOTOUT, H_OT, H_SCORER, H_SCORER_LONG, H_OPP_GOAL, H_FINAL_A, H_FINAL_W, H_FINAL_L, H_FINAL_OTL, H_NEXT_SABRES,
   H_NEXT_WORST, H_NEXT_AWAY, H_NEXT_HOME, H_GAMEDAY, H_AT_GAME, H_AWAY_NOFEED, H_CLOCK_SABRES, H_CLOCK_AMERKS,
   H_GOAL_SABRES, H_GOAL_AMERKS, H_WIN_SABRES, H_WIN_AMERKS,
@@ -59,6 +60,8 @@ static const DemoStep STEPS[] = {
     {"hk_int_clock", AnimId::None, HK_STILL_MS, H_INT_CLOCK},
     {"hk_sum_period", AnimId::None, HK_STILL_MS, H_SUM_PERIOD},   // intermission summary, period frame
     {"hk_sum_game", AnimId::None, HK_STILL_MS, H_SUM_GAME},       // ... and game frame
+    {"hk_sum_period_goals", AnimId::None, HK_STILL_MS, H_SUM_PERIOD_GOALS},   // ... period frame, no shots (the Sabres)
+    {"hk_sum_game_roc", AnimId::None, HK_STILL_MS, H_SUM_GAME_ROC},           // ... Amerks game frame vs HFD
     {"hk_shootout", AnimId::None, HK_STILL_MS, H_SHOOTOUT},
     {"hk_ot", AnimId::None, HK_STILL_MS, H_OT},
     {"hk_scorer", AnimId::None, HK_STILL_MS, H_SCORER},
@@ -224,7 +227,7 @@ int demoFindStep(const char *name) {
 
 Team demoStepTeam(const DemoStep &step) {
   switch (step.sample) {
-    case H_LIVE_AMERKS: case H_PK_ALT: case H_OT: case H_FINAL_L: case H_NEXT_AWAY: case H_NEXT_HOME:
+    case H_LIVE_AMERKS: case H_PK_ALT: case H_SUM_GAME_ROC: case H_OT: case H_FINAL_L: case H_NEXT_AWAY: case H_NEXT_HOME:
     case H_AT_GAME: case H_AWAY_NOFEED: case H_CLOCK_AMERKS: case H_GOAL_AMERKS: case H_WIN_AMERKS:
       return Team::Amerks;
     default:
@@ -353,7 +356,8 @@ void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs) {
       hkLive(f, t, s, HkLine::IntClock, "", 0);
       break;
     case H_SUM_PERIOD:
-    case H_SUM_GAME:   // the hk_sum_period / hk_sum_game mockup state: after the 2nd, 2-1, period 1-0, shots 12-8 / 25-19
+    case H_SUM_GAME:
+    case H_SUM_PERIOD_GOALS:   // the hk_sum_* mockup state: after the 2nd, 2-1, period 1-0, shots 12-8 / 25-19 (none: _goals)
       s = hkLiveState(2, 1, "SEA", HK_SEA, "2ND", "");
       s.brk = true;
       strcpy(s.sumPer, "2ND");
@@ -366,7 +370,16 @@ void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs) {
       s.sogKnown = true;
       s.sogUs = 25;
       s.sogOpp = 19;
-      hkPeriodSummary(f, s, step.sample == H_SUM_GAME);
+      if (step.sample == H_SUM_PERIOD_GOALS) s.sumSogKnown = false;
+      hkPeriodSummary(f, t, s, step.sample == H_SUM_GAME);
+      break;
+    case H_SUM_GAME_ROC:   // hk_sum_game_roc: Amerks 2-1 HFD after the 2nd, shots 24-17
+      s = hkLiveState(2, 1, "HFD", HK_HFD, "2ND", "");
+      s.brk = true;
+      s.sogKnown = true;
+      s.sogUs = 24;
+      s.sogOpp = 17;
+      hkPeriodSummary(f, t, s, true);
       break;
     case H_SHOOTOUT:
       s = hkLiveState(2, 2, "SEA", HK_SEA, "SO", "");

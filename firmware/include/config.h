@@ -164,9 +164,11 @@ constexpr uint32_t LIVE3_THIRD_MS = 8000;       // 8.3 three live games: third 8
 // started: the director restarts a lone in-play game's 1 s hold card every second.
 constexpr uint32_t HK_ALT_CLOCK_MS = 4000;      // 5.2 live status line: period + clock ...
 constexpr uint32_t HK_ALT_LINE_MS = 2000;       // ... then the alternate (PP/PK text, else the scorer) when one applies
-constexpr uint32_t HK_INT_END_MS = 4000;        // 5.2 intermission: "END 1ST" ...
+constexpr uint32_t HK_INT_END_MS = 2000;        // 5.2 intermission: "END 1ST" ...
 constexpr uint32_t HK_INT_CLOCK_MS = 2000;      // ... then "INT" + the intermission clock
-constexpr uint32_t HK_INT_SUM_MS = 3000;        // ... then the period summary frame, then the game total frame, each this long (SPEC 5.2)
+constexpr uint32_t HK_INT_SUM_MS = 4000;        // ... then the period summary frame, then the game summary frame, each this long (SPEC 5.2)
+static_assert(HK_INT_END_MS + HK_INT_CLOCK_MS + 2 * HK_INT_SUM_MS <= LIVE_BREAK_F_MS,
+              "the full intermission cycle must fit the break slot (SPEC 5.2 / 8.3)");
 constexpr uint32_t HK_FINAL_STATUS_MS = 4000;   // 5.4 / 8.5 final: "FINAL" / "FINAL OT" ...
 constexpr uint32_t HK_FINAL_RECORD_MS = 3000;   // ... then the record line ("W 15-9-3")
 constexpr uint32_t HK_SCORER_WINDOW_MS = 60000; // 5.2 the scorer line stays in the alternation this long after a GOAL animation

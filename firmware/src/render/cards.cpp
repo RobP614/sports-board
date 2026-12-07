@@ -51,11 +51,11 @@ void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const
   if (v.brk) {
     HockeyState h = s;
     if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
-    // END 1ST 4 s -> INT + clock 2 s -> period summary 3 s -> game total 3 s (SPEC 5.2). A summary frame without data
+    // END 1ST 2 s -> INT + clock 2 s -> period summary 4 s -> game summary 4 s (SPEC 5.2). A summary frame without data
     // drops out of the cycle.
-    HkSumRows rows;
-    const bool haveP = hkSumRows(s, false, rows);
-    const bool haveG = hkSumRows(s, true, rows);
+    HkSumTable sum;
+    const bool haveP = hkSumTable(s, false, sum);
+    const bool haveG = hkSumTable(s, true, sum);
     const uint32_t cycle = HK_INT_END_MS + HK_INT_CLOCK_MS + (haveP ? HK_INT_SUM_MS : 0) + (haveG ? HK_INT_SUM_MS : 0);
     uint32_t ph = ms % cycle;
     if (ph < HK_INT_END_MS) {
@@ -68,7 +68,7 @@ void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const
       return;
     }
     ph -= HK_INT_CLOCK_MS;
-    hkPeriodSummary(f, s, !(haveP && ph < HK_INT_SUM_MS));
+    hkPeriodSummary(f, t, s, !(haveP && ph < HK_INT_SUM_MS));
     return;
   }
   if (!strcmp(s.per, "SO")) {
