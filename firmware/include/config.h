@@ -126,9 +126,17 @@ constexpr uint32_t EVENT_HOLD_UNFEATURED_MS = 5000;
 // An "empty" block (state none, no next game: the relay's failure fallback) replaces kept data only after empties
 // have arrived on every good poll for this long (unless the kept block is already over). SPEC 7.5.
 constexpr uint32_t EMPTY_ACCEPT_MS = 6UL * 3600 * 1000;
-// A final is FRESH (holds the screen alone, takes a live peek slot) for this long after the board saw the game end.
-// Only a non-post -> post change seen in this boot counts (a reboot during a final does not re-hold it). SPEC 8.1, 8.5.
-constexpr uint32_t FINAL_FRESH_MS = 180000;
+// Post-game hold (SPEC 8.1, 8.5; Rob 2026-12-06): with nothing live, a final holds the screen alone until the relay's
+// endTs + FINAL_HOLD_LOSS_S (loss or tie) or + FINAL_HOLD_WIN_S (win), then stays a 10 s rotation card until 06:00.
+// Without endTs (older relay, missing field) the window runs from when this boot saw the change to post (a reboot
+// during a final does not re-hold it). The relay replays the WIN as new event ids every WIN_REPLAY_EVERY_S inside the
+// win window (relay final.ts; same values).
+constexpr int64_t FINAL_HOLD_LOSS_S = 20 * 60;
+constexpr int64_t FINAL_HOLD_WIN_S = 45 * 60;
+constexpr int64_t WIN_REPLAY_EVERY_S = 15 * 60;
+// A final arriving while another game is live takes that game's peek slot for this long after the end, the same
+// window basis as the hold (SPEC 8.3; the old 3 min FRESH time, kept for the peek slot only).
+constexpr int64_t FINAL_PEEK_S = 3 * 60;
 // Night brightness exception: a live game that starts at 21:30 ET or later stays at night brightness after 22:00
 // (minutes after local midnight on the start's own day). SPEC 8.7.
 constexpr int LATE_START_MIN = 21 * 60 + 30;
@@ -147,7 +155,7 @@ constexpr uint32_t LIVE_HOLD_MS = 1000;         // 8.3 one live game in play: F 
 constexpr uint32_t LIVE_BREAK_F_MS = 12000;     // 8.3 one live game in a break: F break screen 12 s ...
 constexpr uint32_t LIVE_BREAK_OTHER_MS = 6000;  // ... then one other card (Final / Today / Next of other teams) 6 s
 constexpr uint32_t LIVE2_F_MS = 20000;          // 8.3 two live games: F 20 s
-constexpr uint32_t LIVE2_PEEK_MS = 8000;        // 8.3 two live games: the other 8 s (also every fresh-final card, 8.3/8.5)
+constexpr uint32_t LIVE2_PEEK_MS = 8000;        // 8.3 two live games: the other 8 s (also every final in a peek slot, 8.3/8.5)
 constexpr uint32_t LIVE3_F_MS = 16000;          // 8.3 three live games: F 16 s
 constexpr uint32_t LIVE3_SECOND_MS = 10000;     // 8.3 three live games: second 10 s
 constexpr uint32_t LIVE3_THIRD_MS = 8000;       // 8.3 three live games: third 8 s

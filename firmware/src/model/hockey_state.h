@@ -35,6 +35,7 @@ struct HockeyState {
   char eventType[8] = "";        // GOAL | WIN | ""
   char who[17] = "";             // scorer, max 16 chars
   char fin[4] = "";              // post only: "" | "OT" | "SO"
+  int64_t endTs = 0;             // post only: epoch seconds the game ended (relay endTs), 0 = not sent
 
   bool hasNext = false;
   int64_t nextStart = 0;         // epoch seconds, 0 = unknown

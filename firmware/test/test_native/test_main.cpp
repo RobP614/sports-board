@@ -21,6 +21,7 @@
 #include "model/eastern.h"
 #include "model/event_player.h"
 #include "model/evening.h"
+#include "model/final_hold.h"
 #include "model/event_queue.h"
 #include "model/hockey_state.h"
 #include "model/mock_query.h"
@@ -4586,6 +4587,10 @@ static void setBills(KeptBoard &k, GameState st, int64_t kickoff, const char *q 
   snprintf(k.b.bills.q, sizeof k.b.bills.q, "%s", q);
 }
 
+// Post-game hold lengths (SPEC 8.5) in ms.
+static const uint32_t HOLD_LOSS_MS = (uint32_t)FINAL_HOLD_LOSS_S * 1000;
+static const uint32_t HOLD_WIN_MS = (uint32_t)FINAL_HOLD_WIN_S * 1000;
+
 static HockeyState &setHockey(KeptBoard &k, Team t, GameState st, bool detail, int64_t nextStart) {
   HockeyState &h = hockeyOf(k.b, t);
   h = HockeyState();
@@ -4694,39 +4699,40 @@ void test_phase_final_until_0600_then_next() {
   TEST_ASSERT_FALSE(finalShownAt(sat(6), sun(6)));
 }
 
-void test_phase_fresh_only_after_seen_transition() {
+void test_phase_hold_fallback_only_after_seen_transition() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::Post, true, 0).usScore = 4;
   PhaseTracker boot;   // R3: board boots while the final is up
   boot.update(k, sat(22), 5000);
   TEST_ASSERT_EQUAL((int)Phase::Final, (int)boot.view(Team::Sabres).phase);
-  TEST_ASSERT_FALSE(boot.view(Team::Sabres).fresh);
+  TEST_ASSERT_FALSE(boot.view(Team::Sabres).held);
   TEST_ASSERT_EQUAL_INT64(sat(22), boot.view(Team::Sabres).postSince);
   boot.update(k, sat(22, 1), 6000);
-  TEST_ASSERT_FALSE(boot.view(Team::Sabres).fresh);
+  TEST_ASSERT_FALSE(boot.view(Team::Sabres).held);
 
   KeptBoard k2;
   setHockey(k2, Team::Sabres, GameState::In, true, 0);
   PhaseTracker seen;
   seen.update(k2, sat(21, 50), 1000);
-  TEST_ASSERT_FALSE(seen.view(Team::Sabres).fresh);
+  TEST_ASSERT_FALSE(seen.view(Team::Sabres).held);
   setHockey(k2, Team::Sabres, GameState::Post, true, 0).usScore = 4;
   seen.update(k2, sat(22), 5000);
-  TEST_ASSERT_TRUE(seen.view(Team::Sabres).fresh);
+  TEST_ASSERT_TRUE(seen.view(Team::Sabres).held);
 }
 
-void test_phase_fresh_expires_after_3_min() {
+// No endTs (older relay): the hold runs from the change to post seen in this boot; a tie holds like a loss (20 min).
+void test_phase_hold_fallback_tie_expires_after_20_min() {
   KeptBoard k;
   setBills(k, GameState::In, 0, "Q4");
   PhaseTracker p;
   p.update(k, sun(16), 1000);
   setBills(k, GameState::Post, sun(16) + 7 * 86400, "FINAL");
   p.update(k, sun(16, 5), 10000);
-  TEST_ASSERT_TRUE(p.view(Team::Bills).fresh);
-  p.update(k, sun(16, 7), 10000 + FINAL_FRESH_MS - 1);
-  TEST_ASSERT_TRUE(p.view(Team::Bills).fresh);
-  p.update(k, sun(16, 8), 10000 + FINAL_FRESH_MS);
-  TEST_ASSERT_FALSE(p.view(Team::Bills).fresh);
+  TEST_ASSERT_TRUE(p.view(Team::Bills).held);
+  p.update(k, sun(16, 7), 10000 + HOLD_LOSS_MS - 1);
+  TEST_ASSERT_TRUE(p.view(Team::Bills).held);
+  p.update(k, sun(16, 8), 10000 + HOLD_LOSS_MS);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).held);
   TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Bills).phase);
 }
 
@@ -4766,7 +4772,7 @@ void test_phase_web_final_without_scores_skips_final() {
   setHockey(k, Team::Amerks, GameState::Post, false, sun(15));   // web fallback: 0-0
   p.update(k, sat(22), 2000);
   TEST_ASSERT_EQUAL((int)Phase::Next, (int)p.view(Team::Amerks).phase);
-  TEST_ASSERT_FALSE(p.view(Team::Amerks).fresh);
+  TEST_ASSERT_FALSE(p.view(Team::Amerks).held);
   TEST_ASSERT_EQUAL_INT64(sun(15), p.view(Team::Amerks).start);
   // with scores it is a normal final
   HockeyState &h = setHockey(k, Team::Amerks, GameState::Post, false, sun(15));
@@ -4973,7 +4979,7 @@ static void test_mock_session_restores_tracker_and_director() {
   d.tick(p, order, sat(20), 1000);
   const int64_t since = p.view(Team::Bills).postSince;
   TEST_ASSERT_EQUAL_INT64(sat(20), since);
-  TEST_ASSERT_FALSE(p.view(Team::Bills).fresh);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).held);
   const Card before = d.tick(p, order, sat(20), 2000);
 
   KeptBoard mock;
@@ -4991,7 +4997,7 @@ static void test_mock_session_restores_tracker_and_director() {
   TEST_ASSERT_FALSE(d.liveMode());
   TEST_ASSERT_TRUE(sameCard(before, d.tick(p, order, sat(20), 2000)));   // director as it was before the mock
   p.update(real, sat(21, 1), 60000);
-  TEST_ASSERT_FALSE(p.view(Team::Bills).fresh);
+  TEST_ASSERT_FALSE(p.view(Team::Bills).held);
   TEST_ASSERT_EQUAL_INT64(since, p.view(Team::Bills).postSince);
   TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Bills).phase);
   TEST_ASSERT_EQUAL((int)MockSession::Edge::None, (int)ms.update(false, p, d));
@@ -5001,23 +5007,24 @@ static void test_mock_session_restores_tracker_and_director() {
   q.update(real, sat(20), 1000);
   q.update(mock, sat(21), 3000);
   q.update(real, sat(21, 1), 60000);
-  TEST_ASSERT_TRUE(q.view(Team::Bills).fresh);
+  TEST_ASSERT_TRUE(q.view(Team::Bills).held);
 }
 
-void test_phase_fresh_left_ms() {
+// No endTs: a win holds 45 min from the seen change to post.
+void test_phase_hold_left_ms_fallback_win() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::In, true, 0);
   PhaseTracker p;
   p.update(k, sat(21, 50), 1000);
-  TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).freshLeftMs);
+  TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).holdLeftMs);
   setHockey(k, Team::Sabres, GameState::Post, true, 0).usScore = 4;
   p.update(k, sat(22), 10000);
-  TEST_ASSERT_EQUAL_UINT32(FINAL_FRESH_MS, p.view(Team::Sabres).freshLeftMs);
+  TEST_ASSERT_EQUAL_UINT32(HOLD_WIN_MS, p.view(Team::Sabres).holdLeftMs);
   p.update(k, sat(22, 1), 70000);
-  TEST_ASSERT_EQUAL_UINT32(FINAL_FRESH_MS - 60000, p.view(Team::Sabres).freshLeftMs);
-  p.update(k, sat(22, 3), 10000 + FINAL_FRESH_MS);
-  TEST_ASSERT_FALSE(p.view(Team::Sabres).fresh);
-  TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).freshLeftMs);
+  TEST_ASSERT_EQUAL_UINT32(HOLD_WIN_MS - 60000, p.view(Team::Sabres).holdLeftMs);
+  p.update(k, sat(22, 3), 10000 + HOLD_WIN_MS);
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).held);
+  TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).holdLeftMs);
 }
 
 // ------------------------------------------------------------------ director: cards, idle playlist (SPEC 8.2)
@@ -5113,7 +5120,7 @@ void test_idle_order_finals_today_atgame_next_clock() {
     a.usScore = 1;
     a.oppScore = 2;
     p.update(k, sat(21, 55), 2000);   // first seen post: not fresh, postSince 21:55
-    TEST_ASSERT_FALSE(p.view(Team::Amerks).fresh);
+    TEST_ASSERT_FALSE(p.view(Team::Amerks).held);
     TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(22), Team::Amerks, out));
     assertCard(CardKind::Final, Team::Amerks, IDLE_FINAL_MS, out[0], "newest final");
     assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[1], "older final");
@@ -5173,7 +5180,7 @@ void test_idle_pregame_focus_30min() {
   TEST_ASSERT_EQUAL_UINT32(10000 + 6 * 15000, d.cardStartMs());
 }
 
-void test_idle_fresh_final_holds_alone_3min() {
+void test_idle_held_final_holds_alone_win_45min() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::In, true, 0);
   setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
@@ -5185,21 +5192,21 @@ void test_idle_fresh_final_holds_alone_3min() {
   setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;
   ms = 10000;
   p.update(k, sat(22), ms);
-  TEST_ASSERT_TRUE(p.view(Team::Sabres).fresh);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).held);
   Card out[8];
   TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(22), Team::Bills, out));
-  assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS, out[0], "fresh alone");
+  assertCard(CardKind::Final, Team::Sabres, HOLD_WIN_MS, out[0], "held alone");
   p.update(k, sat(22, 1), ms + 60000);
   TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, sat(22, 1), Team::Bills, out));
-  assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS - 60000, out[0], "fresh time left");
+  assertCard(CardKind::Final, Team::Sabres, HOLD_WIN_MS - 60000, out[0], "hold time left");
 
   Director d;
   p.update(k, sat(22), ms);
   Card c = d.tick(p, DEF_ORDER, sat(22), ms);
-  assertCard(CardKind::Final, Team::Sabres, FINAL_FRESH_MS, c, "hold");
+  assertCard(CardKind::Final, Team::Sabres, HOLD_WIN_MS, c, "hold");
   c = nextCard(d, p, k, sat(22), ms);
-  // SPEC 8.8 9:50 PM: held 3 min, then the idle rotation from the top: the final 10 s, the next cards, the clock
-  uint32_t t = 10000 + FINAL_FRESH_MS;
+  // SPEC 8.5: held 45 min (a win), then the idle rotation from the top: the final 10 s, the next cards, the clock
+  uint32_t t = 10000 + HOLD_WIN_MS;
   TEST_ASSERT_EQUAL_UINT32(t, d.cardStartMs());
   assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, c, "final 10 s after the hold");
   c = nextCard(d, p, k, sat(22), ms);
@@ -5217,7 +5224,7 @@ void test_idle_fresh_final_holds_alone_3min() {
   TEST_ASSERT_EQUAL(4, buildIdlePlaylist(p, sat(22, 3), Team::Bills, out));
   assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "final 10 s");
 
-  // with another game live the fresh final does not hold the screen alone
+  // with another game live the held final does not hold the screen alone
   setBills(k, GameState::In, 0, "Q2");
   k.freshMs[(int)Team::Bills] = 20000;
   KeptBoard k2 = k;
@@ -5225,7 +5232,7 @@ void test_idle_fresh_final_holds_alone_3min() {
   PhaseTracker q;
   q.update(k2, sat(21, 50), 20000);
   q.update(k, sat(22), 20000);
-  TEST_ASSERT_TRUE(q.view(Team::Sabres).fresh);
+  TEST_ASSERT_TRUE(q.view(Team::Sabres).held);
   TEST_ASSERT_TRUE(q.anyLive());
   TEST_ASSERT_TRUE(buildIdlePlaylist(q, sat(22), Team::Bills, out) > 1);
   assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "not alone while live");
@@ -5593,7 +5600,7 @@ void test_live_three_games_16_10_8() {
   assertCard(CardKind::Peek, Team::Amerks, LIVE3_SECOND_MS, out[1], "amerks second");
   assertCard(CardKind::Peek, Team::Sabres, LIVE3_THIRD_MS, out[2], "sabres third");
 
-  // two live + a fresh final: the final is last (even when first in order), 8 s
+  // two live + a final in its peek window: the final is last (even when first in order), 8 s
   KeptBoard j;
   setLiveHockey(j, Team::Amerks, false, ms);
   setLiveHockey(j, Team::Sabres, false, ms);
@@ -5603,17 +5610,17 @@ void test_live_three_games_16_10_8() {
   q.update(j, sat(21, 30), ms);
   setHockey(j, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;
   q.update(j, sat(21, 40), ms + 100);
-  TEST_ASSERT_TRUE(q.view(Team::Sabres).fresh);
+  TEST_ASSERT_TRUE(q.view(Team::Sabres).peek);
   const Team sabresFirst[3] = {Team::Sabres, Team::Bills, Team::Amerks};
   TEST_ASSERT_EQUAL(3, buildLivePlaylist(q, sabresFirst, ms, cursor, f, out));
   TEST_ASSERT_EQUAL((int)Team::Bills, (int)f);
   assertCard(CardKind::Live, Team::Bills, LIVE3_F_MS, out[0], "F bills 16");
   assertCard(CardKind::Peek, Team::Amerks, LIVE3_SECOND_MS, out[1], "amerks peek 10");
-  assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, out[2], "fresh final last, 8");
-  // one live + two fresh finals: each final 8 s
+  assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, out[2], "peek final last, 8");
+  // one live + two finals in their peek window: each final 8 s
   setBills(j, GameState::Post, sun(13));
   q.update(j, sat(21, 41), ms + 200);
-  TEST_ASSERT_TRUE(q.view(Team::Bills).fresh);
+  TEST_ASSERT_TRUE(q.view(Team::Bills).peek);
   TEST_ASSERT_EQUAL(3, buildLivePlaylist(q, sabresFirst, ms, cursor, f, out));
   TEST_ASSERT_EQUAL((int)Team::Amerks, (int)f);
   assertCard(CardKind::Live, Team::Amerks, LIVE3_F_MS, out[0], "F amerks 16");
@@ -5675,7 +5682,7 @@ void test_live_stale_counts_as_break_for_featuring() {
   assertCard(CardKind::Next, Team::Bills, LIVE_BREAK_OTHER_MS, out[1], "stale single: other card");
 }
 
-void test_live_fresh_final_takes_peek_slot_3min_then_leaves() {
+void test_live_final_takes_peek_slot_3min_then_leaves() {
   // SPEC 8.8 9:40 PM: Sabres win while Amerks is live -> the final takes the peek slot for 3 min, then Amerks alone.
   KeptBoard k;
   uint32_t ms = 1000;
@@ -5694,7 +5701,7 @@ void test_live_fresh_final_takes_peek_slot_3min_then_leaves() {
   const uint32_t postMs = ms + 100;
   c = nextLiveCard(d, p, k, sat(21, 40), ms);
   TEST_ASSERT_EQUAL_UINT32(postMs, d.cardStartMs());
-  TEST_ASSERT_TRUE(p.view(Team::Sabres).fresh);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).peek);
   assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "cut back to F");
   int finals = 0;
   uint32_t t = postMs;
@@ -5703,23 +5710,23 @@ void test_live_fresh_final_takes_peek_slot_3min_then_leaves() {
     if (c.dwellMs == LIVE_HOLD_MS) break;
     TEST_ASSERT_EQUAL_UINT32(t += LIVE2_F_MS, d.cardStartMs());
     assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, c, "final in the peek slot, 8 s");
-    TEST_ASSERT_TRUE(p.view(Team::Sabres).fresh);
+    TEST_ASSERT_TRUE(p.view(Team::Sabres).peek);
     finals++;
     c = nextLiveCard(d, p, k, sat(21, 40), ms);
     TEST_ASSERT_EQUAL_UINT32(t += LIVE2_PEEK_MS, d.cardStartMs());
     assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "F 20");
   }
   // 28 s cycles from postMs: finals at +20 s, +48 s, ..., +160 s (6); the F card started at +168 s ends at +188 s,
-  // after the fresh window: from then on Amerks holds alone
+  // after the peek window (FINAL_PEEK_S): from then on Amerks holds alone (the win's hold waits until nothing is live)
   TEST_ASSERT_EQUAL(6, finals);
   TEST_ASSERT_EQUAL_UINT32(postMs + 188000, d.cardStartMs());
-  TEST_ASSERT_FALSE(p.view(Team::Sabres).fresh);
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).peek);
   assertCard(CardKind::Live, Team::Amerks, LIVE_HOLD_MS, c, "amerks alone holds");
   for (int i = 0; i < 20; i++) {
     c = nextLiveCard(d, p, k, sat(21, 40), ms);
     assertCard(CardKind::Live, Team::Amerks, LIVE_HOLD_MS, c, "still alone");
   }
-  // ... until F is in a break: then the (no longer fresh) final is an "other" card
+  // ... until F is in a break: then the (no longer peek) final is an "other" card
   hockeyOf(k.b, Team::Amerks).brk = true;
   c = nextLiveCard(d, p, k, sat(21, 40), ms);
   assertCard(CardKind::Live, Team::Amerks, LIVE_BREAK_F_MS, c, "F break");
@@ -5768,11 +5775,12 @@ void test_live_amerks_home_atgame_never_slotted() {
 }
 
 void test_live_to_idle_when_last_game_ends() {
-  // SPEC 8.8 9:50 PM: the last live game goes final -> that final alone 3 min, then the idle rotation.
+  // SPEC 8.8 9:50 PM: the last live game goes final -> that final alone for its hold (a win: 45 min), then the idle
+  // rotation.
   KeptBoard k;
   uint32_t ms = 1000;
   setLiveHockey(k, Team::Amerks, false, ms);
-  setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;   // seen post at 21:40: not fresh
+  setHockey(k, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;   // seen post at 21:40: not held
   setBills(k, GameState::Pre, sun(13));
   PhaseTracker p;
   p.update(k, sat(21, 40), ms);
@@ -5788,10 +5796,10 @@ void test_live_to_idle_when_last_game_ends() {
   c = d.tick(p, DEF_ORDER, sat(21, 50), ms);
   TEST_ASSERT_EQUAL_UINT32(ms, d.cardStartMs());
   TEST_ASSERT_FALSE(d.liveMode());
-  assertCard(CardKind::Final, Team::Amerks, FINAL_FRESH_MS, c, "fresh final alone 3 min");
+  assertCard(CardKind::Final, Team::Amerks, HOLD_WIN_MS, c, "held final alone 45 min");
   uint32_t t = ms;
   c = nextCard(d, p, k, sat(21, 50), ms);
-  TEST_ASSERT_EQUAL_UINT32(t += FINAL_FRESH_MS, d.cardStartMs());
+  TEST_ASSERT_EQUAL_UINT32(t += HOLD_WIN_MS, d.cardStartMs());
   assertCard(CardKind::Final, Team::Amerks, IDLE_FINAL_MS, c, "amerks final 10");
   c = nextCard(d, p, k, sat(21, 50), ms);
   TEST_ASSERT_EQUAL_UINT32(t += IDLE_FINAL_MS, d.cardStartMs());
@@ -6448,23 +6456,20 @@ void test_evening_8_8_card_sequence() {
   assertAnimSeg(r.segs[i], AnimId::WinSabres, false, animTotalMs(*animFor(AnimId::WinSabres)), "940 win");
   assertSeg(r.segs[i + 1], CardKind::Live, Team::Amerks, LIVE2_F_MS, LIVE2_F_MS, "940 amerks", 100);
   assertSeg(r.segs[i + 2], CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, 0, "940 sabres final peek");
-  // 9:50: Amerks final alone (fresh: the 3-min hold), for the whole scene. 9:40 -> 9:50 expired the Sabres' fresh final.
+  // 9:50: Amerks final alone: a loss holds 20 min (no endTs in the scenes: from the change seen at 9:50), so it is
+  // still held at 9:53 and 10:00 (the card started at 9:50 runs on: one segment per scene). The Sabres' 9:40 win is
+  // held too (45 min) but the newest held final goes first.
   i = r.first(7);
-  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, FINAL_FRESH_MS, 20000, "950 amerks fresh");
+  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 20000, "950 amerks held");
   TEST_ASSERT_EQUAL(i + 1, r.first(8));
-  // 9:53: the fresh window elapsed: Amerks final 10, Sabres final 10, Bills next 12, clock 10.
+  TEST_ASSERT_TRUE(r.p.view(Team::Sabres).held);
   i = r.first(8);
-  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, IDLE_FINAL_MS, "953 amerks");
-  assertSeg(r.segs[i + 1], CardKind::Final, Team::Sabres, IDLE_FINAL_MS, IDLE_FINAL_MS, "953 sabres");
-  assertSeg(r.segs[i + 2], CardKind::Next, Team::Bills, IDLE_NEXT_MS, IDLE_NEXT_MS, "953 bills");
-  assertSeg(r.segs[i + 3], CardKind::Clock, Team::Bills, IDLE_CLOCK_MS, IDLE_CLOCK_MS, "953 clock");
-  assertSeg(r.segs[i + 4], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, 0, "953 wraps to amerks");
-  // 10:00: the same rotation carries on (the 9:53 cycle wrapped to the Amerks final at 42 s), at night brightness.
+  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 45000, "953 amerks still held");
+  TEST_ASSERT_EQUAL(i + 1, r.first(9));
+  // 10:00: still the Amerks hold (to 10:10), at night brightness.
   i = r.first(9);
-  TEST_ASSERT_EQUAL(r.first(8) + 5, i);
-  assertSeg(r.segs[i], CardKind::Final, Team::Sabres, IDLE_FINAL_MS, IDLE_FINAL_MS, "10pm sabres");
-  assertSeg(r.segs[i + 1], CardKind::Next, Team::Bills, IDLE_NEXT_MS, 0, "10pm bills");
-  TEST_ASSERT_EQUAL(i + 2, r.n);
+  assertSeg(r.segs[i], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 15000, "10pm amerks still held");
+  TEST_ASSERT_EQUAL(i + 1, r.n);
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, r.brightness);
   // Carried-forward ids dedupe: exactly the two animations played all evening.
   TEST_ASSERT_EQUAL(2, r.animStarts);
@@ -6487,10 +6492,10 @@ void test_evening_prime_for_scene_step() {
   assertSeg(r.segs[2], CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, 0, "p 940 sabres final");
   TEST_ASSERT_EQUAL(1, r.animStarts);
   r = EveningRig();
-  eveningPrime(7, r.p, r.q, r.alt);   // 9:50: the WIN is handled; the Amerks go post here, so their final is fresh
+  eveningPrime(7, r.p, r.q, r.alt);   // 9:50: the WIN is handled; the Amerks go post here, so their final is held
   r.play(7, 9);
-  assertSeg(r.segs[0], CardKind::Final, Team::Amerks, FINAL_FRESH_MS, 20000, "p 950 fresh");
-  assertSeg(r.segs[1], CardKind::Final, Team::Amerks, IDLE_FINAL_MS, IDLE_FINAL_MS, "p 953 amerks");
+  assertSeg(r.segs[0], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 20000, "p 950 held");
+  assertSeg(r.segs[1], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 45000, "p 953 still held");
   TEST_ASSERT_EQUAL(0, r.animStarts);
 }
 
@@ -6619,6 +6624,250 @@ static void test_wifi_watch_millis_wrap() {
   TEST_ASSERT_EQUAL(WifiAction::None, wifiWatchStep(w, false, true, t0 + 29000));       // wrapped
   TEST_ASSERT_EQUAL(WifiAction::Retry, wifiWatchStep(w, false, true, t0 + 30000));
   TEST_ASSERT_EQUAL(WifiAction::Restart, wifiWatchStep(w, false, true, t0 + WIFI_RESTART_AFTER_MS));
+}
+
+// ---------------------------------------------------------------- post-game hold and WIN replays (SPEC 8.4, 8.5)
+// Rob 2026-12-06: loss / tie holds 20 min after the end, win 45 min with replays at +15 / +30 (relay ids).
+
+void test_final_hold_constants() {
+  TEST_ASSERT_EQUAL_INT64(20 * 60, FINAL_HOLD_LOSS_S);
+  TEST_ASSERT_EQUAL_INT64(45 * 60, FINAL_HOLD_WIN_S);
+  TEST_ASSERT_EQUAL_INT64(15 * 60, WIN_REPLAY_EVERY_S);   // relay final.ts uses the same three values
+  TEST_ASSERT_EQUAL_INT64(FINAL_HOLD_WIN_S, finalHoldS(true));
+  TEST_ASSERT_EQUAL_INT64(FINAL_HOLD_LOSS_S, finalHoldS(false));
+}
+
+void test_final_window_from_endts_boundaries() {
+  const int64_t end = sat(22);
+  // loss: held through end + 20 min - 1 s, over at + 20 min
+  TEST_ASSERT_EQUAL_UINT32(HOLD_LOSS_MS, finalWindowLeftMs(end, end, 0, 0, FINAL_HOLD_LOSS_S));
+  TEST_ASSERT_EQUAL_UINT32(1000, finalWindowLeftMs(end, end + FINAL_HOLD_LOSS_S - 1, 0, 0, FINAL_HOLD_LOSS_S));
+  TEST_ASSERT_EQUAL_UINT32(0, finalWindowLeftMs(end, end + FINAL_HOLD_LOSS_S, 0, 0, FINAL_HOLD_LOSS_S));
+  // win: + 45 min
+  TEST_ASSERT_EQUAL_UINT32(HOLD_WIN_MS - 600000, finalWindowLeftMs(end, end + 600, 0, 0, FINAL_HOLD_WIN_S));
+  TEST_ASSERT_EQUAL_UINT32(1000, finalWindowLeftMs(end, end + FINAL_HOLD_WIN_S - 1, 0, 0, FINAL_HOLD_WIN_S));
+  TEST_ASSERT_EQUAL_UINT32(0, finalWindowLeftMs(end, end + FINAL_HOLD_WIN_S, 0, 0, FINAL_HOLD_WIN_S));
+  // endTs ahead of the device clock counts as now: never more than the window
+  TEST_ASSERT_EQUAL_UINT32(HOLD_LOSS_MS, finalWindowLeftMs(end + 300, end, 0, 0, FINAL_HOLD_LOSS_S));
+  // endTs wins over a seen change (millis basis)
+  TEST_ASSERT_EQUAL_UINT32(0, finalWindowLeftMs(end, end + 3600, 5000, 5000, FINAL_HOLD_LOSS_S));
+}
+
+void test_final_window_fallback_without_endts_or_clock() {
+  // no endTs: from the seen change (millis), 20 / 45 min
+  TEST_ASSERT_EQUAL_UINT32(HOLD_LOSS_MS, finalWindowLeftMs(0, sat(22), 5000, 5000, FINAL_HOLD_LOSS_S));
+  TEST_ASSERT_EQUAL_UINT32(1, finalWindowLeftMs(0, sat(22), 5000, 5000 + HOLD_LOSS_MS - 1, FINAL_HOLD_LOSS_S));
+  TEST_ASSERT_EQUAL_UINT32(0, finalWindowLeftMs(0, sat(22), 5000, 5000 + HOLD_LOSS_MS, FINAL_HOLD_LOSS_S));
+  TEST_ASSERT_EQUAL_UINT32(0, finalWindowLeftMs(0, sat(22), 5000, 5000 + HOLD_WIN_MS, FINAL_HOLD_WIN_S));
+  TEST_ASSERT_EQUAL_UINT32(1, finalWindowLeftMs(0, sat(22), 5000, 5000 + HOLD_WIN_MS - 1, FINAL_HOLD_WIN_S));
+  // millis wrap-around
+  TEST_ASSERT_EQUAL_UINT32(HOLD_LOSS_MS - 2000, finalWindowLeftMs(0, 0, 0xFFFFFC18u, 1000, FINAL_HOLD_LOSS_S));
+  // endTs but no clock yet: the millis fallback
+  TEST_ASSERT_EQUAL_UINT32(HOLD_LOSS_MS, finalWindowLeftMs(sat(22), 0, 5000, 5000, FINAL_HOLD_LOSS_S));
+  // neither: not held (a final already up at boot without endTs)
+  TEST_ASSERT_EQUAL_UINT32(0, finalWindowLeftMs(0, sat(22), 0, 5000, FINAL_HOLD_LOSS_S));
+}
+
+void test_final_win_replay_id_and_live_board() {
+  TEST_ASSERT_TRUE(isWinReplayId("2026020481-final-r1"));
+  TEST_ASSERT_TRUE(isWinReplayId("401873082-final-r2"));
+  TEST_ASSERT_FALSE(isWinReplayId("2026020481-final"));
+  TEST_ASSERT_FALSE(isWinReplayId("2026020481-final-r"));
+  TEST_ASSERT_FALSE(isWinReplayId("2026020481-final-rx"));
+  TEST_ASSERT_FALSE(isWinReplayId("2026020481-512"));
+  TEST_ASSERT_FALSE(isWinReplayId(""));
+  TEST_ASSERT_FALSE(isWinReplayId(nullptr));
+  KeptBoard k;
+  TEST_ASSERT_FALSE(boardHasLiveGame(k));
+  setHockey(k, Team::Amerks, GameState::In, false, 0);   // ATGAME is not live
+  TEST_ASSERT_FALSE(boardHasLiveGame(k));
+  setHockey(k, Team::Sabres, GameState::In, true, 0);
+  TEST_ASSERT_TRUE(boardHasLiveGame(k));
+  KeptBoard b;
+  setBills(b, GameState::In, 0, "Q2");
+  TEST_ASSERT_TRUE(boardHasLiveGame(b));
+}
+
+void test_parse_end_ts() {
+  BoardState b = parseLit(
+      R"({"bills":{"state":"post","endTs":1796614800},"sabres":{"state":"post","endTs":1796610000},"roc":{"state":"post"}})");
+  TEST_ASSERT_EQUAL_INT64(1796614800, b.bills.endTs);
+  TEST_ASSERT_EQUAL_INT64(1796610000, b.sabres.endTs);
+  TEST_ASSERT_EQUAL_INT64(0, b.roc.endTs);   // missing (older relay)
+  BoardState c = parseLit(R"({"bills":{"state":"post","endTs":"x"},"sabres":{"state":"post","endTs":-5}})");
+  TEST_ASSERT_EQUAL_INT64(0, c.bills.endTs);
+  TEST_ASSERT_EQUAL_INT64(0, c.sabres.endTs);
+}
+
+// A Sabres final ending at `end` (relay endTs), won or lost.
+static HockeyState &setSabresFinal(KeptBoard &k, bool win, int64_t end) {
+  HockeyState &h = setHockey(k, Team::Sabres, GameState::Post, true, sun(19));
+  h.usScore = win ? 4 : 1;
+  h.oppScore = win ? 1 : 3;
+  h.endTs = end;
+  return h;
+}
+
+void test_phase_hold_from_endts_loss_and_win() {
+  const int64_t end = sat(22);
+  for (int w = 0; w < 2; w++) {
+    const bool win = w == 1;
+    const int64_t holdS = win ? FINAL_HOLD_WIN_S : FINAL_HOLD_LOSS_S;
+    KeptBoard k;
+    setSabresFinal(k, win, end);
+    PhaseTracker p;   // boots with the final already up: endTs still holds it (no seen change needed)
+    p.update(k, end + 60, 1000);
+    TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Sabres).phase);
+    TEST_ASSERT_TRUE(p.view(Team::Sabres).held);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)(holdS - 60) * 1000, p.view(Team::Sabres).holdLeftMs);
+    TEST_ASSERT_TRUE(p.view(Team::Sabres).peek);   // inside FINAL_PEEK_S
+    p.update(k, end + FINAL_PEEK_S, 2000);
+    TEST_ASSERT_FALSE(p.view(Team::Sabres).peek);
+    TEST_ASSERT_TRUE(p.view(Team::Sabres).held);
+    p.update(k, end + holdS - 1, 3000);
+    TEST_ASSERT_TRUE(p.view(Team::Sabres).held);
+    TEST_ASSERT_EQUAL_UINT32(1000, p.view(Team::Sabres).holdLeftMs);
+    p.update(k, end + holdS, 4000);
+    TEST_ASSERT_FALSE(p.view(Team::Sabres).held);
+    TEST_ASSERT_EQUAL_UINT32(0, p.view(Team::Sabres).holdLeftMs);
+    TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Sabres).phase);   // still a final card until 06:00
+  }
+  // a tie holds like a loss
+  KeptBoard t;
+  HockeyState &h = setSabresFinal(t, false, end);
+  h.usScore = h.oppScore = 2;
+  PhaseTracker q;
+  q.update(t, end + FINAL_HOLD_LOSS_S, 1000);
+  TEST_ASSERT_FALSE(q.view(Team::Sabres).held);
+  // Bills: the same rule from its own endTs
+  KeptBoard b;
+  setBills(b, GameState::Post, sun(13) + 7 * 86400, "FINAL");
+  b.b.bills.bufScore = 24;
+  b.b.bills.oppScore = 10;
+  b.b.bills.endTs = end;
+  PhaseTracker r;
+  r.update(b, end + FINAL_HOLD_LOSS_S, 1000);
+  TEST_ASSERT_TRUE(r.view(Team::Bills).held);   // a win: 45 min
+  r.update(b, end + FINAL_HOLD_WIN_S, 2000);
+  TEST_ASSERT_FALSE(r.view(Team::Bills).held);
+}
+
+// After the hold the final is a normal 10 s rotation card until 06:00 (SPEC 8.2 #1, 8.5).
+void test_idle_after_hold_final_card_until_0600() {
+  const int64_t end = sat(21, 40);
+  KeptBoard k;
+  setSabresFinal(k, false, end);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  Card out[8];
+  p.update(k, end + 60, 1000);
+  TEST_ASSERT_EQUAL(1, buildIdlePlaylist(p, end + 60, Team::Bills, out));
+  assertCard(CardKind::Final, Team::Sabres, HOLD_LOSS_MS - 60000, out[0], "held");
+  p.update(k, end + FINAL_HOLD_LOSS_S, 2000);
+  TEST_ASSERT_EQUAL(3, buildIdlePlaylist(p, end + FINAL_HOLD_LOSS_S, Team::Bills, out));
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, out[0], "final 10 s");
+  assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, out[1], "bills next");
+  p.update(k, sun(5, 59), 3000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)p.view(Team::Sabres).phase);
+  p.update(k, sun(6), 4000);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).phase != Phase::Final);   // the 06:00 cutoff, as before
+}
+
+// Live wins over a hold; when nothing is live again the hold resumes for the time it has left (SPEC 8.5).
+void test_director_live_preempts_hold_then_resumes() {
+  const int64_t end = sat(21, 40);
+  KeptBoard k;
+  setSabresFinal(k, false, end);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  Director d;
+  uint32_t ms = 1000;
+  p.update(k, end + 60, ms);
+  Card c = d.tick(p, DEF_ORDER, end + 60, ms);
+  assertCard(CardKind::Final, Team::Sabres, HOLD_LOSS_MS - 60000, c, "hold");
+  // 5 min in, the Bills kick off: the hold is cut at once (not at the end of its 19 min dwell)
+  setBills(k, GameState::In, 0, "Q1");
+  ms += 240000;
+  k.freshMs[(int)Team::Bills] = ms;
+  p.update(k, end + 300, ms);
+  c = d.tick(p, DEF_ORDER, end + 300, ms);
+  TEST_ASSERT_TRUE(d.liveMode());
+  TEST_ASSERT_EQUAL_UINT32(ms, d.cardStartMs());
+  assertCard(CardKind::Live, Team::Bills, LIVE_HOLD_MS, c, "live wins");
+  // the held final does not take a peek slot (its 3 min peek window is over) and never holds while live
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).held);
+  TEST_ASSERT_FALSE(p.view(Team::Sabres).peek);
+  // 10 min in, the Bills game is no longer live (e.g. the relay's "in" was early): the hold resumes for 10 min
+  setBills(k, GameState::Pre, sun(13));
+  ms += 300000;
+  p.update(k, end + 600, ms);
+  c = d.tick(p, DEF_ORDER, end + 600, ms);
+  TEST_ASSERT_FALSE(d.liveMode());
+  assertCard(CardKind::Final, Team::Sabres, HOLD_LOSS_MS - 600000, c, "hold resumes for what is left");
+  // past the window: the normal rotation
+  c = nextCard(d, p, k, end + FINAL_HOLD_LOSS_S, ms);
+  assertCard(CardKind::Final, Team::Sabres, IDLE_FINAL_MS, c, "final 10 s after the hold");
+}
+
+// A final arriving while another game is live: today's peek slot (8.3), not a hold.
+void test_live_final_with_endts_takes_peek_slot_not_hold() {
+  const int64_t end = sat(21, 40);
+  KeptBoard k;
+  uint32_t ms = 1000;
+  setLiveHockey(k, Team::Amerks, false, ms);
+  setSabresFinal(k, true, end);
+  setBills(k, GameState::Pre, sun(13));
+  PhaseTracker p;
+  p.update(k, end + 10, ms);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).held);
+  TEST_ASSERT_TRUE(p.view(Team::Sabres).peek);
+  Card out[8];
+  int cursor = 0;
+  Team f = Team::Bills;
+  TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));
+  assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, out[0], "F amerks");
+  assertCard(CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, out[1], "final in the peek slot");
+  p.update(k, end + FINAL_PEEK_S, ms);
+  TEST_ASSERT_EQUAL(1, buildLivePlaylist(p, DEF_ORDER, ms, cursor, f, out));   // Amerks alone, in play
+}
+
+// A WIN replay while any game is live is recorded, not played; with nothing live it plays (SPEC 8.4).
+void test_queue_win_replay_recorded_while_live() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  BillsState pre = mockState();
+  pre.state = GameState::Pre;
+  HockeyState fin = hkEv("2026020481-final", "WIN");
+  fin.state = GameState::Post;
+  HockeyState none;
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(pre, hkNoEv(), none), M_SABRES, 0, false));   // primes
+  // the first WIN plays even with a live game (as before: 8.3 WIN animation, then the peek slot)
+  BillsState live = mockState();   // Bills "in"
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(live, fin, none), M_BILLS, 1000, false));
+  TEST_ASSERT_EQUAL(AnimId::WinSabres, q.currentAnim());
+  q.stop();
+  // +15 min, the Bills still live: r1 is recorded (persisted), never played
+  HockeyState r1 = fin;
+  snprintf(r1.eventId, sizeof r1.eventId, "%s", "2026020481-final-r1");
+  TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(live, r1, none), M_BILLS, 2000, false));
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL_STRING("2026020481-final-r1", st.id[(int)Team::Sabres]);
+  // the Bills game ends: r1 does not come back (already recorded)
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(pre, r1, none), M_SABRES, 3000, false));
+  // +30 min, nothing live: r2 plays, once
+  HockeyState r2 = fin;
+  snprintf(r2.eventId, sizeof r2.eventId, "%s", "2026020481-final-r2");
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(pre, r2, none), M_SABRES, 4000, false));
+  TEST_ASSERT_EQUAL(AnimId::WinSabres, q.currentAnim());
+  q.stop();
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(pre, r2, none), M_SABRES, 5000, false));
+  // an Amerks home game in progress (ATGAME) is not live: a replay plays
+  HockeyState atGame = hkNoEv("ht");
+  atGame.detail = false;
+  HockeyState r3 = fin;
+  snprintf(r3.eventId, sizeof r3.eventId, "%s", "2026020490-final-r1");
+  TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(pre, r3, atGame), M_SABRES, 6000, false));
 }
 
 int main() {
@@ -6807,17 +7056,17 @@ int main() {
   RUN_TEST(test_phase_hockey_detail_false_is_atgame);
   RUN_TEST(test_phase_live_break_and_bills_half);
   RUN_TEST(test_phase_final_until_0600_then_next);
-  RUN_TEST(test_phase_fresh_only_after_seen_transition);
-  RUN_TEST(test_phase_fresh_expires_after_3_min);
+  RUN_TEST(test_phase_hold_fallback_only_after_seen_transition);
+  RUN_TEST(test_phase_hold_fallback_tie_expires_after_20_min);
   RUN_TEST(test_phase_stale_after_3_min_without_fresh_block);
   RUN_TEST(test_phase_web_final_without_scores_skips_final);
   RUN_TEST(test_phase_no_clock_next_or_none);
   RUN_TEST(test_phase_live_early_rules);
-  RUN_TEST(test_phase_fresh_left_ms);
+  RUN_TEST(test_phase_hold_left_ms_fallback_win);
   RUN_TEST(test_idle_quiet_day_cycle_46s);
   RUN_TEST(test_idle_order_finals_today_atgame_next_clock);
   RUN_TEST(test_idle_pregame_focus_30min);
-  RUN_TEST(test_idle_fresh_final_holds_alone_3min);
+  RUN_TEST(test_idle_held_final_holds_alone_win_45min);
   RUN_TEST(test_idle_clock_only_60s_slogan_advances);
   RUN_TEST(test_idle_card_cut_when_phase_changes);
   RUN_TEST(test_idle_no_clock_shows_next_and_clock_cards);
@@ -6828,7 +7077,7 @@ int main() {
   RUN_TEST(test_live_break_handover_and_takeback);
   RUN_TEST(test_live_three_games_16_10_8);
   RUN_TEST(test_live_stale_counts_as_break_for_featuring);
-  RUN_TEST(test_live_fresh_final_takes_peek_slot_3min_then_leaves);
+  RUN_TEST(test_live_final_takes_peek_slot_3min_then_leaves);
   RUN_TEST(test_live_amerks_home_atgame_never_slotted);
   RUN_TEST(test_live_to_idle_when_last_game_ends);
   RUN_TEST(test_card_hockey_live_alternates_pp_then_clock);
@@ -6850,6 +7099,16 @@ int main() {
   RUN_TEST(test_evening_scene_table_and_synthetic_time);
   RUN_TEST(test_evening_8_8_card_sequence);
   RUN_TEST(test_evening_prime_for_scene_step);
+  RUN_TEST(test_final_hold_constants);
+  RUN_TEST(test_final_window_from_endts_boundaries);
+  RUN_TEST(test_final_window_fallback_without_endts_or_clock);
+  RUN_TEST(test_final_win_replay_id_and_live_board);
+  RUN_TEST(test_parse_end_ts);
+  RUN_TEST(test_phase_hold_from_endts_loss_and_win);
+  RUN_TEST(test_idle_after_hold_final_card_until_0600);
+  RUN_TEST(test_director_live_preempts_hold_then_resumes);
+  RUN_TEST(test_live_final_with_endts_takes_peek_slot_not_hold);
+  RUN_TEST(test_queue_win_replay_recorded_while_live);
   RUN_TEST(test_phase_live_early_skips_stale);
   RUN_TEST(test_director_first_tick_on_first_board);
   RUN_TEST(test_unfeatured_hold_then_restart_at_featured);

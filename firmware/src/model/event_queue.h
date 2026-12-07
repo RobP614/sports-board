@@ -9,6 +9,8 @@
 //    records its event id and never plays (a hockey goal id stays in the feed all game).
 //  - Source flip (7.2): a hockey block whose `src` changed since the last valid block records without playing.
 //  - detail:false (8.4, 8.6): never plays; its ids are recorded.
+//  - WIN replays (8.4, 8.5: `<id>-final-r1` / `-r2`, isWinReplayId): recorded without playing while any game on the
+//    board is live (boardHasLiveGame), so a replay never interrupts a live game; with nothing live they play.
 //  - Mocks (R7): play, dedupe on a per-team mock id, never persisted, never primed.
 //  - Queue: FIFO, at most one waiting per team; a newer event for a team already waiting replaces it in place.
 //  - The featured mask is read when an event STARTS (tail lengths, R6 hold), not when it is queued.
@@ -33,7 +35,7 @@ class TeamEventIdStore {
   virtual void save(Team t, const char *id) = 0;
 };
 
-// Recorded = the id was saved without playing (priming, source flip, detail:false, safe mode).
+// Recorded = the id was saved without playing (priming, source flip, detail:false, WIN replay while live, safe mode).
 enum class EventDecision : uint8_t { Ignored, Started, Queued, Recorded };
 
 // The last animation that finished on its own (not stop / skipAll). `featured` = its team was featured when it
@@ -95,7 +97,7 @@ class EventQueue {
     char id[EVENT_ID_LEN];
   };
 
-  EventDecision feedTeam(Team t, const TeamEvent &e, uint8_t featuredMask, uint32_t nowMs, bool mock);
+  EventDecision feedTeam(Team t, const TeamEvent &e, uint8_t featuredMask, uint32_t nowMs, bool mock, bool anyLive);
   bool noteRealBlock(int i, const char *src);
   void record(Team t, const char *id, bool mock);
   void dropQueued(Team t);

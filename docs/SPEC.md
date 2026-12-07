@@ -311,7 +311,7 @@ during the TV timeout after a Bills TD (`isRedZone` true, `possession` BUF, no s
 ### 7.5 Who decides what
 | Relay | Board |
 |---|---|
-| Current game per team; state mapping; `detail` | Phases (TODAY, FRESH, ATGAME), countdowns, 06:00 cutoff |
+| Current game per team; state mapping; `detail`; `endTs` | Phases (TODAY, held FINAL, ATGAME), the post-game hold, countdowns, 06:00 cutoff |
 | Priority `order` | Featured game from `order` + play/break, dwell times, rotation |
 | Period/clock/break/PP/shootout normalization | All pixels and fit rules (scorer, record, header label) |
 | Events and ids | Whether to animate (id change, boot priming, source flip), queueing |
@@ -342,7 +342,7 @@ without `now`, so every tagged release clears the switch.
 | `TODAY` | game today and 08:00 or later (`GAMEDAY_START_HOUR`) |
 | `LIVE` | `state:in` and `detail:true`; sub-phase `PLAY` or `BREAK` (intermission / halftime) |
 | `ATGAME` | `state:in` and `detail:false` (Amerks home; Amerks away with no live feed) |
-| `FINAL` | `state:post` until 06:00 next morning (`FINAL_UNTIL_HOUR`); `FRESH` for the first 3 minutes |
+| `FINAL` | `state:post` until 06:00 next morning (`FINAL_UNTIL_HOUR`); **held** until `endTs` + 20 min (loss / tie) or + 45 min (win), 8.5 |
 
 A `LIVE` block stale > 3 minutes keeps its screen, hides the clock, and counts as `BREAK` for featuring (`LIVE_STALE_MS`).
 Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (8.4) interrupt either.
@@ -350,7 +350,7 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 ### 8.2 Idle playlist (rebuilt each cycle)
 | # | Card | Dwell | Notes |
 |---|---|---|---|
-| 1 | `FINAL` cards, newest first | 10 s each | a `FRESH` final first holds the screen alone for 3 min (if nothing is live) |
+| 1 | `FINAL` cards, newest first | 10 s each | a held final first holds the screen alone for the rest of its hold (20 min loss / tie, 45 min win; 8.5) |
 | 2 | `TODAY` cards, soonest first | 15 s each | Bills = GAME DAY screen (split `BILLS` header, 5.5); hockey = next card in game-day form |
 | 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
@@ -371,7 +371,7 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 | 3 | `F` 16 s, second 10 s, third 8 s |
 - Break handover: an intermission/halftime in the top-priority game hands the 20 s slot to a game in play, and takes it back at the next card boundary after play resumes.
 - **Peeks are stills:** period + clock only (Bills peek: quarter + clock, red-zone rails on, no blinking bar, no down line); the featured screen keeps its alternation.
-- A final arriving while others are live: WIN animation if we won, then the final card takes that game's peek slot (8 s per cycle) for 3 min, then leaves until `F` is in a break or the board goes idle.
+- A final arriving while others are live: WIN animation if we won, then the final card takes that game's peek slot (8 s per cycle) for 3 min after its end (`FINAL_PEEK_S`), then leaves until `F` is in a break or the board goes idle; its post-game hold (8.5) applies only once nothing is live.
 - Hard cuts, no transition effects.
 
 ### 8.4 Events
@@ -389,16 +389,34 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
   (its 1.5 s tail) and then the clip as one event; the PAT id is what is persisted.
 - Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: last played event id per team in NVS (three keys).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
+- **WIN replays** (`-final-r1`, `-final-r2`, 7.2 / 8.5) play only when no game is `LIVE`; while one is, the replay id is recorded
+  (persisted like a played id) without playing, so it never interrupts a live game. The first `-final` plays as before.
 - No events for `detail:false` games.
 
 ### 8.5 Finals
-Hockey final alternates status A / B (4 s / 3 s). Linger: 3 min alone when fresh and nothing is live, then a 10 s idle card until
-06:00 next day; several finals each get a card, newest first. Bills final = existing still (`W 10-3`).
+Hockey final alternates status A / B (4 s / 3 s). Bills final = existing still (`W 10-3`). Several finals each get a card, newest
+first.
+
+**Post-game hold** (2026-12-06, Rob, all three teams; replaces the 3-min FRESH hold):
+- **Loss or tie:** the final holds the screen alone until `endTs` + 20 min (`FINAL_HOLD_LOSS_S`).
+- **Win:** until `endTs` + 45 min (`FINAL_HOLD_WIN_S`). The WIN celebration plays at the end of the game, then again at about
+  +15 and +30 min: the relay sends new ids `-final-r1` / `-final-r2` (7.2) and the board plays each once (dedup by id).
+- Then the final is the normal 10 s rotation card (8.2 #1) until 06:00 next day.
+- The hold applies only when nothing is `LIVE` (ATGAME is not live). A game going live during a hold wins at once; when nothing
+  is live again and the window has not run out, the hold resumes for what is left. Two held finals: the newest first, then the
+  other for what it has left.
+- Replays play only when nothing is live; while a game is live a replay is recorded (marked seen) without playing (8.4).
+- The window is timed from `endTs` on the device clock (relay `ts` / NTP), so a board that boots during it holds for what is
+  left; one that boots at +20 min may play `-final-r1` if nothing is live (a celebration: accepted). No `endTs` (older relay,
+  missing field) or no clock: the window runs from when this boot saw the change to `post`, as the old FRESH rule did (a final
+  already up at boot is then not held).
+- Amerks home games (`detail:false`): hold only, no WIN animation or replays (8.6).
 
 ### 8.6 Amerks home games (`detail:false`)
 At-game card, final only: game day shows the Amerks next card in game-day form (`GAME DAY` / `7:05 PM` / `HOME`); from the scheduled
 start until the final is known the phase is `ATGAME` (`roc_at_game`, 8 s in the idle rotation, never a live slot, so a Sabres or Bills
-game that night behaves as a single live game); then the normal final card until 06:00. **No live screen, no animations, no WIN animation.**
+game that night behaves as a single live game); then the final, held as in 8.5 (20 / 45 min), then the normal final card until
+06:00. **No live screen, no animations, no WIN animation or replays.**
 
 ### 8.7 Night
 22:00-07:00 brightness 30, rotation continues, cap 90 unchanged. A live game keeps day brightness at night, with one exception: a game that
@@ -414,7 +432,7 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 | 7:20 PM | Sabres score: SABRES GOAL! animation, Sabres screen with scorer 5 s, back to Amerks |
 | 7:45 PM | Amerks intermission, Sabres in play: Sabres 20 s, Amerks `END 1ST` 8 s |
 | 9:40 PM | Sabres win: WIN animation, final card in the peek slot 3 min, then Amerks alone |
-| 9:50 PM | Amerks final: 3 min alone, then idle: Amerks final 10 s -> Sabres final 10 s -> Bills game-day/next -> clock |
+| 9:50 PM | Amerks final (a loss): alone until 10:10 (20 min); the Sabres win (held to 10:25) then holds for what is left, its WIN replays at about 9:55 and 10:10 playing over the screen; then idle: Amerks final 10 s -> Sabres final 10 s -> Bills game-day/next -> clock |
 | 10:00 PM | dims to 30 |
 | 6:00 AM | finals drop; Bills GAME DAY from 8:00 AM |
 

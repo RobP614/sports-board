@@ -39,6 +39,7 @@ struct BillsState {
   char eventId[EVENT_ID_LEN] = "";   // 8.4: 40-byte id buffers everywhere
   char eventType[10] = "";   // TD FG SAFETY TAKEAWAY WIN or ""
   char eventKind[8] = "";    // optional (TAKEAWAY only): INT | FUMBLE; "" when missing/null (older relay)
+  int64_t endTs = 0;         // post only: epoch seconds the game ended (relay endTs), 0 = not sent (older relay)
 
   char nextDay[12] = "";     // "SUN 12/6"
   char nextTime[10] = "";    // "4:25 PM"

@@ -44,10 +44,11 @@ int append(Card out[8], int n, const Item *it, int m, CardKind kind, uint32_t dw
   return n;
 }
 
-// A live break list's "other" card: a non-fresh Final, Today or Next (a fresh Final is a participant, never "other").
+// A live break list's "other" card: a Final outside its peek window, Today or Next (a Final in its peek window is a
+// participant, never "other").
 bool isBreakOther(const Card &c, const PhaseTracker &p) {
   if (c.kind == CardKind::Today || c.kind == CardKind::Next) return true;
-  return c.kind == CardKind::Final && !p.view(c.team).fresh;
+  return c.kind == CardKind::Final && !p.view(c.team).peek;
 }
 
 Team nextTeam(Team t) { return (Team)(((int)t + 1) % 3); }
@@ -60,14 +61,14 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
   auto newestFirst = [](const TeamView &v) { return -v.postSince; };
   Item it[3];
 
-  // 1. Fresh final, nothing live: that card alone for the fresh time left.
+  // 1. Held final, nothing live: that card alone for the hold time left (8.5).
   if (!p.anyLive()) {
-    const int m = collect(p, Phase::Final, newestFirst, [](const TeamView &v) { return v.fresh && v.freshLeftMs; }, it);
+    const int m = collect(p, Phase::Final, newestFirst, [](const TeamView &v) { return v.held && v.holdLeftMs; }, it);
     if (m) {
       out[0] = Card();
       out[0].kind = CardKind::Final;
       out[0].team = it[0].team;
-      out[0].dwellMs = p.view(it[0].team).freshLeftMs;
+      out[0].dwellMs = p.view(it[0].team).holdLeftMs;
       return 1;
     }
   }
@@ -92,7 +93,7 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
 
 int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs, int &othersCursor, Team &featured,
                       Card out[8]) {
-  (void)nowMs;   // the fresh window comes from the tracker's latest update
+  (void)nowMs;   // the peek window comes from the tracker's latest update
   // The relay order, made a full permutation (a missing or repeated team is filled in Team order).
   Team ord[3];
   int no = 0;
@@ -121,7 +122,7 @@ int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs
   const Team F = ord[fi];
   featured = F;
 
-  // Participants after F: the other live teams in order, then fresh finals in order (8.3 final in the peek slot).
+  // Participants after F: the other live teams in order, then finals in their peek window (8.3 final in the peek slot).
   Team rest[2];
   bool restFinal[2];
   int nr = 0;
@@ -132,7 +133,7 @@ int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs
     }
   for (int i = 0; i < 3; i++) {
     const TeamView &v = p.view(ord[i]);
-    if (v.phase == Phase::Final && v.fresh) {
+    if (v.phase == Phase::Final && v.peek) {
       rest[nr] = ord[i];
       restFinal[nr++] = true;
     }
@@ -177,7 +178,7 @@ int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs
     c = Card();
     c.team = rest[i];
     c.kind = restFinal[i] ? CardKind::Final : CardKind::Peek;
-    if (restFinal[i] || nr == 1) c.dwellMs = LIVE2_PEEK_MS;   // a fresh final is always 8 s
+    if (restFinal[i] || nr == 1) c.dwellMs = LIVE2_PEEK_MS;   // a final in the peek slot is always 8 s
     else c.dwellMs = i == 0 ? LIVE3_SECOND_MS : LIVE3_THIRD_MS;
   }
   return 1 + nr;
@@ -208,8 +209,11 @@ int Director::buildPlaylist(bool live, const PhaseTracker &p, const Team order[3
 }
 
 const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs) {
+  // A hold ends early when a game goes live (live wins; the hold resumes for what is left once nothing is live) or
+  // when its window closed sooner than the dwell set at its start (e.g. the clock was set meanwhile).
+  const bool holdOver = holding_ && (p.anyLive() || !p.view(cur_.team).held);
   const bool boundary =
-      !started_ || restart_ || !cardFits(cur_, p) || (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
+      !started_ || restart_ || holdOver || !cardFits(cur_, p) || (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
   if (!boundary) return cur_;
 
   live_ = p.anyLive();
@@ -244,7 +248,7 @@ const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t n
       if (list_[i].kind == CardKind::Clock) list_[i].team = clockTeam_;
   }
 
-  holding_ = n_ == 1 && list_[0].kind == CardKind::Final;   // only the fresh-final case gives a lone Final card
+  holding_ = n_ == 1 && list_[0].kind == CardKind::Final;   // only the held-final case gives a lone Final card
   cur_ = list_[next];
   cardStartMs_ = nowMs;
   started_ = true;

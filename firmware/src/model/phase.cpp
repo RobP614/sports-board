@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "eastern.h"
+#include "final_hold.h"
 #include "../render/screens.h"
 
 namespace {
@@ -26,9 +27,9 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
     Track &tr = track_[i];
     v = TeamView();
 
-    bool valid, live = false, atGame = false, brk = false, noFinalCard = false;
+    bool valid, live = false, atGame = false, brk = false, noFinalCard = false, win = false;
     GameState st;
-    int64_t next;
+    int64_t next, endTs = 0;
     if (t == Team::Bills) {
       const BillsState &b = k.b.bills;
       valid = b.valid;
@@ -36,6 +37,8 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
       next = b.nextKickoff;
       live = st == GameState::In;
       brk = live && !strcmp(b.q, "HALF");
+      win = b.bufScore > b.oppScore;
+      endTs = b.endTs;
     } else {
       const HockeyState &h = hockeyOf(k.b, t);
       valid = h.valid;
@@ -45,6 +48,8 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
       atGame = st == GameState::In && !h.detail;
       brk = live && h.brk;
       noFinalCard = st == GameState::Post && !h.detail && h.usScore == 0 && h.oppScore == 0;   // R8
+      win = h.usScore > h.oppScore;
+      endTs = h.endTs;
     }
     if (!valid) continue;   // view stays invalid / None; tracking untouched
 
@@ -52,16 +57,16 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
     if (st == GameState::Post) {
       if (tr.seen && tr.prev != GameState::Post) {   // R3: change seen in this boot
         tr.postSince = now;
-        tr.freshAtMs = nowMs ? nowMs : 1;
-      } else if (!tr.seen) {                         // already post at the first update: not fresh
+        tr.seenEndMs = nowMs ? nowMs : 1;
+      } else if (!tr.seen) {                         // already post at the first update: no fallback hold
         tr.postSince = now;
-        tr.freshAtMs = 0;
+        tr.seenEndMs = 0;
       } else if (tr.postSince == 0) {                // first seen without a clock
         tr.postSince = now;
       }
     } else {
       tr.postSince = 0;
-      tr.freshAtMs = 0;
+      tr.seenEndMs = 0;
     }
     if (st == GameState::Pre || st == GameState::None) tr.curStart = next;   // R4
     else if (st == GameState::In && (!tr.seen || tr.prev == GameState::Post)) tr.curStart = 0;   // unknown start
@@ -83,9 +88,9 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
     v.start = next;
     if (st == GameState::Post && !noFinalCard && finalShownAt(tr.postSince, now)) {
       v.phase = Phase::Final;
-      const uint32_t age = (uint32_t)(nowMs - tr.freshAtMs);
-      v.fresh = tr.freshAtMs != 0 && age < FINAL_FRESH_MS;
-      v.freshLeftMs = v.fresh ? FINAL_FRESH_MS - age : 0;
+      v.holdLeftMs = finalWindowLeftMs(endTs, now, tr.seenEndMs, nowMs, finalHoldS(win));
+      v.held = v.holdLeftMs > 0;
+      v.peek = finalWindowLeftMs(endTs, now, tr.seenEndMs, nowMs, FINAL_PEEK_S) > 0;
       continue;
     }
     v.phase = nextPhase(next, now);

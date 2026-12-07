@@ -51,6 +51,7 @@ bool parseHockeyObject(JsonObjectConst root, HockeyState &out) {
   copyStr(s.eventType, sizeof s.eventType, root["event"]["type"] | "");
   copyStr(s.who, sizeof s.who, root["event"]["who"] | "");
   copyStr(s.fin, sizeof s.fin, root["fin"] | "");
+  s.endTs = readEndTs(root["endTs"]);
 
   if (root["next"].is<JsonObjectConst>()) {
     s.hasNext = true;

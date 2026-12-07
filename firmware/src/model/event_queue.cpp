@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "final_hold.h"
+
 static bool eq(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 
 static void copyId(char *dst, size_t n, const char *src) {
@@ -126,10 +128,12 @@ void EventQueue::startPending(const Pending &p, uint8_t featuredMask, uint32_t n
   startAnim(p.anim, p.team, featured, nowMs, tail);
 }
 
-EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredMask, uint32_t nowMs, bool mock) {
+EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredMask, uint32_t nowMs, bool mock,
+                                   bool anyLive) {
   const int i = (int)t;
   if (!e.valid) return EventDecision::Ignored;   // missing / bad block: does not prime either
   bool recordOnly = e.noPlay;
+  if (anyLive && isWinReplayId(e.id)) recordOnly = true;   // 8.4: a WIN replay never interrupts a live game
   if (!mock && noteRealBlock(i, e.src)) recordOnly = true;   // R7: mocks never prime, never touch src tracking
   if (!hasEvent(e)) return EventDecision::Ignored;
   const char *id = e.id;
@@ -169,6 +173,7 @@ EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredM
 EventDecision EventQueue::onBoard(const KeptBoard &k, uint8_t featuredMask, uint32_t nowMs, bool mock) {
   update(featuredMask, nowMs);
   EventDecision best = EventDecision::Ignored;
+  const bool anyLive = boardHasLiveGame(k);
   bool seen[3] = {false, false, false};
   for (int n = 0; n < 3; n++) {   // relay order: events arriving in the same poll queue in display priority
     const Team t = k.b.order[n];
@@ -176,7 +181,7 @@ EventDecision EventQueue::onBoard(const KeptBoard &k, uint8_t featuredMask, uint
     if (i < 0 || i > 2 || seen[i]) continue;
     seen[i] = true;
     const TeamEvent e = teamEvent(k, t);
-    const EventDecision d = feedTeam(t, e, featuredMask, nowMs, mock);
+    const EventDecision d = feedTeam(t, e, featuredMask, nowMs, mock, anyLive);
     if (d != EventDecision::Ignored && log_) log_(t, e.type, e.id, d);
     if (strength(d) > strength(best)) best = d;
   }

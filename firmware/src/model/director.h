@@ -20,7 +20,8 @@ inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && 
 // AtGame, IDLE_ATGAME_MS; Next soonest first, IDLE_NEXT_MS; the Clock card (team = clockTeam), IDLE_CLOCK_MS, or
 // CLOCK_ONLY_MS when it is the only card. Ties keep Team order (Bills, Sabres, Amerks). Live teams get no idle card.
 // Special cases, checked in this order:
-//   1. A fresh final with nothing live: that Final card alone, dwell = its freshLeftMs (newest postSince if several).
+//   1. A held final (8.5) with nothing live: that Final card alone, dwell = its holdLeftMs (newest postSince if several;
+//      when it ends the next held one, if any, holds for what it has left).
 //   2. Pre-game focus: any Today team whose start is ahead by at most PREGAME_FOCUS_S (needs a clock): only those
 //      teams' Today cards, soonest first, IDLE_TODAY_MS each.
 int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[8]);
@@ -29,16 +30,17 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
 // `order` = the relay's team order (a missing or repeated team is filled in Team order).
 //   F (featured, written to `featured`): the first team in `order` that is LIVE and in play (not brk, not stale);
 //   if none is in play, the first LIVE team in `order`. Stale counts as a break (8.1).
-//   Participants: LIVE teams, then teams whose final is fresh (R3) - always after the live ones. ATGAME teams never
+//   Participants: LIVE teams, then teams whose final is in its peek window (view.peek, FINAL_PEEK_S after the end) -
+//   always after the live ones. ATGAME teams never
 //   take a slot (8.6, R5).
 //   1 participant, F in play:  [Live F LIVE_HOLD_MS] (the list repeats, so F holds the screen).
 //   1 participant, F in break: [Live F LIVE_BREAK_F_MS, other LIVE_BREAK_OTHER_MS]; "other" = othersCursor-th
 //                              (modulo, written back in range) of the other teams' Final (newest first), Today and
 //                              Next (soonest first) cards. No clock, no AtGame. No other card: F holds as in play.
-//   2 participants:            [Live F LIVE2_F_MS, Peek LIVE2_PEEK_MS or fresh Final LIVE2_PEEK_MS].
+//   2 participants:            [Live F LIVE2_F_MS, Peek LIVE2_PEEK_MS or peek-window Final LIVE2_PEEK_MS].
 //   3 participants:            [Live F LIVE3_F_MS, second LIVE3_SECOND_MS, third LIVE3_THIRD_MS], second and third in
-//                              `order` with Final cards last; a fresh Final card is always LIVE2_PEEK_MS (8 s).
-// The Director advances othersCursor once per cycle (at the wrap of a break list). nowMs is unused (the fresh
+//                              `order` with Final cards last; a peek-window Final card is always LIVE2_PEEK_MS (8 s).
+// The Director advances othersCursor once per cycle (at the wrap of a break list). nowMs is unused (the peek
 // window comes from the tracker); kept for the interface.
 int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs, int &othersCursor, Team &featured,
                       Card out[8]);
@@ -49,16 +51,18 @@ bool cardFits(const Card &c, const PhaseTracker &p);
 
 class Director {
  public:
-  // Call every loop after p.update(..., nowMs) (fresh-final dwell comes from the tracker's latest update).
+  // Call every loop after p.update(..., nowMs) (the held-final dwell comes from the tracker's latest update).
   // Boundary algorithm (deterministic):
-  //   1. The current card ends when nowMs - cardStartMs >= dwellMs, or at once when it no longer fits (cardFits).
+  //   1. The current card ends when nowMs - cardStartMs >= dwellMs, or at once when it no longer fits (cardFits), or,
+  //      for a held final, at once when a team goes LIVE or its hold window closed (8.5: live wins; the hold resumes
+  //      for what is left at the first boundary with nothing live).
   //   2. At a boundary the playlist is rebuilt for the mode: live if p.anyLive(), idle otherwise.
   //   3. The next card is the one after the card just shown in the new list; index 0 if not found or on wrap.
   //   4. Idle mode: wrapping to index 0 advances clockTeam Bills -> Sabres -> Amerks -> Bills; when the clock card
   //      is the only card, every new clock card advances it.
   //   5. restartAtFeatured(): the next tick is a boundary starting at index 0.
   //   6. The mode changes only at a boundary (so at once if the current card no longer fits).
-  //   7. After a fresh-final hold (SPEC 8.2 #1 / 8.8 9:50 PM) the rebuilt list starts at index 0, so the held final
+  //   7. After a held-final card (SPEC 8.2 #1 / 8.8 9:50 PM) the rebuilt list starts at index 0, so the held final
   //      gets its normal 10 s Final card; this is not a cycle wrap (clockTeam does not advance).
   //   8. Live mode: F comes from buildLivePlaylist and changes only at a boundary; clockTeam never advances. After a
   //      live hold card (LIVE_HOLD_MS) the rebuilt list starts at index 0 (not a wrap). In a break list
@@ -85,7 +89,7 @@ class Director {
   uint32_t cardStartMs_ = 0;
   bool started_ = false;
   bool restart_ = false;
-  bool holding_ = false;   // the card on screen is a fresh-final hold (the list was that Final card alone)
+  bool holding_ = false;   // the card on screen is a held final (the list was that Final card alone)
   bool live_ = false;
   Team featured_ = Team::Bills;
   Team clockTeam_ = Team::Bills;

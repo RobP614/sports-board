@@ -230,7 +230,9 @@ static void printTeamLine(Team t, uint32_t nowMs) {
     n += snprintf(line + n, sizeof line - n, " next=%s %s", bills ? b.nextDay : h->nextDay,
                   bills ? b.nextTime : h->nextTime);
   }
-  if (n < (int)sizeof line) snprintf(line + n, sizeof line - n, " phase=%s%s", phaseName(v.phase), v.stale ? " (stale)" : "");
+  if (n < (int)sizeof line)
+    n += snprintf(line + n, sizeof line - n, " phase=%s%s", phaseName(v.phase), v.stale ? " (stale)" : "");
+  if (v.held && n < (int)sizeof line) snprintf(line + n, sizeof line - n, " hold=%us", (unsigned)(v.holdLeftMs / 1000));
   Con.println(line);
 }
 
@@ -705,7 +707,7 @@ static void drawNormal() {
   const KeptBoard &kb = eveningOn ? eveningKept : board;
   curBoard = &kb;
 
-  // Phases, then the director (the fresh-final dwell is read from the tracker's latest update).
+  // Phases, then the director (the held-final dwell is read from the tracker's latest update).
   tracker.update(kb, now, ms);
   const Card card = director.tick(tracker, kb.b.order, now, ms);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {

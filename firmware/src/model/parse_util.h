@@ -1,5 +1,6 @@
 #pragma once
 // Small helpers shared by the relay block parsers (header-only, internal to src/model).
+#include <ArduinoJson.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -23,4 +24,11 @@ static inline uint32_t parseHex(const char *s, uint32_t def) {
   unsigned long v = strtoul(s, &end, 16);
   if (!end || *end) return def;
   return (uint32_t)v;
+}
+
+// Optional "endTs" (SPEC 7.1): a positive integer epoch; missing, null, wrongly typed or <= 0 gives 0 (not sent).
+static inline int64_t readEndTs(JsonVariantConst v) {
+  if (!v.is<int64_t>()) return 0;
+  const int64_t t = v.as<int64_t>();
+  return t > 0 ? t : 0;
 }
