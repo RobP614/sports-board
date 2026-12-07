@@ -1,7 +1,9 @@
 /** Bundled fixtures served by GET /bills?mock=<name> (dev only; see ALLOW_MOCK). Names = file names in test/fixtures/cases. */
 import type { BillsInputs } from "./types";
 
+import bills2pt from "../test/fixtures/cases/bills-2pt.json";
 import billsFg from "../test/fixtures/cases/bills-fg.json";
+import billsPat from "../test/fixtures/cases/bills-pat.json";
 import billsSafety from "../test/fixtures/cases/bills-safety.json";
 import billsTd from "../test/fixtures/cases/bills-td.json";
 import billsTdOld from "../test/fixtures/cases/bills-td-old.json";
@@ -32,7 +34,9 @@ export interface MockCase extends BillsInputs {
 }
 
 export const MOCKS: Record<string, MockCase> = {
+  "bills-2pt": bills2pt as MockCase,
   "bills-fg": billsFg as MockCase,
+  "bills-pat": billsPat as MockCase,
   "bills-safety": billsSafety as MockCase,
   "bills-td": billsTd as MockCase,
   "bills-td-old": billsTdOld as MockCase,

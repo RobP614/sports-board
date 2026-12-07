@@ -10,12 +10,17 @@
 #include "bills_state.h"
 #include "hockey_state.h"
 
-// event.type + optional event.kind -> animation. TAKEAWAY: kind INT -> "PICKED OFF", FUMBLE -> "FUMBLE",
+// event.type + optional event.kind -> animation. PAT -> ExtraPoint, 2PT -> TwoPoint. TAKEAWAY: kind INT -> "PICKED OFF", FUMBLE -> "FUMBLE",
 // missing/unknown kind -> generic "TAKEAWAY". AnimId::None for unknown types.
 AnimId animForEvent(const char *type, const char *kind);
-// Serial `a <type>`: td | fg | safety | int | fumble | take | win. AnimId::None if unknown.
+// Serial `a <type>`: td | pat | 2pt | fg | safety | int | fumble | take | win. AnimId::None if unknown.
 AnimId animForCommand(const char *arg);
 const Anim *animFor(AnimId id);   // nullptr for None
+// PAT / 2PT event ids are the TD play id + "-pat" / "-2pt" (SPEC 7.1.1). Writes that TD id into `out` and returns true
+// for such an id; false (out = "") otherwise.
+bool patTdId(const char *id, char *out, size_t n);
+// PAT / 2PT clips (ExtraPoint / TwoPoint).
+bool isPatAnim(AnimId id);
 // Word on the takeaway screen for a kind ("PICKED OFF" / "FUMBLE" / "TAKEAWAY").
 const char *takeawayWord(const char *kind);
 

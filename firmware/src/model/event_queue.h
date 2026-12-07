@@ -12,6 +12,9 @@
 //  - Mocks (R7): play, dedupe on a per-team mock id, never persisted, never primed.
 //  - Queue: FIFO, at most one waiting per team; a newer event for a team already waiting replaces it in place.
 //  - The featured mask is read when an event STARTS (tail lengths, R6 hold), not when it is queued.
+//  - Bills PAT / 2PT (id = TD id + "-pat" / "-2pt"): when the board never played or recorded that TD (its id is not the
+//    last id, e.g. ESPN logged the TD late and the relay only ever sent the PAT, or the TD was still waiting in the queue),
+//    the touchdown animation plays first (its own 1.5 s tail), then the PAT clip, as one event. The PAT id is persisted.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -43,7 +46,7 @@ struct EventEnd {
   uint32_t endMs = 0;
 };
 
-// Unfeatured Bills touchdown tail (8.4: "tail 5 s").
+// Unfeatured Bills touchdown / PAT / 2PT tail (8.4: "tail 5 s").
 constexpr uint16_t TD_TAIL_UNFEATURED_MS = 5000;
 
 class EventQueue {
@@ -72,6 +75,7 @@ class EventQueue {
   AnimPos position(uint32_t nowMs) const;
   Team currentTeam() const { return team_; }
   AnimId currentAnim() const { return anim_; }
+  AnimId chainedAnim() const { return next_; }   // the PAT clip waiting behind a TD-first touchdown (None otherwise)
 
   const EventEnd &lastEnd() const { return lastEnd_; }
   const char *lastPlayedId(Team t) const { return lastId_[(int)t]; }
@@ -87,6 +91,7 @@ class EventQueue {
     Team team;
     AnimId anim;
     bool mock;
+    bool tdFirst;   // PAT / 2PT whose TD was never seen: play the touchdown first
     char id[EVENT_ID_LEN];
   };
 
@@ -113,5 +118,7 @@ class EventQueue {
   bool featured_ = false;
   uint32_t startMs_ = 0;
   uint16_t tailMs_ = 0;   // dynamic tail override for the current animation (0 = Anim::tailMs)
+  AnimId next_ = AnimId::None;   // TD-first: the PAT clip that starts when the touchdown ends
+  uint16_t nextTail_ = 0;
   EventEnd lastEnd_;
 };

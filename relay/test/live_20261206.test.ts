@@ -1,6 +1,6 @@
 /** Real ESPN bodies captured during BUF @ NE (401873105) on 2026-12-06; see fixtures/espn-live-20261206/README.md. */
 import { describe, expect, it } from "vitest";
-import { buildBills, redZoneOver, redZonePlay } from "../src/map";
+import { PAT_WINDOW_S, buildBills, redZoneOver, redZonePlay } from "../src/map";
 import { expectValidContract } from "./helpers";
 import type { Json } from "../src/types";
 
@@ -83,5 +83,26 @@ describe("real live captures 2026-12-06: brk", () => {
       expect(out.spot).toBe("NE 5");
       expect(out.redzone).toBe(true); // a timeout inside the 20 does not end the red zone
     }
+  });
+});
+
+describe("real live captures 2026-12-06: PAT", () => {
+  const tdWall = Date.parse("2026-12-06T23:30:22Z"); // wallclock of TD play 4018731052718
+
+  it("183104: no PAT (this summary lags the scoreboard: the TD play is not in it yet)", () => {
+    const out = buildBills({ scoreboard: sb183104, summary: sum183104 }, at("183104"));
+    expect(out.event).toBeNull();
+  });
+
+  it("183137: the TD play text ends at TOUCHDOWN. -> TD event; no PAT from it at any time", () => {
+    expect(buildBills({ scoreboard: sb183137, summary: sum183137 }, at("183137")).event).toEqual({ id: "4018731052718", type: "TD" });
+    expect(buildBills({ scoreboard: sb183137, summary: sum183137 }, tdWall + 300_000).event).toBeNull();
+  });
+
+  it("183445: the summary's TD play now carries the extra point -> PAT event 4018731052718-pat", () => {
+    const out = buildBills({ scoreboard: sb183445, summary: sum183445 }, at("183445"));
+    expect(at("183445") - tdWall).toBeGreaterThan(240_000); // past the TD's own window
+    expect(out.event).toEqual({ id: "4018731052718-pat", type: "PAT" });
+    expect(buildBills({ scoreboard: sb183445, summary: sum183445 }, tdWall + (PAT_WINDOW_S + 1) * 1000).event).toBeNull();
   });
 });

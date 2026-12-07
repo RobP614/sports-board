@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_WINDOW_S, breakOf, buildBills, emptyResponse, findNextGame, redZoneOver } from "../src/map";
+import { EVENT_WINDOW_S, PAT_WINDOW_S, breakOf, buildBills, emptyResponse, findNextGame, patOf, redZoneOver } from "../src/map";
 import { caseByName, cases, expectValidContract } from "./helpers";
 import type { Case } from "./helpers";
 import type { Json } from "../src/types";
@@ -25,7 +25,7 @@ describe("fixture cases", () => {
       [
         "pregame-gameday", "pregame-week", "live-bills-ball", "live-opp-ball", "redzone", "redzone-after-fg", "redzone-after-td", "opp-redzone", "halftime", "bills-td",
         "bills-td-old", "bills-fg", "bills-safety", "takeaway-int", "takeaway-fumble", "opp-td", "opp-int", "overtime", "final-win",
-        "final-loss", "bye-week", "summary-missing", "brk-tv", "brk-to-opp",
+        "final-loss", "bye-week", "summary-missing", "brk-tv", "brk-to-opp", "bills-pat", "bills-2pt",
       ].sort(),
     );
   });
@@ -307,7 +307,17 @@ describe("real ESPN summaries (BUF @ HOU 401872660)", () => {
   const plusS = (iso: string, s: number) => new Date(Date.parse(iso) + s * 1000).toISOString();
 
   it("Bills passing TD (real play 4018726601885) 30 s after its wallclock", () => {
-    expect(at(summaryHou, "401872660", plusS("2026-09-13T18:22:12Z", 30)).event).toEqual({ id: "4018726601885", type: "TD" });
+    // This summary was saved after the game, so the TD play already carries its extra point: the PAT (newer than its TD)
+    // is announced. Live, ESPN adds the PAT sentence ~3 min later, so the TD goes out first (see live_20261206.test.ts).
+    expect(at(summaryHou, "401872660", plusS("2026-09-13T18:22:12Z", 30)).event).toEqual({ id: "4018726601885-pat", type: "PAT" });
+    const noPat = structuredClone(summaryHou) as Json;
+    for (const d of noPat.drives.previous)
+      for (const p of d.plays)
+        if (p.id === "4018726601885") {
+          p.text = p.text.replace(/TOUCHDOWN\..*$/, "TOUCHDOWN.");
+          delete p.pointAfterAttempt; // as first logged: "Not Available"
+        }
+    expect(at(noPat, "401872660", plusS("2026-09-13T18:22:12Z", 30)).event).toEqual({ id: "4018726601885", type: "TD" });
   });
 
   it("Bills field goal (real play 401872660449)", () => {
@@ -330,7 +340,8 @@ describe("real ESPN summaries (BUF @ HOU 401872660)", () => {
 
   it("opponent scores and own-fumble recoveries are not events", () => {
     // HOU TD 4018726602081 at 18:29:35Z, Bills own fumble recovery 4018726603768 at 19:49:30Z
-    expect(at(summaryHou, "401872660", plusS("2026-09-13T18:29:35Z", 10)).event).toBeNull();
+    // 443 s after the Bills TD: its PAT (600 s window) is still the newest Bills event, never the HOU TD.
+    expect(at(summaryHou, "401872660", plusS("2026-09-13T18:29:35Z", 10)).event).toEqual({ id: "4018726601885-pat", type: "PAT" });
     expect(at(summaryHou, "401872660", plusS("2026-09-13T19:49:30Z", 10)).event).toBeNull();
   });
 
@@ -446,5 +457,94 @@ describe("brk (stoppage label)", () => {
   it("breakOf tolerates missing input", () => {
     expect(breakOf(null, "NE")).toBeUndefined();
     expect(breakOf({ lastPlay: { type: { text: "Timeout" }, text: "Timeout #1 by NE" } }, "")).toBeUndefined();
+  });
+});
+
+describe("PAT / 2PT events", () => {
+  const tdText = "J.Allen pass deep right to K.Coleman for 31 yards, TOUCHDOWN.";
+  /** bills-td with the TD play's text replaced (drives and scoringPlays); wallclock 23:09:00Z. */
+  const withTdText = (text: string, scoringText = text) => {
+    const c = caseByName("bills-td");
+    for (const d of c.summary.drives.previous) for (const p of d.plays) if (p.id === "401873105640") p.text = text;
+    c.summary.scoringPlays[0].text = scoringText;
+    return c;
+  };
+  const tdWall = Date.parse("2026-12-06T23:09:00Z");
+
+  it("patOf: good kicks and successful conversions only", () => {
+    expect(patOf(`${tdText} T.Bass extra point is GOOD, Center-R.Ferguson, Holder-S.Martin.`)).toBe("PAT");
+    expect(patOf("Dalton Kincaid 7 Yd pass from Josh Allen (Tyler Bass Kick)")).toBe("PAT");
+    expect(patOf(`${tdText} TWO-POINT CONVERSION ATTEMPT. J.Cook rushes up the middle. ATTEMPT SUCCEEDS.`)).toBe("2PT");
+    expect(patOf("James Cook 2 Yd Run (Josh Allen Pass to Khalil Shakir for Two-Point Conversion)")).toBe("2PT");
+    for (const bad of [
+      tdText,
+      `${tdText} T.Bass extra point is No Good, Wide Right, Center-R.Ferguson, Holder-S.Martin.`,
+      `${tdText} T.Bass extra point is BLOCKED (C.Barmore), Center-R.Ferguson.`,
+      `${tdText} TWO-POINT CONVERSION ATTEMPT. J.Allen pass to K.Shakir is incomplete. ATTEMPT FAILS.`,
+      "Dalton Kincaid 7 Yd pass from Josh Allen (Kick failed)",
+      "James Cook 2 Yd Run (Two-Point Pass Conversion Failed)",
+      `${tdText} T.Bass extra point is Aborted.`,
+      "",
+    ])
+      expect(patOf(bad), bad).toBeNull();
+    // pointAfterAttempt is the fallback when the text says nothing about the try
+    expect(patOf(tdText, { id: "61", text: "Extra Point Good", value: 1 })).toBe("PAT");
+    expect(patOf(tdText, { id: "15", text: "Two Point Pass", value: 2 })).toBe("2PT");
+    expect(patOf(tdText, { id: "15", text: "Two Point Pass", value: 0 })).toBeNull();
+    expect(patOf(tdText, { id: "0", text: "Not Available" })).toBeNull();
+    expect(patOf(`${tdText} T.Bass extra point is No Good.`, { id: "61", text: "Extra Point Good", value: 1 })).toBeNull(); // text first
+        // Only the text after the last TOUCHDOWN counts: a blocked punt returned for a TD still has a good kick.
+    expect(patOf("T.Morstead punt is BLOCKED by T.Johnson, recovered by BUF-T.Johnson, TOUCHDOWN. T.Bass extra point is GOOD.")).toBe("PAT");
+  });
+
+  it("the PAT replaces its TD once ESPN appends it, with its own 600 s window from the TD wallclock", () => {
+    const c = withTdText(`${tdText} T.Bass extra point is GOOD, Center-R.Ferguson, Holder-S.Martin.`);
+    expect(run(c, tdWall + 60_000).event).toEqual({ id: "401873105640-pat", type: "PAT" });
+    expect(run(c, tdWall + (EVENT_WINDOW_S + 60) * 1000).event).toEqual({ id: "401873105640-pat", type: "PAT" }); // TD alone would be gone
+    expect(run(c, tdWall + PAT_WINDOW_S * 1000).event).toEqual({ id: "401873105640-pat", type: "PAT" });
+    expect(run(c, tdWall + (PAT_WINDOW_S + 1) * 1000).event).toBeNull();
+    expect(run(withTdText(tdText), tdWall + 60_000).event).toEqual({ id: "401873105640", type: "TD" });
+  });
+
+  it("a failed try gives no event beyond the TD", () => {
+    const failed = withTdText(`${tdText} T.Bass extra point is No Good, Wide Left.`, "x (Kick failed)");
+    expect(run(failed, tdWall + 60_000).event).toEqual({ id: "401873105640", type: "TD" });
+    expect(run(failed, tdWall + 300_000).event).toBeNull();
+  });
+
+  it("pointAfterAttempt on the TD play is the fallback", () => {
+    const c = withTdText(tdText);
+    for (const d of c.summary.drives.previous)
+      for (const p of d.plays) if (p.id === "401873105640") p.pointAfterAttempt = { id: "61", text: "Extra Point Good", value: 1 };
+    expect(run(c, tdWall + 60_000).event).toEqual({ id: "401873105640-pat", type: "PAT" });
+  });
+
+  it("the scoringPlays text is used only when the TD play is missing from the drives", () => {
+    const c = withTdText(tdText, "Keon Coleman 31 Yd pass from Josh Allen (Tyler Bass Kick)");
+    expect(run(c, tdWall + 60_000).event).toEqual({ id: "401873105640", type: "TD" }); // drive text wins
+    c.summary.drives.previous[0].plays = c.summary.drives.previous[0].plays.filter((p: Json) => p.id !== "401873105640");
+    expect(run(c, tdWall + 60_000).event).toMatchObject({ id: "401873105640-pat", type: "PAT" });
+  });
+
+  it("any later Bills event beats the PAT", () => {
+    const c = withTdText(`${tdText} T.Bass extra point is GOOD.`);
+    const now = tdWall + 200_000;
+    const fg = {
+      id: "401873105700", sequenceNumber: "70000", type: { id: "59", text: "Field Goal Good" }, text: "FG", scoringPlay: true,
+      wallclock: new Date(now - 10_000).toISOString().replace(/\.\d+Z$/, "Z"), start: { team: { id: "2" } }, end: { team: { id: "2" } },
+      scoringType: { name: "field-goal" },
+    };
+    c.summary.drives.current.plays.push(fg);
+    c.summary.scoringPlays.push({ id: fg.id, type: fg.type, team: { id: "2" }, scoringType: fg.scoringType });
+    expect(run(c, now).event).toEqual({ id: "401873105700", type: "FG" });
+  });
+
+  it("only for a Bills touchdown, and never from the lastPlay fallback", () => {
+    expect(run(caseByName("opp-td")).event).toBeNull(); // NE TD with a good PAT
+    const c = caseByName("summary-missing");
+    c.scoreboard.events[0].competitions[0].situation.lastPlay = {
+      id: "77", type: { text: "Passing Touchdown" }, team: { id: "2" }, text: "x, TOUCHDOWN. T.Bass extra point is GOOD.",
+    };
+    expect(run(c).event).toEqual({ id: "77", type: "TD" });
   });
 });

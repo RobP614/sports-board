@@ -171,7 +171,7 @@ static void printHelp() {
   Con.println("  m <name>   show a relay mock board: a Bills case, or team=case tokens that compose,");
   Con.println("             e.g. m roc=live_away sabres=live (teams: bills sabres roc);");
   Con.println("             m list = the three case tables, m live = back to real data");
-  Con.println("  a <type>   play an animation now: td | fg | safety | int | fumble | take | win");
+  Con.println("  a <type>   play an animation now: td | pat | 2pt | fg | safety | int | fumble | take | win");
   Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
   Con.println("  E          scripted overlap evening (SPEC 8.8, ten scenes, ~5 min, mock: nothing saved);");
@@ -442,7 +442,7 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u" or "u!"
   if (line[0] == 'a') {
     const AnimId id = animForCommand(arg);
     if (id == AnimId::None) {
-      Con.println("usage: a <td|fg|safety|int|fumble|take|win>");
+      Con.println("usage: a <td|pat|2pt|fg|safety|int|fumble|take|win>");
     } else if (healthSafeMode()) {
       Con.println("safe mode: animations are off");
     } else if (eveningOn) {

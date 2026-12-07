@@ -1735,6 +1735,169 @@ static void test_queue_nvs_keys_per_team() {
   TEST_ASSERT_EQUAL(EventDecision::Queued, lastD);
 }
 
+// ------------------------------------------------------------------ PAT / 2PT clips
+static void test_pat_mapping_and_ids() {
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, animForEvent("PAT", ""));
+  TEST_ASSERT_EQUAL(AnimId::TwoPoint, animForEvent("2PT", ""));
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, animForCommand("pat"));
+  TEST_ASSERT_EQUAL(AnimId::TwoPoint, animForCommand("2pt"));
+  TEST_ASSERT_EQUAL(AnimId::None, animForEvent("XP", ""));
+  char td[EVENT_ID_LEN];
+  TEST_ASSERT_TRUE(patTdId("4018731052718-pat", td, sizeof td));
+  TEST_ASSERT_EQUAL_STRING("4018731052718", td);
+  TEST_ASSERT_TRUE(patTdId("401873105640-2pt", td, sizeof td));
+  TEST_ASSERT_EQUAL_STRING("401873105640", td);
+  TEST_ASSERT_FALSE(patTdId("4018731052718", td, sizeof td));
+  TEST_ASSERT_EQUAL_STRING("", td);
+  TEST_ASSERT_FALSE(patTdId("-pat", td, sizeof td));
+  TEST_ASSERT_FALSE(patTdId("401-final", td, sizeof td));
+  TEST_ASSERT_FALSE(patTdId(nullptr, td, sizeof td));
+  char small[5];
+  TEST_ASSERT_TRUE(patTdId("123456789-pat", small, sizeof small));   // truncates safely
+  TEST_ASSERT_EQUAL_STRING("1234", small);
+  // Both clips end on the live screen (dynamic tail, 1.5 s like the touchdown) and match their GIF tails.
+  static Frame f;
+  const struct { AnimId id; const uint8_t *last; int score; } w[] = {
+      {AnimId::ExtraPoint, EXPECTED_extra_point_last, 28}, {AnimId::TwoPoint, EXPECTED_two_point_last, 29}};
+  for (const auto &x : w) {
+    const Anim *a = animFor(x.id);
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_EQUAL(AnimTail::Live, a->tail);
+    TEST_ASSERT_EQUAL(1500, a->tailMs);
+    TEST_ASSERT_TRUE(isPatAnim(x.id));
+    const DemoStep *st = nullptr;
+    for (int i = 0; i < demoStepCount(); i++)
+      if (demoStep(i).anim == x.id) st = &demoStep(i);
+    TEST_ASSERT_NOT_NULL(st);
+    BillsState ds;
+    SelectInput di;
+    demoPrepare(*st, 0, ds, di);
+    TEST_ASSERT_EQUAL(x.score, ds.bufScore);
+    renderAnimTail(f, AnimTail::Live, ds, di);
+    assertFrameEquals(x.last, f, a->name);
+  }
+  TEST_ASSERT_EQUAL_UINT32(1360, animBakedMs(*animFor(AnimId::ExtraPoint)));
+  TEST_ASSERT_EQUAL_UINT32(1480, animBakedMs(*animFor(AnimId::TwoPoint)));
+  TEST_ASSERT_FALSE(isPatAnim(AnimId::Touchdown));
+}
+
+// The board saw the TD: the PAT plays alone.
+static void test_queue_pat_after_seen_td() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  primeBills(q);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718", "TD"), 1000, false));
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
+  const uint32_t tdEnd = 1000 + animTotalMs(*animFor(AnimId::Touchdown));
+  q.update(M_BILLS, tdEnd);
+  TEST_ASSERT_FALSE(q.active());
+  // ~3 min later ESPN appends the extra point: the relay sends <td>-pat.
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718-pat", "PAT"), 200000, false));
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::None, q.chainedAnim());
+  TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[(int)Team::Bills]);
+  const uint32_t patTotal = animTotalMs(*animFor(AnimId::ExtraPoint));
+  TEST_ASSERT_TRUE(q.position(200000 + patTotal - 1).active);
+  TEST_ASSERT_FALSE(q.position(200000 + patTotal).active);
+  // The same id on later polls: nothing.
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState("4018731052718-pat", "PAT"), 210000, false));
+  // A TD that is still playing when its PAT arrives: the PAT waits and plays alone afterwards.
+  q.update(M_BILLS, 300000);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("401873105900", "TD"), 300000, false));
+  TEST_ASSERT_EQUAL(EventDecision::Queued, feedBills(q, evState("401873105900-2pt", "2PT"), 301000, false));
+  q.update(M_BILLS, 300000 + animTotalMs(*animFor(AnimId::Touchdown)));
+  TEST_ASSERT_EQUAL(AnimId::TwoPoint, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::None, q.chainedAnim());
+}
+
+// ESPN logged the TD late (TD and PAT text together) or the board was offline: the relay only ever sends the PAT. The
+// board plays the touchdown first, then the PAT clip, and persists the PAT id.
+static void test_queue_pat_without_td_plays_td_first() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  primeBills(q);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718-pat", "PAT"), 1000, false));
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.chainedAnim());
+  TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[(int)Team::Bills]);
+  const uint32_t tdTotal = animTotalMs(*animFor(AnimId::Touchdown));   // own 1.5 s tail
+  AnimPos p = q.position(1000 + tdTotal - 1);
+  TEST_ASSERT_TRUE(p.active);
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, p.anim);
+  TEST_ASSERT_TRUE(p.tail);
+  q.update(M_BILLS, 1000 + tdTotal);
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::None, q.chainedAnim());
+  p = q.position(1000 + tdTotal);
+  TEST_ASSERT_TRUE(p.active);
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, p.anim);
+  TEST_ASSERT_EQUAL(0, p.frame);
+  const uint32_t patTotal = animTotalMs(*animFor(AnimId::ExtraPoint));
+  q.update(M_BILLS, 1000 + tdTotal + patTotal);
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.lastEnd().anim);
+  // Re-sent on later polls: nothing; after a reboot the stored PAT id is primed, never replayed.
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState("4018731052718-pat", "PAT"), 30000, false));
+  EventQueue q2(&st);
+  q2.begin();
+  TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q2, evState("4018731052718-pat", "PAT"), 0, false));
+  TEST_ASSERT_FALSE(q2.active());
+
+  // Two-point the same way, and the unfeatured tail (5 s) goes to the clip, not the touchdown.
+  FakeStore st3;
+  EventQueue q3(&st3);
+  q3.begin();
+  primeBills(q3);
+  TEST_ASSERT_EQUAL(EventDecision::Started, q3.onBoard(billsBoard(evState("401873105640-2pt", "2PT")), M_SABRES, 0, false));
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q3.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::TwoPoint, q3.chainedAnim());
+  TEST_ASSERT_FALSE(q3.position(tdTotal).active && q3.position(tdTotal).anim == AnimId::Touchdown);
+  q3.update(M_SABRES, tdTotal);
+  TEST_ASSERT_EQUAL(AnimId::TwoPoint, q3.currentAnim());
+  const uint32_t clip = animBakedMs(*animFor(AnimId::TwoPoint)) + TD_TAIL_UNFEATURED_MS;
+  TEST_ASSERT_TRUE(q3.position(tdTotal + clip - 1).active);
+  TEST_ASSERT_FALSE(q3.position(tdTotal + clip).active);
+}
+
+// A TD still waiting in the queue (another team's animation playing) is replaced by its own PAT: TD first, then PAT.
+// A PAT whose stored id is an unrelated older event also plays the TD first.
+static void test_queue_pat_replaces_waiting_td() {
+  FakeStore st;
+  EventQueue q(&st);
+  q.begin();
+  q.onBoard(board3(mockState(), hkNoEv(), hkNoEv("ht")), M_BILLS, 0, false);   // prime all three
+  TEST_ASSERT_EQUAL(EventDecision::Started,
+                    q.onBoard(board3(mockState(), hkEv("S-1", "GOAL"), hkNoEv("ht")), M_BILLS, 1000, false));
+  TEST_ASSERT_EQUAL(EventDecision::Queued,
+                    q.onBoard(board3(evState("401873105640", "TD"), hkEv("S-1", "GOAL"), hkNoEv("ht")), M_BILLS, 2000, false));
+  TEST_ASSERT_EQUAL(EventDecision::Queued,
+                    q.onBoard(board3(evState("401873105640-pat", "PAT"), hkEv("S-1", "GOAL"), hkNoEv("ht")), M_BILLS, 3000, false));
+  TEST_ASSERT_EQUAL(1, q.queuedCount());
+  TEST_ASSERT_EQUAL_STRING("401873105640-pat", q.queuedId(Team::Bills));
+  q.update(M_BILLS, 1000 + animBakedMs(*animFor(AnimId::GoalSabres)) + HK_GOAL_TAIL_UNFEATURED_MS);   // Sabres unfeatured
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.chainedAnim());
+
+  FakeStore st2;
+  strcpy(st2.id[(int)Team::Bills], "401873105500");   // an older FG
+  EventQueue q2(&st2);
+  q2.begin();
+  primeBills(q2);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q2, evState("401873105640-pat", "PAT"), 0, false));
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q2.currentAnim());
+  // Mocks: same rule against the mock id; stop() drops the chained clip.
+  q2.stop();
+  TEST_ASSERT_EQUAL(AnimId::None, q2.chainedAnim());
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q2, evState("401873105640-pat", "PAT"), 0, true));
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q2.currentAnim());
+  q2.stop();
+  q2.playDirect(AnimId::ExtraPoint, 0);
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q2.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::None, q2.chainedAnim());
+}
+
 // ------------------------------------------------------------------ demo mode
 static void test_demo_steps_match_mockups() {
   static Frame f;
@@ -3803,7 +3966,7 @@ static void test_anim_for_hockey() {
   TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Bills, "GOAL"));   // Bills events go through animForEvent
   TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Bills, "WIN"));
   // The Bills ids and table are untouched; the hockey ids follow them.
-  TEST_ASSERT_EQUAL(7, ANIM_TABLE_COUNT);
+  TEST_ASSERT_EQUAL(9, ANIM_TABLE_COUNT);
   TEST_ASSERT_EQUAL(ANIM_TABLE_COUNT, (int)AnimId::GoalSabres);
   for (int i = 0; i < ANIM_TABLE_COUNT; i++) TEST_ASSERT_EQUAL_PTR(ANIM_TABLE[i], animFor((AnimId)i));
   for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++)
@@ -6288,6 +6451,10 @@ int main() {
   RUN_TEST(test_brk_alternation_and_priority);
   RUN_TEST(test_brk_parse);
   RUN_TEST(test_brk_labels);
+  RUN_TEST(test_pat_mapping_and_ids);
+  RUN_TEST(test_queue_pat_after_seen_td);
+  RUN_TEST(test_queue_pat_without_td_plays_td_first);
+  RUN_TEST(test_queue_pat_replaces_waiting_td);
   RUN_TEST(test_event_kind_to_animation);
   RUN_TEST(test_event_kind_from_relay_cases);
   RUN_TEST(test_event_new_id_plays_once);

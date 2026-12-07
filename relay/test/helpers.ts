@@ -43,7 +43,7 @@ export function expectValidContract(r: BillsResponse): void {
     if (r.event.type === "TAKEAWAY") expect(["INT", "FUMBLE"]).toContain(r.event.kind);
     expect(typeof r.event.id).toBe("string");
     expect(r.event.id.length).toBeGreaterThan(0);
-    expect(["TD", "FG", "SAFETY", "TAKEAWAY", "WIN"]).toContain(r.event.type);
+    expect(["TD", "PAT", "2PT", "FG", "SAFETY", "TAKEAWAY", "WIN"]).toContain(r.event.type);
   }
   if (r.next !== null) {
     expect(Object.keys(r.next).sort()).toEqual(["day", "kickoff", "opp", "time", "tv"]);

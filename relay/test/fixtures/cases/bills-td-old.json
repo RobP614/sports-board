@@ -1,5 +1,5 @@
 {
- "description": "Same TD but 10 minutes old -> no event.",
+ "description": "Same TD (no PAT text yet) but 10 minutes old -> no event.",
  "now": "2026-12-06T23:10:00Z",
  "scoreboard": {
   "week": {
@@ -332,7 +332,7 @@
      "text": "Passing Touchdown",
      "abbreviation": "TD"
     },
-    "text": "J.Allen pass deep right to K.Coleman for 31 yards, TOUCHDOWN. T.Bass extra point is GOOD.",
+    "text": "J.Allen pass deep right to K.Coleman for 31 yards, TOUCHDOWN.",
     "awayScore": 21,
     "homeScore": 13,
     "period": {
@@ -462,7 +462,7 @@
         "text": "Passing Touchdown",
         "abbreviation": "TD"
        },
-       "text": "J.Allen pass deep right to K.Coleman for 31 yards, TOUCHDOWN. T.Bass extra point is GOOD.",
+       "text": "J.Allen pass deep right to K.Coleman for 31 yards, TOUCHDOWN.",
        "awayScore": 21,
        "homeScore": 13,
        "period": {

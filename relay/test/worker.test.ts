@@ -667,7 +667,7 @@ describe("GET /board?mock=1 (bills cases)", () => {
       expect(res.status, name).toBe(200);
       expectValidContract(((await res.json()) as BoardResponse).bills);
     }
-    expect(MOCK_NAMES).toHaveLength(22);
+    expect(MOCK_NAMES).toHaveLength(24);
   });
 
   it("prototype-ish names are not in the allow-list", async () => {

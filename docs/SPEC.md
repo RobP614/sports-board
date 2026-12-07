@@ -223,6 +223,17 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   parsed from the text (`by ([A-Z]{2,4})`, "Timeout #1 by NE at 09:05."), compared with BUF / `opp.abbr`; `lastPlay.team`
   is the team with the ball, not the caller; unparseable or neither team = no `brk`. "Two-minute warning" -> `2min`.
   "End Period" -> `endq` (End of Half is halftime, which already shows HALFTIME).
+- **Events `PAT` and `2PT`** (2026-12-06, Rob; replaces the Bills SPEC rule "no animation for the PAT/2-pt" for this
+  board): `event.type` is now `TD | PAT | 2PT | FG | SAFETY | TAKEAWAY | WIN`. ESPN logs no separate try: it appends it to
+  the TD play's text in the summary ("... TOUCHDOWN. T.Bass extra point is GOOD, Center-..., Holder-..."; two-point
+  "TWO-POINT CONVERSION ATTEMPT. ... ATTEMPT SUCCEEDS.") about 3-4 min after the TD (live 2026-12-06: 263 s), with an
+  Official Timeout logged in between that becomes `lastPlay`. So the try is read from the summary's TD play
+  (`drives.previous/current`), text first (only after the last "TOUCHDOWN"; scoringPlays wording "(Tyler Bass Kick)" when
+  the play is missing), then `pointAfterAttempt` ({61 "Extra Point Good", value 1} / {15 "Two Point Pass", value 2};
+  value 0 = failed). Failed, no good, blocked or aborted tries give no event. Bills touchdowns only; the `lastPlay`
+  fallback (no summary) never produces them. `id` = `{tdPlayId}-pat` / `{tdPlayId}-2pt` (stateless, unique). Ordering:
+  the try counts as newer than its own TD (it replaces the TD once it appears) and older than any later play. Window:
+  `PAT_WINDOW_S` = 600 s from the TD's wallclock (the TD itself keeps the 240 s `EVENT_WINDOW_S`).
 
 ### 7.2 Event rules (stateless)
 | Event | Rule | `id` |
@@ -335,10 +346,16 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 ### 8.4 Events
 | Event | Game featured | Game not featured |
 |---|---|---|
-| Our score / takeaway (`GOAL`, `TD`, `FG`, `SAFETY`, `TAKEAWAY`) | full animation, tail = that game's live screen 3 s | same animation, tail 5 s, then the playlist restarts at `F` |
+| Our score / takeaway (`GOAL`, `TD`, `PAT`, `2PT`, `FG`, `SAFETY`, `TAKEAWAY`) | full animation, tail = that game's live screen 3 s | same animation, tail 5 s, then the playlist restarts at `F` |
 | Our win (`WIN`) | full animation, tail = final screen | same |
 | Opponent goal (hockey) | no animation; `SEA GOAL` gray line 5 s | nothing; seen at the next peek |
 | PP starts/ends | status alternation and rail start/stop | nothing |
+- Bills `PAT` / `2PT` clips (`raw/bills/extra_point.gif`, `two_point.gif`, ported from the Bills repo's `pat.py`): extra point
+  = goalposts, the ball through, uprights flash, `+1` (1.36 s); two-point = `2 PT` / `GOOD` flashing red/blue, `+2` (1.48 s);
+  both then the live screen like the TD (1.5 s featured, 5 s not featured). **TD first:** when the board never played or
+  recorded the TD (the id without `-pat` / `-2pt` is not the team's last event id, e.g. ESPN logged the TD late so TD and try
+  arrive together, or the board was offline, or the TD was still waiting in the queue), it plays the touchdown animation
+  (its 1.5 s tail) and then the clip as one event; the PAT id is what is persisted.
 - Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: last played event id per team in NVS (three keys).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
 - No events for `detail:false` games.

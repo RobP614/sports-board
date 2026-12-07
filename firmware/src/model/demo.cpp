@@ -10,7 +10,7 @@
 #include "team_style.h"
 
 enum Sample : uint8_t {
-  S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_ENDQ, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_OTHER,
+  S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_ENDQ, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
   // Hockey samples (hockey.py __main__ inputs, as in the golden tests); every one from H_FIRST on is a hockey step.
   H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK,
   H_SHOOTOUT, H_OT, H_SCORER, H_SCORER_LONG, H_OPP_GOAL, H_FINAL_A, H_FINAL_W, H_FINAL_L, H_FINAL_OTL, H_NEXT_SABRES,
@@ -40,6 +40,8 @@ static const DemoStep STEPS[] = {
     {"wifi setup", AnimId::None, 2500, S_WIFI},
     {"no internet", AnimId::None, 2500, S_NOWIFI},
     {"touchdown", AnimId::Touchdown, 0, S_TD},
+    {"extra point", AnimId::ExtraPoint, 0, S_TD},   // render.py extra_point(): tail live(28, 17)
+    {"two point", AnimId::TwoPoint, 0, S_2PT},      // render.py two_point(): tail live(29, 17)
     {"field goal", AnimId::FieldGoal, 0, S_LIVE},
     {"takeaway (interception)", AnimId::TakeawayInt, 0, S_LIVE},
     {"takeaway (fumble)", AnimId::TakeawayFumble, 0, S_LIVE},
@@ -198,8 +200,9 @@ void demoPrepare(const DemoStep &step, uint32_t elapsedMs, BillsState &out, Sele
       break;
     case S_WIFI: in.portalOpen = true; break;
     case S_NOWIFI: in.offlineLong = true; break;
-    case S_TD:   // touchdown() ends on live(28, 17, Q3, 8:42) with the ball on the opponent side
-      s.bufScore = 28;
+    case S_TD:   // touchdown() / extra_point() end on live(28, 17, Q3, 8:42) with the ball on the opponent side
+    case S_2PT:  // two_point() ends on live(29, 17)
+      s.bufScore = step.sample == S_2PT ? 29 : 28;
       s.poss = Poss::Opp;
       break;
     default: break;

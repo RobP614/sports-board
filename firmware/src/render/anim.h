@@ -41,7 +41,7 @@ struct Anim {
 // The order is fixed by tools/gen_anims.py.
 enum class AnimId : uint8_t {
   None = 255,
-  Touchdown = 0, FieldGoal, TakeawayInt, TakeawayFumble, TakeawayGeneric, Safety, BillsWin,
+  Touchdown = 0, FieldGoal, TakeawayInt, TakeawayFumble, TakeawayGeneric, Safety, BillsWin, ExtraPoint, TwoPoint,
   GoalSabres, GoalAmerks, WinSabres, WinAmerks
 };
 

@@ -116,7 +116,13 @@ void EventQueue::startPending(const Pending &p, uint8_t featuredMask, uint32_t n
   uint16_t tail = 0;   // 0 = the animation's own tail (WIN always; FG / SAFETY / TAKEAWAY have none)
   const Anim *a = animFor(p.anim);
   if (a && a->tail == AnimTail::HockeyGoal) tail = featured ? HK_GOAL_TAIL_MS : HK_GOAL_TAIL_UNFEATURED_MS;
-  else if (p.anim == AnimId::Touchdown && !featured) tail = TD_TAIL_UNFEATURED_MS;
+  else if ((p.anim == AnimId::Touchdown || isPatAnim(p.anim)) && !featured) tail = TD_TAIL_UNFEATURED_MS;
+  if (p.tdFirst) {   // the TD was never seen: touchdown (own tail), then the PAT clip with the tail decided here
+    next_ = p.anim;
+    nextTail_ = tail;
+    startAnim(AnimId::Touchdown, p.team, featured, nowMs, 0);
+    return;
+  }
   startAnim(p.anim, p.team, featured, nowMs, tail);
 }
 
@@ -127,7 +133,11 @@ EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredM
   if (!mock && noteRealBlock(i, e.src)) recordOnly = true;   // R7: mocks never prime, never touch src tracking
   if (!hasEvent(e)) return EventDecision::Ignored;
   const char *id = e.id;
-  if (eq(id, mock ? mockId_[i] : lastId_[i])) return EventDecision::Ignored;
+  const char *last = mock ? mockId_[i] : lastId_[i];
+  if (eq(id, last)) return EventDecision::Ignored;
+  bool tdFirst = false;
+  char td[EVENT_ID_LEN];
+  if (t == Team::Bills && isPatAnim(e.anim) && patTdId(id, td, sizeof td)) tdFirst = !eq(td, last);
   if (recordOnly) {
     record(t, id, mock);
     return EventDecision::Recorded;
@@ -138,6 +148,7 @@ EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredM
     if (eq(q_[j].id, id) && q_[j].mock == mock) return EventDecision::Ignored;
     q_[j].anim = e.anim;
     q_[j].mock = mock;
+    q_[j].tdFirst = tdFirst;   // a waiting TD replaced by its own PAT: still played first
     copyId(q_[j].id, sizeof q_[j].id, id);
     return EventDecision::Queued;
   }
@@ -145,6 +156,7 @@ EventDecision EventQueue::feedTeam(Team t, const TeamEvent &e, uint8_t featuredM
   p.team = t;
   p.anim = e.anim;
   p.mock = mock;
+  p.tdFirst = tdFirst;
   copyId(p.id, sizeof p.id, id);
   if (active() || qLen_ > 0) {
     if (qLen_ < 3) q_[qLen_++] = p;   // at most one per team, so 3 slots always suffice
@@ -185,11 +197,13 @@ void EventQueue::skipAll(const KeptBoard &k, bool mock) {
 void EventQueue::playDirect(AnimId id, uint32_t nowMs, uint16_t tailMs) {
   if (!animFor(id)) return;
   qLen_ = 0;
+  next_ = AnimId::None;
   startAnim(id, teamForAnim(id), true, nowMs, tailMs);
 }
 
 void EventQueue::stop() {
   anim_ = AnimId::None;
+  next_ = AnimId::None;
   qLen_ = 0;
   lastEnd_ = EventEnd();
 }
@@ -211,6 +225,12 @@ void EventQueue::update(uint8_t featuredMask, uint32_t nowMs) {
   lastEnd_.featured = featured_;
   lastEnd_.endMs = startMs_ + total;
   anim_ = AnimId::None;
+  if (next_ != AnimId::None) {   // TD-first: the PAT clip follows the touchdown before anything waiting
+    const AnimId n = next_;
+    next_ = AnimId::None;
+    startAnim(n, team_, featured_, nowMs, nextTail_);
+    return;
+  }
   if (qLen_ > 0) {   // FIFO: the oldest waiting team starts now, with the current featured mask
     const Pending p = q_[0];
     for (int j = 1; j < qLen_; j++) q_[j - 1] = q_[j];

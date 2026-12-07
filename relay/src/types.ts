@@ -1,7 +1,8 @@
 /** Relay contract for the Bills block of GET /board — SPEC §4. Do not add/rename fields (except optional `stale`, `event.kind`, `brk`). */
 
 export type GameState = "pre" | "in" | "post" | "none";
-export type EventType = "TD" | "FG" | "SAFETY" | "TAKEAWAY" | "WIN";
+/** PAT / 2PT: the try after a Bills TD (id `${tdPlayId}-pat` / `-2pt`; SPEC 7.1.1). */
+export type EventType = "TD" | "PAT" | "2PT" | "FG" | "SAFETY" | "TAKEAWAY" | "WIN";
 /** Optional detail on a TAKEAWAY event (additive contract field; boards tolerate it missing). */
 export type TakeawayKind = "INT" | "FUMBLE";
 /** Optional live stoppage from situation.lastPlay (SPEC 7.1 Bills block): TV timeout, team timeout, two-minute warning, end of quarter. */

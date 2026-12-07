@@ -8,6 +8,11 @@ import type { BillsInputs, BillsResponse, BreakKind, EventType, GameState, Json,
 
 /** An event is only announced while its play is at most this old (seconds). */
 export const EVENT_WINDOW_S = 240;
+/**
+ * PAT / 2PT window, from the TD play's wallclock: ESPN appends the try to the TD play's text about 3 minutes (or more) after
+ * the TD is logged, past EVENT_WINDOW_S.
+ */
+export const PAT_WINDOW_S = 600;
 
 const BUF_ABBR = "BUF";
 const BUF_ID = "2";
@@ -286,6 +291,8 @@ interface PlayRef {
   seq: number;
   wallMs: number | null;
   typeText: string;
+  text: string;
+  pointAfterAttempt: Json;
   startTeam: string;
   endTeam: string;
 }
@@ -302,12 +309,39 @@ function flattenPlays(summary: Json, gameId: string): PlayRef[] {
         seq: num(p?.sequenceNumber, NaN) || seqFromId(id, gameId),
         wallMs: parseMs(p?.wallclock),
         typeText: str(p?.type?.text),
+        text: str(p?.text),
+        pointAfterAttempt: p?.pointAfterAttempt,
         startTeam: str(p?.start?.team?.id),
         endTeam: str(p?.end?.team?.id),
       });
     }
   }
   return plays;
+}
+
+/**
+ * The try after a touchdown. ESPN has no separate PAT play: it appends the try to the TD play's text ("... TOUCHDOWN.
+ * T.Bass extra point is GOOD, Center-..., Holder-..."; two-point: "TWO-POINT CONVERSION ATTEMPT. ... ATTEMPT SUCCEEDS.")
+ * about 3-4 min after the TD; the scoring play's summary text says "(Tyler Bass Kick)" / "... Two-Point Conversion)".
+ * Text first: only what follows the last TOUCHDOWN is read (a blocked punt returned for a score is not a blocked kick);
+ * failed, blocked, aborted -> null. When the text says nothing about the try, the structured `pointAfterAttempt` is the
+ * fallback: {id 61 "Extra Point Good", value 1} / {id 15 "Two Point Pass", value 2}; value 0 = failed, {id 0 "Not
+ * Available"} until then.
+ */
+export function patOf(text: string, pointAfterAttempt?: Json): "PAT" | "2PT" | null {
+  const i = text.toUpperCase().lastIndexOf("TOUCHDOWN");
+  const tail = i >= 0 ? text.slice(i + "TOUCHDOWN".length) : text;
+  if (/no good|fail|block|abort|nullified|no play/i.test(tail)) return null;
+  if (/two-point conversion attempt/i.test(tail)) return /attempt succeeds/i.test(tail) ? "2PT" : null;
+  if (/two-point (?:pass |run |rush )?conversion\)/i.test(tail)) return "2PT"; // scoringPlays wording
+  if (/extra point is good/i.test(tail)) return "PAT";
+  if (/\bkick\)/i.test(tail)) return "PAT"; // scoringPlays wording: "(Tyler Bass Kick)"
+  if (/extra point|two-point|kick/i.test(tail)) return null; // the text names the try but not as good
+  const value = num(pointAfterAttempt?.value, 0);
+  const label = str(pointAfterAttempt?.text);
+  if (value === 1 && /extra point good/i.test(label)) return "PAT";
+  if (value === 2 && /two[- ]point/i.test(label)) return "2PT";
+  return null;
 }
 
 function eventOut(c: EventOut): EventOut {
@@ -328,6 +362,7 @@ function eventFromSummary(summary: Json, gameId: string, bufId: string, nowMs: n
     kind?: TakeawayKind;
     seq: number;
     wallMs: number | null;
+    windowS: number;
   }
   const cands = new Map<string, Cand>();
 
@@ -337,13 +372,22 @@ function eventFromSummary(summary: Json, gameId: string, bufId: string, nowMs: n
     const type = classifyScore(str(sp?.type?.text), str(sp?.scoringType?.name));
     if (!type) continue;
     const ref = byId.get(id);
-    cands.set(id, { id, type, seq: ref?.seq ?? seqFromId(id, gameId), wallMs: ref?.wallMs ?? null });
+    const seq = ref?.seq ?? seqFromId(id, gameId);
+    const wallMs = ref?.wallMs ?? null;
+    cands.set(id, { id, type, seq, wallMs, windowS: EVENT_WINDOW_S });
+    if (type !== "TD") continue;
+    // The try: newer than its own TD (it wins once ESPN adds it), older than any later play; window from the TD wallclock.
+    const pat = ref ? patOf(ref.text, ref.pointAfterAttempt) : patOf(str(sp?.text), sp?.pointAfterAttempt);
+    if (pat) {
+      const pid = `${id}-${pat === "PAT" ? "pat" : "2pt"}`;
+      cands.set(pid, { id: pid, type: pat, seq: seq + 0.5, wallMs, windowS: PAT_WINDOW_S });
+    }
   }
   for (const p of plays) {
     // TD beats TAKEAWAY for pick-sixes: never overwrite a scoring candidate.
     if (cands.has(p.id)) continue;
     if (p.startTeam && p.startTeam !== bufId && p.endTeam === bufId && TAKEAWAY_RE.test(p.typeText)) {
-      cands.set(p.id, { id: p.id, type: "TAKEAWAY", kind: takeawayKind(p.typeText), seq: p.seq, wallMs: p.wallMs });
+      cands.set(p.id, { id: p.id, type: "TAKEAWAY", kind: takeawayKind(p.typeText), seq: p.seq, wallMs: p.wallMs, windowS: EVENT_WINDOW_S });
     }
   }
 
@@ -353,7 +397,7 @@ function eventFromSummary(summary: Json, gameId: string, bufId: string, nowMs: n
 
   if (best.wallMs !== null) {
     const ageS = (nowMs - best.wallMs) / 1000;
-    return ageS <= EVENT_WINDOW_S && ageS >= -FUTURE_SKEW_S ? eventOut(best) : null;
+    return ageS <= best.windowS && ageS >= -FUTURE_SKEW_S ? eventOut(best) : null;
   }
   // No wallclock: only if it is among the last few plays of the game.
   if (!plays.length) return null;

@@ -14,6 +14,8 @@ static bool eq(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 AnimId animForEvent(const char *type, const char *kind) {
   if (!type) return AnimId::None;
   if (eq(type, "TD")) return AnimId::Touchdown;
+  if (eq(type, "PAT")) return AnimId::ExtraPoint;
+  if (eq(type, "2PT")) return AnimId::TwoPoint;
   if (eq(type, "FG")) return AnimId::FieldGoal;
   if (eq(type, "SAFETY")) return AnimId::Safety;
   if (eq(type, "WIN")) return AnimId::BillsWin;
@@ -28,6 +30,8 @@ AnimId animForEvent(const char *type, const char *kind) {
 AnimId animForCommand(const char *arg) {
   if (!arg) return AnimId::None;
   if (eq(arg, "td")) return AnimId::Touchdown;
+  if (eq(arg, "pat")) return AnimId::ExtraPoint;
+  if (eq(arg, "2pt")) return AnimId::TwoPoint;
   if (eq(arg, "fg")) return AnimId::FieldGoal;
   if (eq(arg, "safety")) return AnimId::Safety;
   if (eq(arg, "int")) return AnimId::TakeawayInt;
@@ -44,6 +48,19 @@ const Anim *animFor(AnimId id) {
   if (i < ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT) return HOCKEY_ANIM_TABLE[i - ANIM_TABLE_COUNT];
   return nullptr;
 }
+
+bool patTdId(const char *id, char *out, size_t n) {
+  if (out && n) out[0] = 0;
+  if (!id || !out || n == 0) return false;
+  const size_t len = strlen(id);
+  if (len <= 4 || (strcmp(id + len - 4, "-pat") && strcmp(id + len - 4, "-2pt"))) return false;
+  const size_t k = len - 4 < n - 1 ? len - 4 : n - 1;
+  memcpy(out, id, k);
+  out[k] = 0;
+  return true;
+}
+
+bool isPatAnim(AnimId id) { return id == AnimId::ExtraPoint || id == AnimId::TwoPoint; }
 
 const char *takeawayWord(const char *kind) {
   if (eq(kind, "INT")) return "PICKED OFF";

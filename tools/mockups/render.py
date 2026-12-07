@@ -439,6 +439,54 @@ def field_goal():
     return frames
 
 
+def pat_posts(cv, up=YEL):
+    """field_goal's 2-px goalposts (stanchion, crossbar, uprights)."""
+    cv.rect(31, 21, 32, 31, YEL)
+    cv.rect(20, 20, 43, 21, YEL)
+    cv.rect(20, 3, 21, 19, up)
+    cv.rect(42, 3, 43, 19, up)
+
+
+def extra_point(score_to=(28, 17)):
+    """Bills extra point good (relay event PAT), ported from the Bills repo's pat.py: shorter and calmer than field_goal
+    (no confetti, no GOOD!) because it follows the touchdown. Ball through (4 steps), uprights flash, +1; 1.36 s, then the
+    live screen (dynamic tail)."""
+    frames = []
+    for by, bh in [(24, 4), (16, 4), (8, 2), (2, 2)]:   # quicker flight than the FG (4 steps, not 8)
+        cv = Canvas()
+        pat_posts(cv)
+        cv.rect(31, by, 32, by + bh - 1, BRN)
+        frames.append((cv, 90))
+    for i in range(4):                                  # uprights flash
+        cv = Canvas()
+        pat_posts(cv, WHT if i % 2 == 0 else YEL)
+        frames.append((cv, 90))
+    for i in range(4):                                  # +1
+        cv = Canvas()
+        ctext(cv, "+1", 4, BLUE if i % 2 else RED, B12, 2)
+        frames.append((cv, 160))
+    frames.append((live(*score_to, q=3, clock="8:42", poss="NE"), 1500))
+    return frames
+
+
+def two_point(score_to=(29, 17)):
+    """Bills two-point conversion good (relay event 2PT), from pat.py: 2 PT / GOOD flashing red/blue like TOUCH/DOWN!,
+    then +2; 1.48 s, then the live screen (dynamic tail)."""
+    frames = []
+    for i in range(6):
+        cv = Canvas()
+        a, b = (RED, BLUE) if i % 2 == 0 else (BLUE, RED)
+        ctext(cv, "2 PT", 1, a, F5, 2)
+        ctext(cv, "GOOD", 17, b, F5, 2)
+        frames.append((cv, 140))
+    for i in range(4):                                  # +2
+        cv = Canvas()
+        ctext(cv, "+2", 4, BLUE if i % 2 else RED, B12, 2)
+        frames.append((cv, 160))
+    frames.append((live(*score_to, q=3, clock="8:42", poss="NE"), 1500))
+    return frames
+
+
 TAKEAWAY_KINDS = {"INT": "PICKED OFF", "FUMBLE": "FUMBLE", None: "TAKEAWAY"}   # SPEC section 5 wording by event.kind
 
 
@@ -596,6 +644,8 @@ if __name__ == "__main__":
         ("takeaway_generic", takeaway("TAKEAWAY")),
         ("safety", safety()),
         ("bills_win", bills_win()),
+        ("extra_point", extra_point()),
+        ("two_point", two_point()),
     ]
     for n, fr in anims:
         save_anim(n, fr)
@@ -605,6 +655,8 @@ if __name__ == "__main__":
             "takeaway": [0, 1, 8, 12],
             "takeaway_generic": [12],
             "safety": [0, 4, 10, 14],
-            "bills_win": [0, 5, 9, 14, 20, 24]}
+            "bills_win": [0, 5, 9, 14, 20, 24],
+            "extra_point": [1, 3, 4, 8, 12],
+            "two_point": [0, 1, 6, 10]}
     make_sheet(stills, anims, keys)
     print("done")
