@@ -54,8 +54,9 @@ bool hkSumTable(const HockeyState &s, bool gameFrame, HkSumTable &out);
 void hkPeriodSummary(Frame &f, Team t, const HockeyState &s, bool gameFrame);
 
 // Which line takes the status-line alternate slot: have[] = {power play, scorer, SOG} applicability. Returns the
-// index (0 = PP, 1 = scorer, 2 = SOG) of the (cycle % count)-th applicable line, or -1 when none apply. `cycle` is
-// ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS), so each applicable line gets a turn and none starves.
+// index (0 = PP, 1 = scorer, 2 = SOG), or -1 when none apply. A power play takes every turn (the scorer and SOG are
+// suspended until it ends); otherwise the (cycle % count)-th applicable line, so the scorer and SOG alternate. `cycle`
+// is ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS). The opponent-goal line is the caller's and outranks all of these.
 int hkAltPick(const bool have[3], uint32_t cycle);
 
 // Scorer line fit rule (SPEC 5.3): the name when it fits in 62 px; else the part after the last hyphen if

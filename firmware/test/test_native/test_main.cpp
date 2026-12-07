@@ -3416,15 +3416,19 @@ static void test_hk_sum_collapse() {
 }
 
 static void test_hk_alt_pick() {
+  // A power play takes the slot every cycle: the scorer and SOG are suspended while it lasts.
   const bool all[3] = {true, true, true};
-  TEST_ASSERT_EQUAL(0, hkAltPick(all, 0));
-  TEST_ASSERT_EQUAL(1, hkAltPick(all, 1));
-  TEST_ASSERT_EQUAL(2, hkAltPick(all, 2));
-  TEST_ASSERT_EQUAL(0, hkAltPick(all, 3));
+  for (uint32_t c = 0; c < 6; c++) TEST_ASSERT_EQUAL(0, hkAltPick(all, c));
   const bool ppSog[3] = {true, false, true};
-  TEST_ASSERT_EQUAL(0, hkAltPick(ppSog, 0));
-  TEST_ASSERT_EQUAL(2, hkAltPick(ppSog, 1));
-  TEST_ASSERT_EQUAL(0, hkAltPick(ppSog, 2));
+  for (uint32_t c = 0; c < 4; c++) TEST_ASSERT_EQUAL(0, hkAltPick(ppSog, c));
+  const bool ppScorer[3] = {true, true, false};
+  TEST_ASSERT_EQUAL(0, hkAltPick(ppScorer, 1));
+  // PP over: the scorer and SOG alternate again.
+  const bool scorerSog[3] = {false, true, true};
+  TEST_ASSERT_EQUAL(1, hkAltPick(scorerSog, 0));
+  TEST_ASSERT_EQUAL(2, hkAltPick(scorerSog, 1));
+  TEST_ASSERT_EQUAL(1, hkAltPick(scorerSog, 2));
+  TEST_ASSERT_EQUAL(2, hkAltPick(scorerSog, 3));
   const bool sogOnly[3] = {false, false, true};
   TEST_ASSERT_EQUAL(2, hkAltPick(sogOnly, 0));
   TEST_ASSERT_EQUAL(2, hkAltPick(sogOnly, 7));
@@ -6132,22 +6136,25 @@ void test_card_hockey_live_scorer_window_60s() {
   r.draw(CardKind::Live, Team::Sabres, 70000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
   assertSameFrame(r.want, r.got, "after the window");
-  // PP and the scorer take turns (PP on even cycles, scorer on odd); a WIN end does not open the window.
+  // A power play takes the slot every cycle while the scorer waits; a WIN end does not open the window.
   r.s.pp = PpSide::Us;
   r.alt.update(r.k, goalEnd(Team::Sabres, 200000), 200000);
   r.draw(CardKind::Live, Team::Sabres, 202000 + 6000);   // cycle 34: PP
   hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "POWER PLAY", COLOR_YELLOW);
   assertSameFrame(r.want, r.got, "pp on an even cycle");
-  r.draw(CardKind::Live, Team::Sabres, 202000);   // cycle 33: the scorer
+  r.draw(CardKind::Live, Team::Sabres, 202000);   // cycle 33: still the PP
+  assertSameFrame(r.want, r.got, "pp on an odd cycle too");
+  r.s.pp = PpSide::None;   // PP over, still inside the scorer window: the scorer is back
+  r.draw(CardKind::Live, Team::Sabres, 202000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
-  assertSameFrame(r.want, r.got, "scorer on an odd cycle");
+  assertSameFrame(r.want, r.got, "scorer after the pp");
   EventEnd win = goalEnd(Team::Amerks, 300000);
   win.anim = AnimId::WinAmerks;
   r.alt.update(r.k, win, 300000);
   TEST_ASSERT_FALSE(r.alt.scorer(Team::Amerks, 300000));
 }
 
-// Review Focus 5: PP, a recent scorer and SOG all apply: each shows in turn, none starves.
+// PP, a recent scorer and SOG all apply: the PP has the alternate to itself; once it ends the scorer and SOG take turns.
 void test_card_hockey_live_rotates_pp_scorer_sog() {
   static CardRig r;
   r.s.pp = PpSide::Us;
@@ -6158,8 +6165,8 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
   r.s.sogOpp = 4;
   r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 10000);   // scorer window 10000..70000
   struct Step { uint32_t cycle; const char *text; uint32_t color; };
-  const Step steps[] = {{3, "PP 1:32", COLOR_YELLOW}, {4, "THOMPSON", teamStyle(Team::Sabres).lettering},
-                        {5, "SOG 9-4", COLOR_WHITE}, {6, "PP 1:32", COLOR_YELLOW}};
+  const Step steps[] = {{3, "PP 1:32", COLOR_YELLOW}, {4, "PP 1:32", COLOR_YELLOW}, {5, "PP 1:32", COLOR_YELLOW},
+                        {6, "PP 1:32", COLOR_YELLOW}};
   for (const Step &st : steps) {
     r.draw(CardKind::Live, Team::Sabres, st.cycle * 6000 + 5000);   // the alt half of the cycle
     hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, st.text, st.color);
@@ -6168,14 +6175,22 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
     hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
     assertSameFrame(r.want, r.got, "clock half");
   }
-  // Scorer window over: PP and SOG alternate.
+  // PP over inside the scorer window: the scorer and SOG alternate.
+  r.s.pp = PpSide::None;
+  r.draw(CardKind::Live, Team::Sabres, 4 * 6000 + 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  assertSameFrame(r.want, r.got, "scorer+sog even");
+  r.draw(CardKind::Live, Team::Sabres, 5 * 6000 + 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  assertSameFrame(r.want, r.got, "scorer+sog odd");
+  // Scorer window over, PP back: PP every cycle, SOG suspended.
+  r.s.pp = PpSide::Us;
   r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 80000);
   r.draw(CardKind::Live, Team::Sabres, 100 * 6000 + 5000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "PP 1:32", COLOR_YELLOW);
   assertSameFrame(r.want, r.got, "pp+sog even");
   r.draw(CardKind::Live, Team::Sabres, 101 * 6000 + 5000);
-  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
-  assertSameFrame(r.want, r.got, "pp+sog odd");
+  assertSameFrame(r.want, r.got, "pp+sog odd: still the pp");
   // Only SOG: every cycle.
   r.s.pp = PpSide::None;
   r.draw(CardKind::Live, Team::Sabres, 100 * 6000 + 5000);

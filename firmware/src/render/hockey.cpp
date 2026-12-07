@@ -139,6 +139,7 @@ bool hkSogText(const HockeyState &s, char *buf, size_t n) {
 }
 
 int hkAltPick(const bool have[3], uint32_t cycle) {
+  if (have[0]) return 0;   // a power play takes the slot to itself; the scorer and SOG wait until it ends
   int count = 0;
   for (int i = 0; i < 3; i++) count += have[i] ? 1 : 0;
   if (count == 0) return -1;
