@@ -42,7 +42,7 @@ void screenLiveStale(Frame &f, const BillsState &s);
 void screenRedZoneLabel(Frame &f, const BillsState &s);
 // Stoppage label half of the brk alternation (render.py live_brk): the live screen with the bottom line (y23-31) replaced
 // by breakLabel(s): TV BREAK white on a DGRAY bar; TIMEOUT white on the caller's header bar colour (35%: BUF blue or
-// the opponent bar); 2 MIN WARN / END 3RD yellow, no bar. The red-zone rails stay when s.redzone.
+// the opponent bar); 2 MIN WARN / END 3RD yellow, no bar.
 void screenLiveBreak(Frame &f, const BillsState &s);
 void screenHalftime(Frame &f, const BillsState &s);
 void screenFinal(Frame &f, const BillsState &s);   // W/L chosen from the scores
@@ -89,8 +89,8 @@ struct SelectInput {
 // state in (not halftime) with in.liveStale -> LiveStale (no clock line, no red-zone alternation).
 // state in + redzone (not halftime): phaseMs % 2000 < 700 -> LiveRedZone (RED ZONE bar), else the down line
 // (LiveDown; Live with the clock if dd is empty); in.downPhase is ignored then.
-// state in + brk (not halftime, not stale; wins over the red-zone alternation): phaseMs % (LIVE_CLOCK_MS + LIVE_BRK_MS)
-// < LIVE_CLOCK_MS -> Live (clock line), else LiveBreak; in.downPhase is ignored then.
+// state in + brk (not halftime, not stale, not red zone): phaseMs % (LIVE_CLOCK_MS + LIVE_BRK_MS) < LIVE_CLOCK_MS -> Live
+// (clock line), else LiveBreak; in.downPhase is ignored then. Priority: halftime > stale > red zone > label > clock/down.
 // pre/none: game day -> GameDay; kickoff within 21 days -> NextGame (20 s) / Offseason (10 s) rotation;
 // otherwise Offseason. post: final until 06:00 Eastern the next day, then the pre/none rules.
 ScreenKind chooseScreen(const BillsState &s, const SelectInput &in);

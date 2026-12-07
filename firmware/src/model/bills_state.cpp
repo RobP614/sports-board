@@ -1,7 +1,6 @@
 #include "bills_state.h"
 
 #include <ArduinoJson.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -168,32 +167,23 @@ BillsBreak parseBreak(const char *v) {
   if (!strcmp(v, "to_buf")) return BillsBreak::ToBuf;
   if (!strcmp(v, "to_opp")) return BillsBreak::ToOpp;
   if (!strcmp(v, "2min")) return BillsBreak::TwoMin;
-  if (!strcmp(v, "endq")) return BillsBreak::EndQ;
+  if (!strcmp(v, "end1")) return BillsBreak::End1;
+  if (!strcmp(v, "end3")) return BillsBreak::End3;
+  if (!strcmp(v, "end4")) return BillsBreak::End4;
   return BillsBreak::None;
 }
 
 void breakLabel(const BillsState &s, char *out, size_t outSize) {
   if (!out || outSize == 0) return;
   const char *txt = "";
-  char end[16];
   switch (s.brk) {
     case BillsBreak::Tv: txt = "TV BREAK"; break;
     case BillsBreak::ToBuf:
     case BillsBreak::ToOpp: txt = "TIMEOUT"; break;
     case BillsBreak::TwoMin: txt = "2 MIN WARN"; break;
-    case BillsBreak::EndQ: {
-      static const char *const ORD[] = {"1ST", "2ND", "3RD", "4TH"};
-      int q = 0;   // 1..4, 5 = OT
-      if (s.q[0] == 'Q' && s.q[1] >= '1' && s.q[1] <= '4' && !s.q[2]) q = s.q[1] - '0';
-      else if (s.q[0] == 'O' && s.q[1] == 'T') q = 5;
-      const bool advanced = s.clock[0] && strcmp(s.clock, "0:00") != 0 && strcmp(s.clock, "00:00") != 0;
-      if (advanced && q > 1) q--;
-      if (q >= 1 && q <= 4) snprintf(end, sizeof end, "END %s", ORD[q - 1]);
-      else if (q == 5) snprintf(end, sizeof end, "END OT");
-      else snprintf(end, sizeof end, "END");
-      txt = end;
-      break;
-    }
+    case BillsBreak::End1: txt = "END 1ST"; break;
+    case BillsBreak::End3: txt = "END 3RD"; break;
+    case BillsBreak::End4: txt = "END 4TH"; break;
     default: break;
   }
   copyStr(out, outSize, txt);

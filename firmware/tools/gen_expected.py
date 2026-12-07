@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.normpath(os.path.join(HERE, "..", "..", "assets", "mockups", "raw"))
 RAW_BILLS = os.path.join(RAW, "bills")  # Bills screens/animations; the SPORTS system screens live in RAW itself
 OUT = os.path.normpath(os.path.join(HERE, "..", "test", "gen", "expected_frames.h"))
-NAMES = ["live", "live_down", "live_brk_tv", "live_brk_to_buf", "live_brk_to_opp", "live_brk_2min", "live_brk_endq", "halftime", "final_win", "final_loss", "next_game", "next_game_time", "next_game_tv",
+NAMES = ["live", "live_down", "live_brk_tv", "live_brk_to_buf", "live_brk_to_opp", "live_brk_2min", "live_brk_end1", "halftime", "final_win", "final_loss", "next_game", "next_game_time", "next_game_tv",
          "next_game_cd2_lt24", "next_game_cd2_13d", "gameday", "gameday_away", "offseason", "wifi_setup", "no_wifi", "safe_mode", "updating_50"]
 # C identifier -> PNG path for mockups that live directly in raw/ (everything else is a Bills mockup in raw/bills/).
 # The SPORTS-BOARD system screens come from raw/sys_*.png (identifiers are kept so the tests do not change).

@@ -432,29 +432,41 @@ export function isStoppage(play: Json): boolean {
   return STOPPAGE_RE.test(str(play?.type?.text).trim());
 }
 
-/** Raw play objects from the summary's drives, oldest first by sequence (same shape as situation.lastPlay). */
-function summaryPlays(summary: Json, gameId: string): Json[] {
-  const drives = [...arr(summary?.drives?.previous), ...arr(summary?.drives?.current)];
+/**
+ * ESPN's plays, oldest first by sequence: the summary's drives plus the scoreboard's situation.lastPlay (same shape). The
+ * summary runs about one play (~30 s) behind the scoreboard, and either can be the newer one, so neither is used alone.
+ * Sequence = sequenceNumber, else the play id's suffix after the game id (x100, the same scale).
+ */
+function playsBySeq(situation: Json, summary: Json, gameId: string): Json[] {
   const plays: Array<{ p: Json; seq: number }> = [];
-  for (const d of drives) {
-    for (const p of arr(d?.plays)) {
-      const id = str(p?.id);
-      if (id) plays.push({ p, seq: num(p?.sequenceNumber, NaN) || seqFromId(id, gameId) });
-    }
+  const add = (p: Json) => {
+    const id = str(p?.id);
+    if (id) plays.push({ p, seq: num(p?.sequenceNumber, NaN) || seqFromId(id, gameId) });
+  };
+  if (summaryUsable(summary)) for (const d of [...arr(summary?.drives?.previous), ...arr(summary?.drives?.current)]) for (const p of arr(d?.plays)) add(p);
+  const lp = situation?.lastPlay;
+  if (lp && typeof lp === "object") {
+    if (str(lp.id)) add(lp);
+    else plays.push({ p: lp, seq: Infinity }); // no id to order it by: the scoreboard is the fresher source
   }
-  return plays.sort((a, b) => a.seq - b.seq).map((x) => x.p);
+  // Stable: on equal sequence the scoreboard's lastPlay (added last) counts as the newer copy.
+  return plays.sort((x, y) => x.seq - y.seq).map((x) => x.p);
+}
+
+/** ESPN's latest play: the higher sequence of the summary's last play and situation.lastPlay (null if neither). */
+export function latestPlay(situation: Json, summary?: Json, gameId = ""): Json {
+  const plays = playsBySeq(situation, summary, gameId);
+  return plays.length ? plays[plays.length - 1] : null;
 }
 
 /**
- * The play the red-zone rules look at: situation.lastPlay, unless it is a stoppage and the summary has plays; then the
- * latest non-stoppage play in the summary (the post-TD "Official Timeout" must not hide the touchdown).
+ * The play the red-zone rules look at: the latest non-stoppage play by the same sequence rule (the post-TD "Official
+ * Timeout" must not hide the touchdown). Only stoppages known: situation.lastPlay.
  */
 export function redZonePlay(situation: Json, summary?: Json, gameId = ""): Json {
-  const lp = situation?.lastPlay;
-  if (lp && typeof lp === "object" && !isStoppage(lp)) return lp;
-  const plays = summaryPlays(summary, gameId);
+  const plays = playsBySeq(situation, summary, gameId);
   for (let i = plays.length - 1; i >= 0; i--) if (!isStoppage(plays[i])) return plays[i];
-  return lp;
+  return situation?.lastPlay;
 }
 
 /**
@@ -487,20 +499,23 @@ export function redZoneOver(situation: Json, oppAbbr: string, summary?: Json, ga
 }
 
 /**
- * Stoppage label for the live status line, from situation.lastPlay (stateless: it clears when the next real play is logged).
- * "Timeout": lastPlay.team is the team WITH THE BALL, not the caller, so the caller comes from the text
- * ("Timeout #1 by NE at 09:05."); unparseable -> no label.
+ * Stoppage label from ESPN's latest play (latestPlay; stateless: it clears when the next real play is logged).
+ * "Timeout": the play's team is the team WITH THE BALL, not the caller, so the caller comes from the text ("Timeout #1 by
+ * NE at 09:05."): "by BUF" -> to_buf, any other abbreviation -> to_opp (ESPN uses its own, e.g. "HST" / "LA"); none -> no
+ * label. "End Period": the status has already moved to the next quarter (END QUARTER 3 came with Q4 15:00), so the quarter
+ * comes from the text "END QUARTER n", else the play's period: end1 / end3 / end4 (the 2nd ends in "End of Half").
  */
-export function breakOf(situation: Json, oppAbbr: string): BreakKind | undefined {
-  const lp = situation?.lastPlay;
-  const t = str(lp?.type?.text).trim().toLowerCase();
+export function breakOf(play: Json): BreakKind | undefined {
+  const t = str(play?.type?.text).trim().toLowerCase();
   if (t === "official timeout") return "tv";
   if (t === "two-minute warning") return "2min";
-  if (t === "end period") return "endq";
+  if (t === "end period") {
+    const q = num(/END QUARTER (\d)/i.exec(str(play?.text))?.[1], 0) || num(play?.period?.number, 0);
+    return q === 1 ? "end1" : q === 3 ? "end3" : q === 4 ? "end4" : undefined;
+  }
   if (t === "timeout") {
-    const by = /\bby ([A-Z]{2,4})\b/.exec(str(lp?.text))?.[1];
-    if (by === BUF_ABBR) return "to_buf";
-    if (by && oppAbbr && by === oppAbbr.toUpperCase()) return "to_opp";
+    const by = /\bby ([A-Z]{2,4})\b/.exec(str(play?.text))?.[1];
+    if (by) return by === BUF_ABBR ? "to_buf" : "to_opp";
   }
   return undefined;
 }
@@ -590,10 +605,10 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
       situation.isRedZone === true &&
       out.poss === "BUF" &&
       !redZoneOver(situation, out.opp.abbr, summaryUsable(summary) ? summary : undefined, gameId);
-    if (!half) {
-      const brk = breakOf(situation, out.opp.abbr);
-      if (brk) out.brk = brk;
-    }
+  }
+  if (state === "in" && !half) {
+    const brk = breakOf(latestPlay(situation, summary, gameId));
+    if (brk) out.brk = brk;
   }
 
   // Next game

@@ -327,12 +327,12 @@ ScreenKind chooseScreen(const BillsState &s, const SelectInput &in) {
     case GameState::In:
       if (!strcmp(s.q, "HALF")) return ScreenKind::Halftime;
       if (in.liveStale) return ScreenKind::LiveStale;
-      if (s.brk != BillsBreak::None)
-        return in.phaseMs % (LIVE_CLOCK_MS + LIVE_BRK_MS) < LIVE_CLOCK_MS ? ScreenKind::Live : ScreenKind::LiveBreak;
       if (s.redzone) {
         if (in.phaseMs % (RED_ZONE_LABEL_MS + RED_ZONE_DOWN_MS) < RED_ZONE_LABEL_MS) return ScreenKind::LiveRedZone;
         return s.dd[0] ? ScreenKind::LiveDown : ScreenKind::Live;
       }
+      if (s.brk != BillsBreak::None)
+        return in.phaseMs % (LIVE_CLOCK_MS + LIVE_BRK_MS) < LIVE_CLOCK_MS ? ScreenKind::Live : ScreenKind::LiveBreak;
       return (in.downPhase && s.dd[0]) ? ScreenKind::LiveDown : ScreenKind::Live;
     case GameState::Post:
       if (finalStillShown(s, in)) return s.bufScore > s.oppScore ? ScreenKind::FinalWin : ScreenKind::FinalLoss;

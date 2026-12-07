@@ -806,7 +806,7 @@ static BillsState brkState(BillsBreak b) {
   s.brk = b;
   if (b == BillsBreak::ToBuf) s.bufTo = 1;
   if (b == BillsBreak::ToOpp) s.oppTo = 2;
-  if (b == BillsBreak::EndQ) {
+  if (b == BillsBreak::End1) {
     strcpy(s.q, "Q1");
     strcpy(s.clock, "0:00");
     s.poss = Poss::None;
@@ -821,7 +821,7 @@ static void test_brk_frames_match_mockups() {
       {BillsBreak::ToBuf, EXPECTED_live_brk_to_buf, "to_buf"},
       {BillsBreak::ToOpp, EXPECTED_live_brk_to_opp, "to_opp"},
       {BillsBreak::TwoMin, EXPECTED_live_brk_2min, "2min"},
-      {BillsBreak::EndQ, EXPECTED_live_brk_endq, "endq"},
+      {BillsBreak::End1, EXPECTED_live_brk_end1, "end1"},
   };
   for (const auto &x : w) {
     const BillsState s = brkState(x.b);
@@ -856,16 +856,15 @@ static void test_brk_alternation_and_priority() {
   renderScreen(f, chooseScreen(s, in), s, in);
   screenLive(g, s, false);
   TEST_ASSERT_EQUAL_MEMORY(g.rgb, f.rgb, sizeof f.rgb);
-  // The label wins over the red-zone alternation; the rails stay on.
+  // Priority halftime > stale > red zone > label: inside the 20 the red-zone alternation stays (a timeout at NE 5).
   s.redzone = true;
-  in.phaseMs = 0;   // red zone would show its RED ZONE bar here
-  TEST_ASSERT_EQUAL(ScreenKind::Live, chooseScreen(s, in));
-  in.phaseMs = LIVE_CLOCK_MS;
-  TEST_ASSERT_EQUAL(ScreenKind::LiveBreak, chooseScreen(s, in));
-  screenLiveBreak(f, s);
-  TEST_ASSERT_EQUAL_HEX32(COLOR_RED, f.get(0, 15));
-  TEST_ASSERT_EQUAL_HEX32(COLOR_RED, f.get(63, 15));
-  TEST_ASSERT_EQUAL_HEX32(COLOR_DGRAY, f.get(0, 23));
+  strcpy(s.dd, "1ST & GOAL");
+  for (uint32_t t = 0; t < 2 * period; t += 100) {
+    in.phaseMs = t;
+    const ScreenKind k = chooseScreen(s, in);
+    TEST_ASSERT_TRUE_MESSAGE(k == ScreenKind::LiveRedZone || k == ScreenKind::LiveDown, "red zone over brk");
+  }
+  s.redzone = false;
   // Stale data and halftime win over the label.
   in.liveStale = true;
   TEST_ASSERT_EQUAL(ScreenKind::LiveStale, chooseScreen(s, in));
@@ -890,7 +889,11 @@ static void test_brk_parse() {
       {R"({"state":"in","brk":"to_buf"})", BillsBreak::ToBuf},
       {R"({"state":"in","brk":"to_opp"})", BillsBreak::ToOpp},
       {R"({"state":"in","brk":"2min"})", BillsBreak::TwoMin},
-      {R"({"state":"in","brk":"endq"})", BillsBreak::EndQ},
+      {R"({"state":"in","brk":"end1"})", BillsBreak::End1},
+      {R"({"state":"in","brk":"end3"})", BillsBreak::End3},
+      {R"({"state":"in","brk":"end4"})", BillsBreak::End4},
+      {R"({"state":"in","brk":"endq"})", BillsBreak::None},     // never sent: unknown
+      {R"({"state":"in","brk":"end2"})", BillsBreak::None},
       {R"({"state":"in","brk":"TV"})", BillsBreak::None},       // unknown values are ignored
       {R"({"state":"in","brk":"commercial"})", BillsBreak::None},
       {R"({"state":"in","brk":3})", BillsBreak::None},
@@ -915,26 +918,16 @@ static void test_brk_parse() {
 
 static void test_brk_labels() {
   char out[16];
-  const struct { BillsBreak b; const char *q; const char *clock; const char *want; } w[] = {
-      {BillsBreak::Tv, "Q3", "9:31", "TV BREAK"},
-      {BillsBreak::ToBuf, "Q3", "4:12", "TIMEOUT"},
-      {BillsBreak::ToOpp, "Q3", "4:12", "TIMEOUT"},
-      {BillsBreak::TwoMin, "Q2", "2:00", "2 MIN WARN"},
-      {BillsBreak::EndQ, "Q1", "0:00", "END 1ST"},     // mockup: the quarter has not rolled over yet
-      {BillsBreak::EndQ, "Q4", "15:00", "END 3RD"},    // real 2026-12-06: "END QUARTER 3" arrived as Q4 15:00
-      {BillsBreak::EndQ, "Q2", "15:00", "END 1ST"},
-      {BillsBreak::EndQ, "Q3", "", "END 3RD"},         // no clock: q as is
-      {BillsBreak::EndQ, "OT", "10:00", "END 4TH"},
-      {BillsBreak::EndQ, "OT", "0:00", "END OT"},
-      {BillsBreak::EndQ, "Q1", "15:00", "END 1ST"},    // never "END 0TH"
-      {BillsBreak::EndQ, "", "", "END"},
-      {BillsBreak::None, "Q3", "9:31", ""},
+  const struct { BillsBreak b; const char *want; } w[] = {
+      {BillsBreak::Tv, "TV BREAK"},   {BillsBreak::ToBuf, "TIMEOUT"},  {BillsBreak::ToOpp, "TIMEOUT"},
+      {BillsBreak::TwoMin, "2 MIN WARN"}, {BillsBreak::End1, "END 1ST"}, {BillsBreak::End3, "END 3RD"},
+      {BillsBreak::End4, "END 4TH"},  {BillsBreak::None, ""},
   };
   for (const auto &x : w) {
     BillsState s = mockState();
     s.brk = x.b;
-    strcpy(s.q, x.q);
-    strcpy(s.clock, x.clock);
+    strcpy(s.q, "Q4");          // the status has moved on: the label comes from brk alone
+    strcpy(s.clock, "15:00");
     breakLabel(s, out, sizeof out);
     TEST_ASSERT_EQUAL_STRING_MESSAGE(x.want, out, x.want);
     TEST_ASSERT_LESS_OR_EQUAL(62, textWidth(out));
@@ -1913,7 +1906,7 @@ static void test_demo_steps_match_mockups() {
       {"timeout bills", 4000, EXPECTED_live_brk_to_buf},
       {"timeout opp", 4000, EXPECTED_live_brk_to_opp},
       {"2 min warning", 4000, EXPECTED_live_brk_2min},
-      {"end of quarter", 6999, EXPECTED_live_brk_endq},
+      {"end of quarter", 6999, EXPECTED_live_brk_end1},
       {"halftime", 0, EXPECTED_halftime},
       {"final win", 0, EXPECTED_final_win},
       {"final loss", 0, EXPECTED_final_loss},

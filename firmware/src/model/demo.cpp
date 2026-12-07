@@ -10,7 +10,7 @@
 #include "team_style.h"
 
 enum Sample : uint8_t {
-  S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_ENDQ, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
+  S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_END1, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
   // Hockey samples (hockey.py __main__ inputs, as in the golden tests); every one from H_FIRST on is a hockey step.
   H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK,
   H_SHOOTOUT, H_OT, H_SCORER, H_SCORER_LONG, H_OPP_GOAL, H_FINAL_A, H_FINAL_W, H_FINAL_L, H_FINAL_OTL, H_NEXT_SABRES,
@@ -29,7 +29,7 @@ static const DemoStep STEPS[] = {
     {"timeout bills", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_TO_BUF},
     {"timeout opp", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_TO_OPP},
     {"2 min warning", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_2MIN},
-    {"end of quarter", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_ENDQ},
+    {"end of quarter", AnimId::None, LIVE_CLOCK_MS + LIVE_BRK_MS, S_BRK_END1},
     {"halftime", AnimId::None, 3000, S_HALF},
     {"final win", AnimId::None, 3000, S_WIN},
     {"final loss", AnimId::None, 3000, S_LOSS},
@@ -151,8 +151,8 @@ void demoPrepare(const DemoStep &step, uint32_t elapsedMs, BillsState &out, Sele
       strcpy(s.q, "Q2");
       strcpy(s.clock, "2:00");
       break;
-    case S_BRK_ENDQ:
-      s.brk = BillsBreak::EndQ;
+    case S_BRK_END1:
+      s.brk = BillsBreak::End1;
       strcpy(s.q, "Q1");
       strcpy(s.clock, "0:00");
       s.poss = Poss::None;

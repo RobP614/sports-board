@@ -5,8 +5,8 @@ export type GameState = "pre" | "in" | "post" | "none";
 export type EventType = "TD" | "PAT" | "2PT" | "FG" | "SAFETY" | "TAKEAWAY" | "WIN";
 /** Optional detail on a TAKEAWAY event (additive contract field; boards tolerate it missing). */
 export type TakeawayKind = "INT" | "FUMBLE";
-/** Optional live stoppage from situation.lastPlay (SPEC 7.1 Bills block): TV timeout, team timeout, two-minute warning, end of quarter. */
-export type BreakKind = "tv" | "to_buf" | "to_opp" | "2min" | "endq";
+/** Optional live stoppage from ESPN's latest play (SPEC 7.1.1): TV timeout, team timeout, two-minute warning, end of quarter. */
+export type BreakKind = "tv" | "to_buf" | "to_opp" | "2min" | "end1" | "end3" | "end4";
 
 export interface BillsResponse {
   v: 1;

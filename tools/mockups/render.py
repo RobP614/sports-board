@@ -184,7 +184,9 @@ BRK_LABELS = {   # brk -> (label, bar or None, text color)
     "to_buf": ("TIMEOUT", dim(BLUE, HEADER_DIM), WHT),       # the calling team's header colour at 35%
     "to_opp": ("TIMEOUT", "opp", WHT),
     "2min": ("2 MIN WARN", None, YEL),
-    "endq": ("END 1ST", None, YEL),                         # ordinal from the quarter that ended
+    "end1": ("END 1ST", None, YEL),                         # the relay names the quarter that ended
+    "end3": ("END 3RD", None, YEL),
+    "end4": ("END 4TH", None, YEL),
 }
 
 
@@ -616,7 +618,7 @@ if __name__ == "__main__":
         ("live_brk_to_buf", live_brk("to_buf", to_b=1)),
         ("live_brk_to_opp", live_brk("to_opp", to_o=2)),
         ("live_brk_2min", live_brk("2min")),
-        ("live_brk_endq", live_brk("endq", poss=None)),
+        ("live_brk_end1", live_brk("end1", poss=None)),
         ("final_win", final()),
         ("final_loss", final(17, 24, record="9-4", win=False)),
         ("next_game", next_game()),

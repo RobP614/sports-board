@@ -428,12 +428,19 @@ describe("brk (stoppage label)", () => {
   it("maps each stoppage type", () => {
     expect(withLp({ type: { text: "Official Timeout" }, text: "Official Timeout at 05:16." }).brk).toBe("tv");
     expect(withLp({ type: { text: "Two-minute warning" }, text: "Two-Minute Warning" }).brk).toBe("2min");
-    expect(withLp({ type: { text: "End Period" }, text: "END QUARTER 1" }).brk).toBe("endq");
+    expect(withLp({ type: { text: "End Period" }, text: "END QUARTER 1" }).brk).toBe("end1");
+    expect(withLp({ type: { text: "End Period" }, text: "END QUARTER 3" }).brk).toBe("end3");
+    expect(withLp({ type: { text: "End Period" }, text: "END QUARTER 4" }).brk).toBe("end4");
+    expect(withLp({ type: { text: "End Period" }, text: "", period: { number: 3 } }).brk).toBe("end3"); // period fallback
+    expect(withLp({ type: { text: "End Period" }, text: "END QUARTER 2" })).not.toHaveProperty("brk");
+    expect(withLp({ type: { text: "End Period" }, text: "" })).not.toHaveProperty("brk"); // quarter unknown
   });
   it("Timeout: the caller comes from the text, not lastPlay.team (the team with the ball)", () => {
     expect(withLp({ type: { text: "Timeout" }, text: "Timeout #1 by NE at 09:05.", team: { id: "2" } }).brk).toBe("to_opp");
     expect(withLp({ type: { text: "Timeout" }, text: "Timeout #1 by BUF at 00:46.", team: { id: "17" } }).brk).toBe("to_buf");
-    expect(withLp({ type: { text: "Timeout" }, text: "Timeout #2 by MIA at 00:46." })).not.toHaveProperty("brk"); // neither team
+    // ESPN's own abbreviations ("HST", "LA") never match ours exactly: anything not BUF is the opponent.
+    expect(withLp({ type: { text: "Timeout" }, text: "Timeout #2 by HST at 00:46." }).brk).toBe("to_opp");
+    expect(withLp({ type: { text: "Timeout" }, text: "Timeout #2 by the officials." })).not.toHaveProperty("brk");
     expect(withLp({ type: { text: "Timeout" }, text: "Timeout at 00:46." })).not.toHaveProperty("brk"); // unparseable
     expect(withLp({ type: { text: "Timeout" } })).not.toHaveProperty("brk");
   });
@@ -455,8 +462,25 @@ describe("brk (stoppage label)", () => {
     }
   });
   it("breakOf tolerates missing input", () => {
-    expect(breakOf(null, "NE")).toBeUndefined();
-    expect(breakOf({ lastPlay: { type: { text: "Timeout" }, text: "Timeout #1 by NE" } }, "")).toBeUndefined();
+    expect(breakOf(null)).toBeUndefined();
+    expect(breakOf({ type: { text: "Timeout" } })).toBeUndefined();
+    expect(breakOf({ type: { text: "Timeout" }, text: "Timeout #1 by NE" })).toBe("to_opp");
+  });
+  it("the latest play is the higher sequence of the summary's last play and lastPlay", () => {
+    // Summary ahead of the scoreboard: its newer Official Timeout shows TV BREAK although lastPlay is the TD before it.
+    const c = caseByName("bills-td");
+    const sit = c.scoreboard.events[0].competitions[0].situation;
+    sit.lastPlay = { id: "401873105640", type: { text: "Passing Touchdown" }, team: { id: "2" } };
+    const cur = c.summary.drives.current.plays;
+    cur.push({ ...cur[cur.length - 1], id: "401873105660", sequenceNumber: "66000", type: { text: "Official Timeout" }, text: "Official Timeout at 09:00." });
+    expect(run(c).brk).toBe("tv");
+    // Scoreboard ahead (the usual case): its newer real play clears the label the summary still has.
+    sit.lastPlay = { id: "401873105670", type: { text: "Rush" }, team: { id: "2" } };
+    expect(run(c)).not.toHaveProperty("brk");
+    // ... and a newer stoppage on the scoreboard shows although the summary ends on a real play.
+    cur.pop();
+    sit.lastPlay = { id: "401873105670", type: { text: "Timeout" }, text: "Timeout #1 by BUF at 08:59.", team: { id: "2" } };
+    expect(run(c).brk).toBe("to_buf");
   });
 });
 

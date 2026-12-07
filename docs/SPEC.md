@@ -94,14 +94,13 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 | System | `sys_wifi.png` (`JOIN WIFI`, SSID `SPORTS-BOARD`), `sys_safe.png`; NO INTERNET and UPDATING as Bills |
 | Deferred, not in v1 | `card_lineup.png`, `card_scores.png` |
 
-**Bills stoppage labels** (`raw/bills/live_brk_{tv,to_buf,to_opp,2min,endq}.png`, from `render.py live_brk`, ported from
+**Bills stoppage labels** (`raw/bills/live_brk_{tv,to_buf,to_opp,2min,end1}.png`, from `render.py live_brk`, ported from
 the Bills repo's `breaks.py`): on the featured live screen, while the relay sends `brk`, the status line alternates the
 clock line 4 s (`LIVE_CLOCK_MS`) with a label frame 3 s (`LIVE_BRK_MS`) instead of the down line. The label frame is the live
 screen with y23-31 replaced: `TV BREAK` WHITE on a DGRAY bar; `TIMEOUT` WHITE on the calling team's header bar colour at 35%
-(BUF blue, or the opponent bar as the header draws it); `2 MIN WARN` YELLOW, no bar; `END 1ST` / `END 3RD` YELLOW, no bar.
-The END ordinal comes from `q`: ESPN logs "End Period" after the status has moved on ("END QUARTER 3" arrives as Q4 15:00), so
-it is the quarter before `q` unless the clock reads 0:00 (OT: `END 4TH`). The label wins over the red-zone alternation (the
-rails stay on); halftime and a stale live block (clock hidden) win over the label. Peeks stay stills (no label).
+(BUF blue, or the opponent bar as the header draws it); `2 MIN WARN` YELLOW, no bar; `END 1ST` / `END 3RD` / `END 4TH`
+YELLOW, no bar (from `end1` / `end3` / `end4`). Live status line priority: halftime > stale (clock hidden) > red zone >
+stoppage label > clock / down line. Peeks stay stills (no label).
 
 ### 5.1 Team identity
 | Team | Label | Bar base (at 35%) | Lettering | Live-header piping | Animation colors |
@@ -216,13 +215,16 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - The relay reports `post` for a finished game until 06:00 ET the next day, then `pre` for the next one.
 
 #### 7.1.1 Bills block additions (additive; boards ignore unknown values)
-- **`brk`** (optional, 2026-12-06, Rob): `"tv" | "to_buf" | "to_opp" | "2min" | "endq"`, present only while the latest ESPN
-  play is a stoppage, else left out. Stateless, from the scoreboard's `situation.lastPlay`, only when `state` is `in` and not
-  halftime; it clears by itself when the next real play becomes `lastPlay`. `type.text` "Official Timeout" -> `tv` (ESPN logs
-  one right after nearly every score, so post-score breaks show TV BREAK too); "Timeout" -> `to_buf` / `to_opp` by the caller
-  parsed from the text (`by ([A-Z]{2,4})`, "Timeout #1 by NE at 09:05."), compared with BUF / `opp.abbr`; `lastPlay.team`
-  is the team with the ball, not the caller; unparseable or neither team = no `brk`. "Two-minute warning" -> `2min`.
-  "End Period" -> `endq` (End of Half is halftime, which already shows HALFTIME).
+- **`brk`** (optional, 2026-12-06, Rob): `"tv" | "to_buf" | "to_opp" | "2min" | "end1" | "end3" | "end4"`, present only
+  while ESPN's latest play is a stoppage, else left out. Stateless, only when `state` is `in` and not halftime; it clears by
+  itself when the next real play is logged. **Latest play** = the higher sequence (`sequenceNumber`, else the play id's
+  suffix after the game id) of the summary's last play and the scoreboard's `situation.lastPlay`: the summary runs about one
+  play (~30 s) behind. `type.text` "Official Timeout" -> `tv` (ESPN logs one right after nearly every score, so post-score
+  breaks show TV BREAK too); "Timeout" -> the caller from the text (`by ([A-Z]{2,4})`, "Timeout #1 by NE at 09:05."):
+  `BUF` -> `to_buf`, any other abbreviation -> `to_opp` (ESPN uses its own, e.g. "HST", "LA"; no exact match against
+  `opp.abbr`); the play's team is the team with the ball, not the caller; no caller in the text = no `brk`.
+  "Two-minute warning" -> `2min`. "End Period" -> `end1` / `end3` / `end4` from the text "END QUARTER n" (else the play's
+  period): ESPN's status already shows the next quarter at 15:00 by then. End of Half is halftime (HALFTIME), no label.
 - **Events `PAT` and `2PT`** (2026-12-06, Rob; replaces the Bills SPEC rule "no animation for the PAT/2-pt" for this
   board): `event.type` is now `TD | PAT | 2PT | FG | SAFETY | TAKEAWAY | WIN`. ESPN logs no separate try: it appends it to
   the TD play's text in the summary ("... TOUCHDOWN. T.Bass extra point is GOOD, Center-..., Holder-..."; two-point
@@ -266,9 +268,9 @@ Upstream cache TTL per source: ESPN NFL 1 s (the Bills block is also kept fresh 
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
 Bills `redzone` is true only while ESPN says `isRedZone`, the Bills have the ball, and the last play was not a score, kick or turnover, no
-possession change, and the spot is inside the opponent's 20 (ESPN leaves `isRedZone` on until the next snap is logged). "The last play" skips
-stoppages (Official Timeout, Timeout, Two-minute warning, End Period, End of Half): when `situation.lastPlay` is one, the latest other play in the
-summary is used (fallback: `lastPlay`). No spot (`possessionText` empty) = off: a real red-zone snap always has one ("NE 8"); seen 2026-12-06
+possession change, and the spot is inside the opponent's 20 (ESPN leaves `isRedZone` on until the next snap is logged). "The last play" is the
+latest non-stoppage play (skipping Official Timeout, Timeout, Two-minute warning, End Period, End of Half) over the summary's plays and
+`situation.lastPlay` together, by sequence (the summary runs about a play behind; never the summary alone; fallback: `lastPlay`). No spot (`possessionText` empty) = off: a real red-zone snap always has one ("NE 8"); seen 2026-12-06
 during the TV timeout after a Bills TD (`isRedZone` true, `possession` BUF, no spot).
 
 ### 7.4 Failure behavior

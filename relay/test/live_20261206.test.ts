@@ -67,9 +67,9 @@ describe("real live captures 2026-12-06: red zone", () => {
 });
 
 describe("real live captures 2026-12-06: brk", () => {
-  it("183137 Official Timeout -> tv; 184604 End Period -> endq; real plays -> none", () => {
+  it("183137 Official Timeout -> tv; 184604 End Period (END QUARTER 3, status already Q4 15:00) -> end3; real plays -> none", () => {
     expect(buildBills({ scoreboard: sb183137, summary: sum183137 }, at("183137")).brk).toBe("tv");
-    expect(buildBills({ scoreboard: sb184604 }, at("184604")).brk).toBe("endq");
+    expect(buildBills({ scoreboard: sb184604 }, at("184604")).brk).toBe("end3");
     expect(buildBills({ scoreboard: sb183104, summary: sum183104 }, at("183104"))).not.toHaveProperty("brk");
     expect(buildBills({ scoreboard: sb183445, summary: sum183445 }, at("183445"))).not.toHaveProperty("brk");
   });
