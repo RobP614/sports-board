@@ -20,6 +20,8 @@ import cap013745 from "./fixtures/nhl/live/20261207T013745Z-landing.json";
 import cap023407 from "./fixtures/nhl/live/20261207T023407Z-landing.json";
 import cap024913 from "./fixtures/nhl/live/20261207T024913Z-landing.json";
 import cap033933 from "./fixtures/nhl/live/20261207T033933Z-landing.json";
+import capFinal from "./fixtures/nhl/live/20261207T034134Z-landing.json";
+import capOff from "./fixtures/nhl/live/20261207T040945Z-landing.json";
 // Real live and intermission states, replacing the hand-edited 462 copies: the minute after BUF's first goal (3rd, 17:45, BUF 1-3)
 // and the 2nd intermission (BUF 0-3).
 import landingLiveRaw from "./fixtures/nhl/live/20261207T031022Z-landing.json";
@@ -328,10 +330,35 @@ describe("mapSabres pp and sog", () => {
     expect(b.sog).toBeNull();
   });
 
-  it("no landing, pre and post: pp and sog null", () => {
+  it("no landing and pre: pp and sog null", () => {
     expect(mapSabres(sched481(), null, standingsRaw, NOW)).toMatchObject({ pp: null, sog: null });
     expect(mapSabres(scheduleWith(2026020481, { gameState: "FUT" }), null, null, NOW)).toMatchObject({ pp: null, sog: null });
-    expect(mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"))).toMatchObject({ pp: null, sog: null });
+  });
+
+  it("post: final shots from the current game's landing (FINAL and OFF captures), pp null", () => {
+    // Real 481 captures: FINAL at the horn (BUF 37, SEA 22) and OFF 28 min later (BUF 38 after the stat review).
+    const AFTER = s("2026-12-07T04:10:00Z");
+    expect(capFinal.gameState).toBe("FINAL");
+    expect(capOff.gameState).toBe("OFF");
+    const fin = mapSabres(scheduleWith(2026020481, { gameState: "FINAL" }), capFinal, standingsRaw, AFTER);
+    expect(fin).toMatchObject({ state: "post", home: false, us: { score: 3 }, opp: { score: 5 }, pp: null });
+    expect(fin.sog).toEqual({ us: capFinal.awayTeam.sog, opp: capFinal.homeTeam.sog });
+    expect(fin.sog).toEqual({ us: 37, opp: 22 });
+    const off = mapSabres(scheduleWith(2026020481, { gameState: "OFF" }), capOff, standingsRaw, AFTER);
+    expect(off.sog).toEqual({ us: 38, opp: 22 });
+    // 462 (BUF @ VAN, OFF): BUF away, 19 shots to 25.
+    expect(mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"))).toMatchObject({
+      state: "post",
+      pp: null,
+      sog: { us: 19, opp: 25 },
+    });
+    // A finished game without its landing, or with another game's, has no shots.
+    expect(mapSabres(scheduleWith(2026020481, { gameState: "OFF" }), null, standingsRaw, AFTER).sog).toBeNull();
+    expect(mapSabres(scheduleWith(2026020481, { gameState: "OFF" }), landing462Raw, standingsRaw, AFTER).sog).toBeNull();
+    // Missing shots in the final landing: null, never 0.
+    const noSog = clone(capOff) as Json;
+    delete noSog.homeTeam.sog;
+    expect(mapSabres(scheduleWith(2026020481, { gameState: "OFF" }), noSog, standingsRaw, AFTER).sog).toBeNull();
   });
 
   it("pulled goalie and 4-on-4 in a live landing: pp null, sog still set", () => {

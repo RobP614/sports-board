@@ -6516,6 +6516,67 @@ void test_card_hockey_final_status_record_cycle() {
   TEST_ASSERT_EQUAL_UINT32(3000, HK_FINAL_RECORD_MS);
 }
 
+// Post-game hold with final shots (SPEC 8.5): the final card 4 s, then the GAME table 4 s, from the slot start; the final
+// card's line takes turns per cycle. Unknown shots: the final card only, never a GOALS-only table.
+void test_card_hockey_final_hold_alternates_game_table() {
+  static CardRig r;   // the game was live at the rig's update, so the change to post is seen
+  HockeyState fin = hkFinalState(4, 3, "SEA", HK_SEA, "15-9-3", "OT");
+  fin.valid = true;
+  fin.detail = true;
+  fin.endTs = sat(19);
+  fin.sogKnown = true;
+  fin.sogUs = 37;
+  fin.sogOpp = 22;
+  r.s = fin;
+  r.p.update(r.k, sat(19) + 60, 2000);
+  TEST_ASSERT_TRUE(r.p.view(Team::Sabres).held);
+  TEST_ASSERT_EQUAL_UINT32(4000, HK_HOLD_FINAL_MS);
+  TEST_ASSERT_EQUAL_UINT32(4000, HK_HOLD_SUM_MS);
+  const Card card = mkCard(CardKind::Final, Team::Sabres);
+  for (uint32_t start : {0u, 2000u, 5555u, 0xFFFFF000u}) {
+    const uint32_t offs[] = {0, 3999, 4000, 7999, 8000, 11999, 12000, 15999, 16000};
+    for (uint32_t off : offs) {
+      renderCard(r.got, card, r.k, r.p, r.alt, sat(19) + 60, start + off, start);
+      const uint32_t cyc = off / 8000;
+      if (off % 8000 >= 4000) hkPeriodSummary(r.want, Team::Sabres, r.s, true);
+      else hkFinal(r.want, Team::Sabres, r.s, cyc % 2 == 0 ? HkFinalLine::Status : HkFinalLine::Record);
+      char msg[48];
+      snprintf(msg, sizeof msg, "hold %u +%u", (unsigned)start, (unsigned)off);
+      assertSameFrame(r.want, r.got, msg);
+    }
+  }
+  // The table is GAME with the final score and the game shots, both columns.
+  HkSumTable d;
+  TEST_ASSERT_TRUE(hkSumTable(r.s, true, d));
+  TEST_ASSERT_EQUAL_STRING("GAME", d.scope);
+  TEST_ASSERT_EQUAL(4, d.goalsUs);
+  TEST_ASSERT_EQUAL(3, d.goalsOpp);
+  TEST_ASSERT_TRUE(d.sogKnown);
+  TEST_ASSERT_EQUAL(37, d.sogUs);
+  TEST_ASSERT_EQUAL(22, d.sogOpp);
+  // Unknown shots: the plain final card (status / record 4 s / 3 s on the global ms) at every moment, even with a
+  // leftover period summary that would make a GOALS-only table.
+  r.s.sogKnown = false;
+  snprintf(r.s.sumPer, sizeof r.s.sumPer, "3RD");
+  r.s.sumGoalsKnown = true;
+  r.p.update(r.k, sat(19) + 61, 3000);
+  TEST_ASSERT_TRUE(r.p.view(Team::Sabres).held);
+  for (uint32_t ms : {0u, 3999u, 4000u, 5000u, 7999u, 8000u, 13000u}) {
+    renderCard(r.got, card, r.k, r.p, r.alt, sat(19) + 61, ms, 0);
+    hkFinal(r.want, Team::Sabres, r.s, ms % 7000 < HK_FINAL_STATUS_MS ? HkFinalLine::Status : HkFinalLine::Record);
+    assertSameFrame(r.want, r.got, "unknown sog: final only");
+  }
+  // After the hold the final is a normal rotation card: no table even with shots.
+  r.s.sogKnown = true;
+  r.p.update(r.k, sat(19) + FINAL_HOLD_WIN_S + 1, 4000);
+  TEST_ASSERT_FALSE(r.p.view(Team::Sabres).held);
+  for (uint32_t ms : {4000u, 5000u, 7999u}) {
+    renderCard(r.got, card, r.k, r.p, r.alt, sat(19) + FINAL_HOLD_WIN_S + 1, ms, 0);
+    hkFinal(r.want, Team::Sabres, r.s, ms % 7000 < HK_FINAL_STATUS_MS ? HkFinalLine::Status : HkFinalLine::Record);
+    assertSameFrame(r.want, r.got, "after the hold: final only");
+  }
+}
+
 void test_card_hockey_next_amerks_three_steps() {
   static CardRig r;
   hockeyOf(r.k.b, Team::Amerks) = hkNextState("HFD", HK_HFD, false, 6 * 86400 + 5000, "FRI 12/11", "7:00 PM");
@@ -7523,6 +7584,7 @@ int main() {
   RUN_TEST(test_slot_clock);
   RUN_TEST(test_card_hockey_stale_hides_clock);
   RUN_TEST(test_card_hockey_final_status_record_cycle);
+  RUN_TEST(test_card_hockey_final_hold_alternates_game_table);
   RUN_TEST(test_card_hockey_next_amerks_three_steps);
   RUN_TEST(test_card_hockey_today_gameday_step);
   RUN_TEST(test_card_bills_peek_no_down_line_rails_on);

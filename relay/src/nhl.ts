@@ -255,6 +255,8 @@ export function mapSabres(schedule: Json, landing: Json | null, standings: Json 
   // (landing, schedule, score and play-by-play carry no wallclock), so endTs is the start + 2 h 40 min fallback.
   block.fin = finOf(str(live?.periodDescriptor?.periodType) || str(game.gameOutcome?.lastPeriodType));
   block.so = block.fin === "SO" && live ? shootoutOf(live, block.home) : null;
+  // Final shots from the same landing (FINAL / OFF), for the post-game hold's GAME table (Rob 2026-12-06).
+  if (live) block.sog = sogOf(usSide, oppSide);
   const endS = clampEnd(startS(game) + HOCKEY_END_FALLBACK_S, nowS);
   if (endS !== undefined) block.endTs = endS;
   if (block.us.score > block.opp.score) {

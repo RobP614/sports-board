@@ -167,6 +167,7 @@ describe("mapRoc", () => {
       us: { score: 4, rec: REC },
       opp: { abbr: "CLE", score: 2, bg: oppBg("ahl", "CLE") },
       event: { id: "1029424-final", type: "WIN", who: "" },
+      sog: { us: 29, opp: 23 }, // final shots from the gc-clock totals (13+11+5 / 2+11+10)
       fin: "",
       endTs: s("2026-12-02T21:40:00-05:00"),
       next: nextOf(r, "1029448"),
@@ -190,6 +191,7 @@ describe("mapRoc", () => {
       us: { score: 3, rec: REC },
       opp: { abbr: "TOR", score: 2, bg: oppBg("ahl", "TOR") },
       so: { us: 2, opp: 1 },
+      sog: { us: 33, opp: 19 }, // OT shots (period "4") included
       event: { id: "1029416-final-r1", type: "WIN", who: "" },
       fin: "SO",
       endTs: s("2026-11-29T18:39:00-05:00"),
@@ -209,6 +211,7 @@ describe("mapRoc", () => {
       home: false,
       us: { score: 2, rec: REC },
       opp: { abbr: "TOR", score: 7, bg: oppBg("ahl", "TOR") },
+      sog: { us: 24, opp: 23 },
       endTs: s("2026-11-28T18:35:00-05:00"), // statview details.endTime "6:35 pm EST"
       next: nextOf(r, "1029416"),
       poll: 900,
@@ -227,6 +230,7 @@ describe("mapRoc", () => {
       us: { score: 3, rec: REC },
       opp: { abbr: "BEL", score: 4, bg: oppBg("ahl", "BEL") },
       endTs: s("2026-12-05T19:45:00-05:00"), // home: no statview, so the clock's 5:05 pm start + 2 h 40 min
+      // no sog: a home game carries no detail, even though its clock has shots
       next: nextOf(r, "1029477"),
       poll: 900,
     });

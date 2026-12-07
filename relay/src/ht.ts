@@ -404,6 +404,7 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
   if (endS !== undefined) block.endTs = endS;
   if (game.home) return block;
   block.so = block.fin === "SO" ? shootoutOf(summary, false) : null;
+  block.sog = sogFromClock(clock, false); // final shots for the post-game hold's GAME table (Rob 2026-12-06)
   if (block.us.score > block.opp.score) {
     const id = winEventId(game.gameId, endS, nowS);
     if (id) block.event = { id, type: "WIN", who: "" };

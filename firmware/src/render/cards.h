@@ -52,8 +52,8 @@ class SlotClock {
   uint32_t start_ = 0;
 };
 
-// Draws card `c`. `now` = epoch seconds (0 = unknown), `ms` = global millis. The status-line and final alternations use
-// `ms`, so a held card that restarts every second keeps alternating; the intermission cycle runs from `slotStartMs`
-// (SlotClock::startMs(); 0 = measure from ms 0).
+// Draws card `c`. `now` = epoch seconds (0 = unknown), `ms` = global millis. The status-line and final-line alternations
+// use `ms`, so a held card that restarts every second keeps alternating; the intermission cycle and the post-game hold's
+// final / GAME table alternation run from `slotStartMs` (SlotClock::startMs(); 0 = measure from ms 0).
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
                 uint32_t ms, uint32_t slotStartMs = 0);

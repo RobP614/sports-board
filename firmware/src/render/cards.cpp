@@ -101,6 +101,25 @@ void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const
   else hkLive(f, t, s, HkLine::Alt, lines[pick], colors[pick]);
 }
 
+// Final card (SPEC 5.4, 8.5): status / record 4 s / 3 s on the global ms. In the post-game hold with the game's shots
+// known: the final card 4 s, then the GAME table (final score + SOG) 4 s, from the slot start; the final card's line
+// takes turns per cycle (status, then record). Unknown shots: the final card only (a GOALS-only table would repeat the
+// score).
+void hockeyFinal(Frame &f, Team t, const HockeyState &s, const TeamView &v, uint32_t ms, uint32_t slotStartMs) {
+  if (v.held && s.sogKnown) {
+    const uint32_t cycleMs = HK_HOLD_FINAL_MS + HK_HOLD_SUM_MS;
+    const uint32_t el = ms - slotStartMs;
+    if (el % cycleMs >= HK_HOLD_FINAL_MS) {
+      hkPeriodSummary(f, t, s, true);
+      return;
+    }
+    hkFinal(f, t, s, (el / cycleMs) % 2 == 0 ? HkFinalLine::Status : HkFinalLine::Record);
+    return;
+  }
+  hkFinal(f, t, s, ms % (HK_FINAL_STATUS_MS + HK_FINAL_RECORD_MS) < HK_FINAL_STATUS_MS ? HkFinalLine::Status
+                                                                                      : HkFinalLine::Record);
+}
+
 void hockeyPeek(Frame &f, Team t, const HockeyState &s, const TeamView &v) {
   if (v.brk) {
     hkLive(f, t, s, HkLine::End, "", 0);
@@ -189,10 +208,7 @@ void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker 
   switch (c.kind) {
     case CardKind::Live: hockeyLive(f, c.team, s, v, alt, ms, slotStartMs); break;
     case CardKind::Peek: hockeyPeek(f, c.team, s, v); break;
-    case CardKind::Final:
-      hkFinal(f, c.team, s, ms % (HK_FINAL_STATUS_MS + HK_FINAL_RECORD_MS) < HK_FINAL_STATUS_MS ? HkFinalLine::Status
-                                                                                                : HkFinalLine::Record);
-      break;
+    case CardKind::Final: hockeyFinal(f, c.team, s, v, ms, slotStartMs); break;
     case CardKind::Today: hockeyNext(f, c.team, s, now, ms, true); break;
     case CardKind::Next: hockeyNext(f, c.team, s, now, ms, false); break;
     case CardKind::AtGame: hkAtGame(f, c.team, s); break;

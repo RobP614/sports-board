@@ -225,7 +225,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
     "brk": false,                         // intermission
     "pp": { "side": "us", "clock": "1:32" },         // null at even strength; side us|opp; clock "" if unknown
     "so": null,                           // shootout only: { "us": 1, "opp": 0 }
-    "sog": { "us": 9, "opp": 4 },         // shots on goal, ours first; null (or absent) when unknown, never a made-up 0-0
+    "sog": { "us": 9, "opp": 4 },         // shots on goal, ours first (live, break, final); null (or absent) when unknown, never a made-up 0-0
     "perSum": null,                       // only while brk: { "per": "2ND", "goals": {us,opp}|null, "sog": {us,opp}|null }, null if unknown
     "event": { "id": "2026020481-512", "type": "GOAL", "who": "THOMPSON" },   // GOAL | WIN | null (our team only)
     "fin": "",                            // post only: "" | "OT" | "SO"
@@ -293,7 +293,8 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   game, live and not in intermission (the landing keeps a power play's `situation` through the break). **The Amerks have no `pp`** (always null): it would
   need extra HockeyTech calls, and home games refresh only every 5 min.
 - `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, also between
-  periods); Amerks from the gc-clock `shots_on_goal` summed over periods (away games, which carry live detail). The ESPN
+  periods, and once it is `FINAL` / `OFF` for the post-game hold, 8.5); Amerks from the gc-clock `shots_on_goal` summed over
+  periods (away games, which carry live detail; also at the final). Pre-game and home Amerks games give `sog: null`. The ESPN
   fallback and the amerks.com web fallback give `sog: null`. Missing or non-numeric shots give null.
 - `perSum` (intermission period summary, additive, present only while `brk` is true, else null): the period that just ended,
   `per` is `1ST | 2ND | 3RD | OT`, `goals` and `sog` that period's own counts, ours first, each null when unknown (the whole
@@ -428,6 +429,12 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 ### 8.5 Finals
 Hockey final alternates status A / B (4 s / 3 s). Bills final = existing still (`W 10-3`). Several finals each get a card, newest
 first.
+
+**Hockey final shots during the hold** (Rob 2026-12-06): while a hockey final is in its hold window (below) and the relay
+sends the game's `sog`, its final card alternates the final card 4 s with the `GAME` table of 5.2 (final score + game SOG,
+`raw/hk_sum_game.png` layout) 4 s (`HK_HOLD_FINAL_MS`, `HK_HOLD_SUM_MS`), timed from the card's slot start so it opens on
+the final card; the final card's line takes turns per cycle (`FINAL` status, then the record). Without `sog` the final card
+shows alone as above: a GOALS-only table would repeat the score. After the hold the final is the plain card again.
 
 **Post-game hold** (2026-12-06, Rob, all three teams; replaces the 3-min FRESH hold):
 - **Loss or tie:** the final holds the screen alone until `endTs` + 20 min (`FINAL_HOLD_LOSS_S`).
