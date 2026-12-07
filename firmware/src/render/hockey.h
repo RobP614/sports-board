@@ -28,6 +28,14 @@ void hkHeader(Frame &f, Team t, const char *oppAbbr, uint32_t oppBg, double oppD
 // Empty string (color untouched) when s.pp is None. Truncates to n-1 chars.
 void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color);
 
+// "SOG 9-4" (ours first); false with buf "" when the relay did not send shots (s.sogKnown false). Truncates to n-1.
+bool hkSogText(const HockeyState &s, char *buf, size_t n);
+
+// Which line takes the status-line alternate slot: have[] = {power play, scorer, SOG} applicability. Returns the
+// index (0 = PP, 1 = scorer, 2 = SOG) of the (cycle % count)-th applicable line, or -1 when none apply. `cycle` is
+// ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS), so each applicable line gets a turn and none starves.
+int hkAltPick(const bool have[3], uint32_t cycle);
+
 // Scorer line fit rule (SPEC 5.3): the name when it fits in 62 px; else the part after the last hyphen if
 // that fits; else false (the caller shows the period + clock line). buf receives the upper-cased text.
 bool hkScorerText(const char *who, char *buf, size_t n);

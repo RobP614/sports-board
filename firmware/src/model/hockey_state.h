@@ -28,6 +28,8 @@ struct HockeyState {
   char ppClock[8] = "";          // "" if unknown
   bool so = false;               // shootout block present
   int soUs = 0, soOpp = 0;
+  bool sogKnown = false;         // "sog" block present with two int fields: never show SOG 0-0 for missing data
+  int sogUs = 0, sogOpp = 0;     // shots on goal, ours first
 
   char eventId[40] = "";
   char eventType[8] = "";        // GOAL | WIN | ""

@@ -130,6 +130,27 @@ void hkPpText(const HockeyState &s, char *buf, size_t n, uint32_t &color) {
   else snprintf(buf, n, "%s", us ? "POWER PLAY" : "PEN KILL");
 }
 
+bool hkSogText(const HockeyState &s, char *buf, size_t n) {
+  if (!buf || n == 0) return false;
+  buf[0] = 0;
+  if (!s.sogKnown) return false;
+  snprintf(buf, n, "SOG %d-%d", s.sogUs, s.sogOpp);
+  return true;
+}
+
+int hkAltPick(const bool have[3], uint32_t cycle) {
+  int count = 0;
+  for (int i = 0; i < 3; i++) count += have[i] ? 1 : 0;
+  if (count == 0) return -1;
+  uint32_t k = cycle % (uint32_t)count;
+  for (int i = 0; i < 3; i++) {
+    if (!have[i]) continue;
+    if (k == 0) return i;
+    k--;
+  }
+  return -1;
+}
+
 bool hkScorerText(const char *who, char *buf, size_t n) {
   if (!buf || n == 0) return false;
   buf[0] = 0;

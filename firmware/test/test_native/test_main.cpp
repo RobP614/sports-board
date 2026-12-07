@@ -3226,6 +3226,50 @@ static void test_hk_pp_noclock() {
   assertFrameEquals(EXPECTED_hk_pp_noclock, f, "hk_pp_noclock");
 }
 
+static void test_hk_sog() {
+  static Frame f;
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  s.sogKnown = true;
+  s.sogUs = 9;
+  s.sogOpp = 4;
+  char buf[16];
+  TEST_ASSERT_TRUE(hkSogText(s, buf, sizeof buf));
+  TEST_ASSERT_EQUAL_STRING("SOG 9-4", buf);
+  hkLive(f, Team::Sabres, s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  assertFrameEquals(EXPECTED_hk_sog, f, "hk_sog");
+}
+
+static void test_hk_sog_text_unknown() {
+  HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
+  char buf[16] = "junk";
+  TEST_ASSERT_FALSE(hkSogText(s, buf, sizeof buf));   // unknown: never SOG 0-0
+  TEST_ASSERT_EQUAL_STRING("", buf);
+  s.sogKnown = true;   // a real 0-0 from the feed is shown
+  TEST_ASSERT_TRUE(hkSogText(s, buf, sizeof buf));
+  TEST_ASSERT_EQUAL_STRING("SOG 0-0", buf);
+  s.sogUs = 12;
+  s.sogOpp = 31;
+  TEST_ASSERT_TRUE(hkSogText(s, buf, 5));   // truncates, never overflows
+  TEST_ASSERT_EQUAL_STRING("SOG ", buf);
+}
+
+static void test_hk_alt_pick() {
+  const bool all[3] = {true, true, true};
+  TEST_ASSERT_EQUAL(0, hkAltPick(all, 0));
+  TEST_ASSERT_EQUAL(1, hkAltPick(all, 1));
+  TEST_ASSERT_EQUAL(2, hkAltPick(all, 2));
+  TEST_ASSERT_EQUAL(0, hkAltPick(all, 3));
+  const bool ppSog[3] = {true, false, true};
+  TEST_ASSERT_EQUAL(0, hkAltPick(ppSog, 0));
+  TEST_ASSERT_EQUAL(2, hkAltPick(ppSog, 1));
+  TEST_ASSERT_EQUAL(0, hkAltPick(ppSog, 2));
+  const bool sogOnly[3] = {false, false, true};
+  TEST_ASSERT_EQUAL(2, hkAltPick(sogOnly, 0));
+  TEST_ASSERT_EQUAL(2, hkAltPick(sogOnly, 7));
+  const bool none[3] = {false, false, false};
+  TEST_ASSERT_EQUAL(-1, hkAltPick(none, 5));
+}
+
 static void test_hk_int_end() {
   static Frame f;
   HockeyState s = hkState(1, 0, "SEA", HK_SEA, "1ST", "");
@@ -3661,6 +3705,24 @@ void test_hockey_bad_block_isolated() {
   TEST_ASSERT_FALSE(parseHockeyObject(doc.as<JsonObjectConst>(), h));
   TEST_ASSERT_EQUAL(9, h.usScore);
   TEST_ASSERT_FALSE(h.valid);
+}
+
+void test_hockey_sog_parse() {
+  BoardState b;
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","sog":{"us":9,"opp":4}})", b));
+  TEST_ASSERT_TRUE(b.sabres.sogKnown);
+  TEST_ASSERT_EQUAL(9, b.sabres.sogUs);
+  TEST_ASSERT_EQUAL(4, b.sabres.sogOpp);
+  TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","sog":{"us":0,"opp":0}})", b));   // a real 0-0
+  TEST_ASSERT_TRUE(b.sabres.sogKnown);
+  // null, absent, a missing or non-int field: not known.
+  const char *bad[] = {R"({"state":"in","sog":null})", R"({"state":"in"})", R"({"state":"in","sog":{"us":9}})",
+                       R"({"state":"in","sog":{"us":"9","opp":4}})", R"({"state":"in","sog":{"us":9,"opp":null}})",
+                       R"({"state":"in","sog":{"us":9,"opp":4.5}})", R"({"state":"in","sog":[9,4]})"};
+  for (const char *j : bad) {
+    TEST_ASSERT_TRUE(parseSabresLiteral(j, b));
+    TEST_ASSERT_FALSE_MESSAGE(b.sabres.sogKnown, j);
+  }
 }
 
 void test_hockey_opp_bg_parse_default() {
@@ -5827,16 +5889,61 @@ void test_card_hockey_live_scorer_window_60s() {
   r.draw(CardKind::Live, Team::Sabres, 70000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
   assertSameFrame(r.want, r.got, "after the window");
-  // PP text wins over the scorer; a WIN end does not open the window.
+  // PP and the scorer take turns (PP on even cycles, scorer on odd); a WIN end does not open the window.
   r.s.pp = PpSide::Us;
   r.alt.update(r.k, goalEnd(Team::Sabres, 200000), 200000);
-  r.draw(CardKind::Live, Team::Sabres, 202000);
+  r.draw(CardKind::Live, Team::Sabres, 202000 + 6000);   // cycle 34: PP
   hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "POWER PLAY", COLOR_YELLOW);
-  assertSameFrame(r.want, r.got, "pp before scorer");
+  assertSameFrame(r.want, r.got, "pp on an even cycle");
+  r.draw(CardKind::Live, Team::Sabres, 202000);   // cycle 33: the scorer
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  assertSameFrame(r.want, r.got, "scorer on an odd cycle");
   EventEnd win = goalEnd(Team::Amerks, 300000);
   win.anim = AnimId::WinAmerks;
   r.alt.update(r.k, win, 300000);
   TEST_ASSERT_FALSE(r.alt.scorer(Team::Amerks, 300000));
+}
+
+// Review Focus 5: PP, a recent scorer and SOG all apply: each shows in turn, none starves.
+void test_card_hockey_live_rotates_pp_scorer_sog() {
+  static CardRig r;
+  r.s.pp = PpSide::Us;
+  snprintf(r.s.ppClock, sizeof r.s.ppClock, "1:32");
+  snprintf(r.s.who, sizeof r.s.who, "Thompson");
+  r.s.sogKnown = true;
+  r.s.sogUs = 9;
+  r.s.sogOpp = 4;
+  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 10000);   // scorer window 10000..70000
+  struct Step { uint32_t cycle; const char *text; uint32_t color; };
+  const Step steps[] = {{3, "PP 1:32", COLOR_YELLOW}, {4, "THOMPSON", teamStyle(Team::Sabres).lettering},
+                        {5, "SOG 9-4", COLOR_WHITE}, {6, "PP 1:32", COLOR_YELLOW}};
+  for (const Step &st : steps) {
+    r.draw(CardKind::Live, Team::Sabres, st.cycle * 6000 + 5000);   // the alt half of the cycle
+    hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, st.text, st.color);
+    assertSameFrame(r.want, r.got, st.text);
+    r.draw(CardKind::Live, Team::Sabres, st.cycle * 6000 + 1000);   // the clock half
+    hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+    assertSameFrame(r.want, r.got, "clock half");
+  }
+  // Scorer window over: PP and SOG alternate.
+  r.alt.update(r.k, goalEnd(Team::Sabres, 10000), 80000);
+  r.draw(CardKind::Live, Team::Sabres, 100 * 6000 + 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "PP 1:32", COLOR_YELLOW);
+  assertSameFrame(r.want, r.got, "pp+sog even");
+  r.draw(CardKind::Live, Team::Sabres, 101 * 6000 + 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  assertSameFrame(r.want, r.got, "pp+sog odd");
+  // Only SOG: every cycle.
+  r.s.pp = PpSide::None;
+  r.draw(CardKind::Live, Team::Sabres, 100 * 6000 + 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "SOG 9-4", COLOR_WHITE);
+  assertSameFrame(r.want, r.got, "sog only");
+  // Unknown shots: no SOG line (and never SOG 0-0); nothing else applies, so the clock stays on.
+  r.s.sogKnown = false;
+  r.s.sogUs = r.s.sogOpp = 0;
+  r.draw(CardKind::Live, Team::Sabres, 100 * 6000 + 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "unknown shots: clock");
 }
 
 void test_card_hockey_opp_goal_line_5s_featured_only() {
@@ -6633,6 +6740,7 @@ int main() {
   RUN_TEST(test_hockey_final_so_fixture);
   RUN_TEST(test_hockey_pp_and_so_shapes);
   RUN_TEST(test_hockey_bad_block_isolated);
+  RUN_TEST(test_hockey_sog_parse);
   RUN_TEST(test_hockey_opp_bg_parse_default);
   RUN_TEST(test_hockey_wrong_types_and_long_strings);
   RUN_TEST(test_hockey_team_style_values);
@@ -6642,6 +6750,9 @@ int main() {
   RUN_TEST(test_hk_pp_us_alt);
   RUN_TEST(test_hk_pk_alt);
   RUN_TEST(test_hk_pp_noclock);
+  RUN_TEST(test_hk_sog);
+  RUN_TEST(test_hk_sog_text_unknown);
+  RUN_TEST(test_hk_alt_pick);
   RUN_TEST(test_hk_int_end);
   RUN_TEST(test_hk_int_clock);
   RUN_TEST(test_hk_shootout);
@@ -6722,6 +6833,7 @@ int main() {
   RUN_TEST(test_live_to_idle_when_last_game_ends);
   RUN_TEST(test_card_hockey_live_alternates_pp_then_clock);
   RUN_TEST(test_card_hockey_live_scorer_window_60s);
+  RUN_TEST(test_card_hockey_live_rotates_pp_scorer_sog);
   RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
   RUN_TEST(test_card_hockey_peek_is_still_clock);
   RUN_TEST(test_card_hockey_break_end_then_int_clock);

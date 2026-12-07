@@ -258,6 +258,7 @@ if __name__ == "__main__":
         ("hk_pp_us_alt", hk_live(SABRES, pp="us", line="alt", alt="PP 1:32", alt_col=YEL)),
         ("hk_pk_alt", hk_live(AMERKS, "HFD", HFD, 2, 1, pp="opp", line="alt", alt="PK 0:48", alt_col=RED)),
         ("hk_pp_noclock", hk_live(SABRES, pp="us", line="alt", alt="POWER PLAY", alt_col=YEL)),
+        ("hk_sog", hk_live(SABRES, line="alt", alt="SOG 9-4", alt_col=WHT)),
         ("hk_int_end", hk_intermission(SABRES)),
         ("hk_int_clock", hk_intermission(SABRES, "12:45")),
         ("hk_shootout", hk_shootout(SABRES)),

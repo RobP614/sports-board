@@ -122,8 +122,11 @@ y11-22  scores   B12 WHITE centered on x16 (us) and x48 (opp)
 y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62
 ```
 Period text `1ST 2ND 3RD OT 2OT SO`. Status alternation on the featured screen: period + clock 4 s, then an alternate line
-2 s; the alternate is the first that applies: power-play line, else the scorer of our last goal for 60 s after its animation,
-else none. The clock is the relay's string, refreshed each poll (no local ticking in v1).
+2 s; the alternate ROTATES through the lines that currently apply, in this order: power-play line, the scorer of our last
+goal (for 60 s after its animation), then shots on goal `SOG 9-4` (B8 WHITE, centered, ours first). Each cycle (6 s) shows
+the next applicable line, so none starves; with none applicable the clock stays. The SOG line is skipped when the relay
+sends no `sog` (unknown): `SOG 0-0` is never drawn for missing data. The clock is the relay's string, refreshed each poll
+(no local ticking in v1).
 
 **Power play / penalty kill:**
 | | Rail (2 px, y11-22) | Alternate line (centered, y24) |
