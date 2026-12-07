@@ -4351,6 +4351,7 @@ static void test_demo_covers_every_hockey_screen() {
       {"hk_pp_us_clock", EXPECTED_hk_pp_us_clock}, {"hk_pp_us_alt", EXPECTED_hk_pp_us_alt},
       {"hk_pk_alt", EXPECTED_hk_pk_alt},           {"hk_pp_noclock", EXPECTED_hk_pp_noclock},
       {"hk_int_end", EXPECTED_hk_int_end},         {"hk_int_clock", EXPECTED_hk_int_clock},
+      {"hk_sum_period", EXPECTED_hk_sum_period},   {"hk_sum_game", EXPECTED_hk_sum_game},
       {"hk_shootout", EXPECTED_hk_shootout},       {"hk_ot", EXPECTED_hk_ot},
       {"hk_scorer", EXPECTED_hk_scorer},           {"hk_scorer_long", EXPECTED_hk_scorer_long},
       {"hk_opp_goal", EXPECTED_hk_opp_goal},       {"hk_final_a", EXPECTED_hk_final_a},

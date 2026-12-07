@@ -12,7 +12,7 @@
 enum Sample : uint8_t {
   S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_END1, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
   // Hockey samples (hockey.py __main__ inputs, as in the golden tests); every one from H_FIRST on is a hockey step.
-  H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK,
+  H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK, H_SUM_PERIOD, H_SUM_GAME,
   H_SHOOTOUT, H_OT, H_SCORER, H_SCORER_LONG, H_OPP_GOAL, H_FINAL_A, H_FINAL_W, H_FINAL_L, H_FINAL_OTL, H_NEXT_SABRES,
   H_NEXT_WORST, H_NEXT_AWAY, H_NEXT_HOME, H_GAMEDAY, H_AT_GAME, H_AWAY_NOFEED, H_CLOCK_SABRES, H_CLOCK_AMERKS,
   H_GOAL_SABRES, H_GOAL_AMERKS, H_WIN_SABRES, H_WIN_AMERKS,
@@ -57,6 +57,8 @@ static const DemoStep STEPS[] = {
     {"hk_pp_noclock", AnimId::None, HK_STILL_MS, H_PP_NOCLOCK},
     {"hk_int_end", AnimId::None, HK_STILL_MS, H_INT_END},
     {"hk_int_clock", AnimId::None, HK_STILL_MS, H_INT_CLOCK},
+    {"hk_sum_period", AnimId::None, HK_STILL_MS, H_SUM_PERIOD},   // intermission summary, period frame
+    {"hk_sum_game", AnimId::None, HK_STILL_MS, H_SUM_GAME},       // ... and game frame
     {"hk_shootout", AnimId::None, HK_STILL_MS, H_SHOOTOUT},
     {"hk_ot", AnimId::None, HK_STILL_MS, H_OT},
     {"hk_scorer", AnimId::None, HK_STILL_MS, H_SCORER},
@@ -349,6 +351,22 @@ void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs) {
       s = hkLiveState(1, 0, "SEA", HK_SEA, "1ST", "12:45");
       s.brk = true;
       hkLive(f, t, s, HkLine::IntClock, "", 0);
+      break;
+    case H_SUM_PERIOD:
+    case H_SUM_GAME:   // the hk_sum_period / hk_sum_game mockup state: after the 2nd, 2-1, period 1-0, shots 12-8 / 25-19
+      s = hkLiveState(2, 1, "SEA", HK_SEA, "2ND", "");
+      s.brk = true;
+      strcpy(s.sumPer, "2ND");
+      s.sumGoalsKnown = true;
+      s.sumGoalsUs = 1;
+      s.sumGoalsOpp = 0;
+      s.sumSogKnown = true;
+      s.sumSogUs = 12;
+      s.sumSogOpp = 8;
+      s.sogKnown = true;
+      s.sogUs = 25;
+      s.sogOpp = 19;
+      hkPeriodSummary(f, s, step.sample == H_SUM_GAME);
       break;
     case H_SHOOTOUT:
       s = hkLiveState(2, 2, "SEA", HK_SEA, "SO", "");
