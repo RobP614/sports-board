@@ -272,7 +272,9 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - Power play is **state** (`pp`), not an event. Sabres: from `landing.situation.situationCode`, digits
   [awayGoalie, awaySkaters, homeSkaters, homeGoalie]: a power play only when both goalies are in and the skater counts differ
   (the side with more skaters has it); 4-on-4 and a pulled goalie give `pp: null`; `clock` is `timeRemaining` with a leading
-  zero dropped. Set only for the current game, live and not in intermission. **The Amerks have no `pp`** (always null): it would
+  zero dropped (`situation` has no `timeRemaining` in some samples; then `clock` is `""`). The landing's `situation` is the source (confirmed
+  on the 2026-12-06 capture for both a BUF and a SEA power play; the play-by-play `situationCode` is not used). Set only for the current
+  game, live and not in intermission (the landing keeps a power play's `situation` through the break). **The Amerks have no `pp`** (always null): it would
   need extra HockeyTech calls, and home games refresh only every 5 min.
 - `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, also between
   periods); Amerks from the gc-clock `shots_on_goal` summed over periods (away games, which carry live detail). The ESPN

@@ -12,6 +12,16 @@ import landingIntRaw from "./fixtures/nhl/landing-INT-462.json";
 // Copy of the live capture 20261207T012741Z-landing.json: BUF @ SEA, 1st period, SEA on a 5-on-4 power play (2:00 left), SOG SEA 3, BUF 7.
 import landingPp481Raw from "./fixtures/nhl/sog-pp/landing-LIVE-481-pp.json";
 import standingsRaw from "./fixtures/nhl/standings-now.json";
+// Real captures of BUF @ SEA (2026020481, 2026-12-06); see fixtures/nhl/live/README.md. BUF is the away team.
+import cap010734 from "./fixtures/nhl/live/20261207T010734Z-landing.json";
+import cap011135 from "./fixtures/nhl/live/20261207T011135Z-landing.json";
+import cap012741 from "./fixtures/nhl/live/20261207T012741Z-landing.json";
+import cap013243 from "./fixtures/nhl/live/20261207T013243Z-landing.json";
+import cap013444 from "./fixtures/nhl/live/20261207T013444Z-landing.json";
+import cap013745 from "./fixtures/nhl/live/20261207T013745Z-landing.json";
+import cap023407 from "./fixtures/nhl/live/20261207T023407Z-landing.json";
+import cap024913 from "./fixtures/nhl/live/20261207T024913Z-landing.json";
+import cap033933 from "./fixtures/nhl/live/20261207T033933Z-landing.json";
 
 const s = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
 const clone = <T>(x: T): T => structuredClone(x);
@@ -235,6 +245,47 @@ describe("ppFromSituation", () => {
     expect(ppFromSituation({}, false)).toBeNull();
     expect(ppFromSituation({ situationCode: 1451 }, false)).toBeNull();
     expect(ppFromSituation({ situationCode: "abc" }, false)).toBeNull();
+  });
+});
+
+describe("mapSabres pp from the real capture (landing.situation)", () => {
+  const NOW = s("2026-12-07T01:30:00Z");
+  const live = (landing: Json): ReturnType<typeof mapSabres> =>
+    mapSabres(scheduleWith(2026020481, { gameState: "LIVE" }), landing, standingsRaw, NOW);
+
+  it("pp_us: BUF (away) 5-on-4, 2:00 left (1st, 7:08) and 1:06 left (2nd, 6:29)", () => {
+    expect(cap013444.situation).toMatchObject({ situationCode: "1541", timeRemaining: "02:00" });
+    expect(live(cap013444).pp).toEqual({ side: "us", clock: "2:00" });
+    expect(live(cap023407).pp).toEqual({ side: "us", clock: "1:06" });
+  });
+
+  it("pp_opp: SEA (home) 5-on-4, 2:00 left", () => {
+    expect(live(cap012741).pp).toEqual({ side: "opp", clock: "2:00" });
+  });
+
+  it("pp_even: even strength has no situation at all -> null (also puck drop)", () => {
+    expect(cap011135).not.toHaveProperty("situation");
+    expect(live(cap011135)).toMatchObject({ state: "in", per: "1ST", clock: "18:21", pp: null });
+    expect(live(cap010734).pp).toBeNull();
+  });
+
+  it("a power play whose situation has no timeRemaining: side known, clock empty (both sides)", () => {
+    expect(cap013243.situation).not.toHaveProperty("timeRemaining");
+    expect(live(cap013243).pp).toEqual({ side: "opp", clock: "" });
+    expect(cap013745.situation).not.toHaveProperty("timeRemaining");
+    expect(live(cap013745).pp).toEqual({ side: "us", clock: "" });
+  });
+
+  it("the pulled BUF goalie at the end (0651, EN) is not a power play; sog still set", () => {
+    const b = live(cap033933);
+    expect(cap033933.situation.situationCode).toBe("0651");
+    expect(b).toMatchObject({ state: "in", pp: null });
+    expect(b.sog).toEqual({ us: cap033933.awayTeam.sog, opp: cap033933.homeTeam.sog });
+  });
+
+  it("the 2nd intermission landing still carries SEA's power play, but pp is not read between periods", () => {
+    expect(cap024913.situation).toMatchObject({ situationCode: "1451", timeRemaining: "00:31" });
+    expect(live(cap024913)).toMatchObject({ state: "in", brk: true, per: "2ND", pp: null });
   });
 });
 
