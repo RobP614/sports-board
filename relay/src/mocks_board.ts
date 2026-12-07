@@ -46,7 +46,7 @@ const SABRES: Record<string, () => HockeyBlock> = {
   pre: () => mapSabres(structuredClone(schedule) as Json, landingFut481, standings, s("2026-12-06T15:00:00Z")),
   live: () => mapSabres(scheduleWith(2026020462, "LIVE"), landingLive, standings, LIVE_NOW),
   int: () => mapSabres(scheduleWith(2026020462, "LIVE"), landingInt, standings, LIVE_NOW),
-  final_w: () => mapSabres(structuredClone(schedule) as Json, landing462, standings, s("2026-12-05T06:00:00Z")),
+  final_w: () => mapSabres(structuredClone(schedule) as Json, landing462, standings, s("2026-12-05T04:45:00Z")), // inside the win window
   final_so: () => mapSabres(structuredClone(schedule) as Json, landing441, standings, s("2026-12-02T06:00:00Z")),
 };
 
@@ -95,7 +95,7 @@ const ROC: Record<string, () => HockeyBlock> = {
     return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424Int), summary: summaryAfterFirst() });
   },
   final_w: () => {
-    const now = s("2026-12-02T23:30:00-05:00");
+    const now = s("2026-12-02T21:50:00-05:00"); // 10 min after the end: inside the win window (WIN event)
     return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424), summary: clone(sum424) });
   },
   final_so: () => {

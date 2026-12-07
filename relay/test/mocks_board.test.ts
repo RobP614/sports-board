@@ -37,7 +37,7 @@ describe("composable /board mocks", () => {
     expect(await roc("pre_away")).toMatchObject({ state: "pre", src: "ht", detail: true, home: false, opp: { abbr: "HFD" } });
     expect(await roc("live_away")).toMatchObject({ state: "in", src: "ht", detail: true, per: "2ND", clock: "8:05", brk: false });
     expect(await roc("int_away")).toMatchObject({ state: "in", src: "ht", brk: true, clock: "" });
-    expect(await roc("final_w")).toMatchObject({ state: "post", src: "ht", detail: true, fin: "", event: { type: "WIN" } });
+    expect(await roc("final_w")).toMatchObject({ state: "post", src: "ht", detail: true, fin: "", event: { id: "1029424-final", type: "WIN" } });
     expect(await roc("final_so")).toMatchObject({ state: "post", src: "ht", fin: "SO", so: { us: 2, opp: 1 } });
     expect(await roc("final_home")).toMatchObject({ state: "post", src: "ht", detail: false, home: true, event: null });
     expect(await roc("live_home")).toMatchObject({ state: "in", src: "ht", detail: false, home: true, us: { score: 2 }, opp: { score: 1 } });

@@ -4,6 +4,7 @@
  */
 import { DEFAULT_OPP_COLORS, opponentColors } from "./colors";
 import { formatKickoff } from "./et";
+import { BILLS_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
 import type { BillsInputs, BillsResponse, BreakKind, EventType, GameState, Json, TakeawayKind } from "./types";
 
 /** An event is only announced while its play is at most this old (seconds). */
@@ -406,6 +407,22 @@ function eventFromSummary(summary: Json, gameId: string, bufId: string, nowMs: n
   return best.seq >= threshold ? eventOut(best) : null;
 }
 
+/**
+ * When the game ended, epoch seconds (SPEC §7.1 `endTs`): the wallclock of the summary's "End of Game" play, else of the
+ * latest play with a wallclock (by sequence), else kickoff + 3 h 15 min. A play wallclock before kickoff is ignored.
+ * Never later than now; undefined with no summary play and no kickoff.
+ */
+export function billsEndS(summary: Json, gameId: string, kickoffMs: number | undefined, nowMs: number): number | undefined {
+  const nowS = Math.floor(nowMs / 1000);
+  const ok = (p: PlayRef) => p.wallMs !== null && (kickoffMs === undefined || p.wallMs >= kickoffMs);
+  const plays = summaryUsable(summary) ? flattenPlays(summary, gameId).filter(ok) : [];
+  const ends = plays.filter((p) => /^end of game$/i.test(p.typeText.trim()));
+  const pickLatest = (xs: PlayRef[]) => xs.reduce<PlayRef | null>((b, p) => (!b || p.seq > b.seq ? p : b), null);
+  const play = pickLatest(ends) ?? pickLatest(plays);
+  if (play?.wallMs != null) return clampEnd(play.wallMs / 1000, nowS);
+  return kickoffMs === undefined ? undefined : clampEnd(kickoffMs / 1000 + BILLS_END_FALLBACK_S, nowS);
+}
+
 /** Fallback when the summary is unavailable: classify the scoreboard's situation.lastPlay. */
 function eventFromLastPlay(situation: Json, bufId: string): EventOut | null {
   const lp = situation?.lastPlay;
@@ -623,9 +640,17 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
     out.poll = kick !== undefined && kick - nowMs <= 3 * HOUR_MS ? POLL.preSoon : POLL.pre;
   }
 
-  // Event
+  // Event; post: the end time, and a win's WIN id by time since the end (SPEC §7.2 replays)
   if (state === "post") {
-    if (out.buf.score > out.opp.score) out.event = { id: `${gameId}-final`, type: "WIN" };
+    // A postponed / canceled game is "post" too, but never played: no end time (the board would hold it).
+    const unplayed = /POSTPONED|CANCEL|FORFEIT/i.test(str(status?.type?.name));
+    const endS = unplayed ? undefined : billsEndS(summary, gameId, current?.kickoffMs, nowMs);
+    if (endS !== undefined) out.endTs = endS;
+    if (out.buf.score > out.opp.score) {
+      const id = winEventId(gameId, endS, Math.floor(nowMs / 1000));
+      if (id) out.event = { id, type: "WIN" };
+    }
+    out.poll = postPoll(out.event, endS, out.poll);
   } else if (state === "in") {
     out.event = summaryUsable(summary)
       ? eventFromSummary(summary, gameId, bufId, nowMs)

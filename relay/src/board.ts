@@ -19,6 +19,8 @@ export interface HockeyBlock {
   sog?: { us: number; opp: number } | null;
   event: { id: string; type: "GOAL" | "WIN"; who: string } | null;
   fin: "" | "OT" | "SO";
+  /** post only, optional: epoch seconds the game ended, never in the future (SPEC §7.1; the board's final hold). */
+  endTs?: number;
   next: { start: number; day: string; time: string; home: boolean; abbr: string; bg: string } | null;
   poll: number;
   src: HockeySrc;

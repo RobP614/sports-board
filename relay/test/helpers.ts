@@ -11,8 +11,13 @@ const HEX = /^[0-9A-F]{6}$/;
 
 /** Every contract key present with the right type; length limits from SPEC §4. */
 export function expectValidContract(r: BillsResponse): void {
-  const keys = Object.keys(r).filter((k) => k !== "stale" && k !== "brk").sort();
+  const keys = Object.keys(r).filter((k) => k !== "stale" && k !== "brk" && k !== "endTs").sort();
   if ("brk" in r) expect(["tv", "to_buf", "to_opp", "2min", "end1", "end3", "end4"]).toContain(r.brk);
+  if ("endTs" in r) {
+    expect(r.state).toBe("post");
+    expect(Number.isInteger(r.endTs)).toBe(true);
+    expect(r.endTs!).toBeLessThanOrEqual(r.ts); // never in the future
+  }
   expect(keys).toEqual(
     ["buf", "clock", "dd", "event", "home", "next", "opp", "poll", "poss", "q", "redzone", "spot", "state", "ts", "v"].sort(),
   );

@@ -1,5 +1,5 @@
 {
- "description": "Real post-game scoreboard NE 29 @ BUF 26 (Oct 4): loss -> no event.",
+ "description": "Real post-game scoreboard NE 29 @ BUF 26 (Oct 4): loss -> no event; no summary: endTs = kickoff + 3 h 15 min.",
  "now": "2026-10-04T21:00:00Z",
  "scoreboard": {
   "week": {
@@ -350,6 +350,7 @@
   "clock": "",
   "poss": null,
   "event": null,
+  "endTs": 1791144900,
   "next": {
    "day": "SUN 12/6",
    "time": "4:25 PM",

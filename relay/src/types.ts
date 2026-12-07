@@ -1,4 +1,4 @@
-/** Relay contract for the Bills block of GET /board — SPEC §4. Do not add/rename fields (except optional `stale`, `event.kind`, `brk`). */
+/** Relay contract for the Bills block of GET /board — SPEC §4. Do not add/rename fields (except optional `stale`, `event.kind`, `brk`, `endTs`). */
 
 export type GameState = "pre" | "in" | "post" | "none";
 /** PAT / 2PT: the try after a Bills TD (id `${tdPlayId}-pat` / `-2pt`; SPEC 7.1.1). */
@@ -23,6 +23,8 @@ export interface BillsResponse {
   /** Present only while the latest play is a stoppage (state "in", not halftime). */
   brk?: BreakKind;
   event: { id: string; type: EventType; kind?: TakeawayKind } | null;
+  /** post only: epoch seconds the game ended (ESPN End of Game wallclock, fallbacks in SPEC §7.1), never in the future. */
+  endTs?: number;
   next: { day: string; time: string; opp: string; tv: string; kickoff: number } | null;
   poll: number;
   ts: number;

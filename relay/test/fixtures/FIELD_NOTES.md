@@ -46,3 +46,17 @@ Real captures in this folder (`*-raw.json`, unmodified):
 13. **Halftime**: check `status.type.name == "STATUS_HALFTIME"` or `shortDetail` matching `/half/i`.
     Not observed live yet.
 14. **Bye week**: the scoreboard simply has no BUF event (teams on bye are in `week.teamsOnBye`).
+15. **End time (`endTs`, SPEC §7.1; checked 2026-12-06).** The post scoreboard has no end time (no `situation`, status
+    has only clock/period). The summary's last play is `End of Game` ("END GAME") with a `wallclock`: HOU win
+    2026-09-13T20:18:13Z (kickoff 17:00Z, 3 h 18 min; same wallclock as the final kneel), NE loss 2026-10-04T20:11:48Z
+    (3 h 12 min). So the relay fetches the summary in `post` too (until 6 h after kickoff) and falls back to kickoff
+    + 3 h 15 min.
+
+## Hockey end times (`endTs`, checked 2026-12-06)
+- **NHL api-web:** no wallclock anywhere for a final. `landing` (OFF: `gameState`, `periodDescriptor`, `clock.timeRemaining`
+  "00:00", `startTimeUTC`), `club-schedule-season` (`gameOutcome.lastPeriodType`, `startTimeUTC`), `score/now` and
+  `play-by-play` (plays carry `timeInPeriod` / `timeRemaining` only) were all checked: fallback start + 2 h 40 min.
+- **ESPN NHL:** the scoreboard has no end time. The summary (`nhl-espn/summary-401892857.json`) does: top-level
+  `plays[]` end with "Period End" and "End of Game" ("Game End") carrying `wallclock` 2026-12-05T04:36:15Z (start 02:00Z,
+  2 h 36 min, inside 4 min of the fallback). The relay does not fetch it (an extra call per poll); a later option.
+- **HockeyTech:** see `ahl/FIELD_NOTES.md` 3b (`details.endTime`).

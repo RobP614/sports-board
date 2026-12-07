@@ -1,5 +1,5 @@
 {
- "description": "Real post-game scoreboard KC 10 @ BUF 13 (Nov 26) + real team capture: WIN event, FINAL, poll 900.",
+ "description": "Real post-game scoreboard KC 10 @ BUF 13 (Nov 26) + real team capture: WIN event, FINAL. No summary: endTs = kickoff + 3 h 15 min clamped to now (in the win window: poll 60).",
  "now": "2026-11-27T04:30:00Z",
  "scoreboard": {
   "week": {
@@ -356,6 +356,7 @@
    "id": "401873082-final",
    "type": "WIN"
   },
+  "endTs": 1795753800,
   "next": {
    "day": "SUN 12/6",
    "time": "4:25 PM",
@@ -363,6 +364,6 @@
    "tv": "CBS",
    "kickoff": 1796592300
   },
-  "poll": 900
+  "poll": 60
  }
 }

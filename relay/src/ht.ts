@@ -2,6 +2,7 @@
 import { emptyHockey, type HockeyBlock } from "./board";
 import { UPSTREAM_HEADERS } from "./http";
 import { etDateKey, etDay, etHour, etTime } from "./et";
+import { HOCKEY_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
 import { b8Name } from "./names";
 import { AHL_IDS, oppBg } from "./teams";
 import type { Json } from "./types";
@@ -275,6 +276,39 @@ function finOf(c: Json | null, row: HtRow): HockeyBlock["fin"] {
   return row.fin;
 }
 
+/** A statview end time is believed only this long after the start at most (a longer "game" is a parse slip). */
+const MAX_GAME_S = 6 * 3600;
+
+/**
+ * When a final ended, from the statview summary (fetched for away games only): `details.endTime` "9:40 pm EST" on the
+ * local date of `details.GameDateISO8601` (the next day when it reads earlier than that scheduled start), else
+ * `details.startTime` plus `details.duration` "2:32". Only for a summary that says final (one fetched mid-game has no end
+ * yet), and only up to MAX_GAME_S after the scheduled start. NaN if none.
+ */
+export function htEndS(summary: Json | null): number {
+  const d = summary?.details;
+  if (!d || typeof d !== "object" || !(str(d.final) === "1" || /^final/i.test(str(d.status)))) return NaN;
+  const iso = str(d.GameDateISO8601);
+  const mt = /^(\d{4})-(\d{2})-(\d{2})T/.exec(iso);
+  const sched = isoS(iso);
+  if (!mt || !Number.isFinite(sched)) return NaN;
+  const [y, m, day] = [Number(mt[1]), Number(mt[2]) - 1, Number(mt[3])];
+  const sane = (t: number): boolean => t > sched && t - sched <= MAX_GAME_S;
+  const at = (raw: unknown): number | null => {
+    const t = timeOf(str(raw), y, m, day);
+    return t === null ? null : t <= sched - 3600 ? t + 86400 : t; // past midnight (an hour of slack for an early puck drop)
+  };
+  const end = at(d.endTime);
+  if (end !== null && sane(end)) return end;
+  const dur = /^(\d{1,2}):(\d{2})$/.exec(str(d.duration).trim());
+  const begin = at(d.startTime);
+  if (dur && begin !== null) {
+    const t = begin + Number(dur[1]) * 3600 + Number(dur[2]) * 60;
+    if (sane(t)) return t;
+  }
+  return NaN;
+}
+
 /** SPEC §7.3 for the Amerks. */
 export function rocPoll(state: HockeyBlock["state"], home: boolean, startS: number, nowS: number): number {
   if (state === "in") return home ? (Number.isFinite(startS) && nowS >= startS + HOME_LATE_S ? 120 : 300) : 20;
@@ -337,11 +371,19 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
     return block;
   }
 
-  // post
+  // post. endTs (SPEC §7.1): the statview end time (away finals), else the clock's exact start + 2 h 40 min; none when
+  // the start is only the schedule's 19:00 placeholder (no clock). Home games: hold only, no WIN event (§8.6).
   block.fin = finOf(clock, game);
+  const ended = htEndS(summary);
+  const endS = clampEnd(Number.isFinite(ended) ? ended : clockStart + HOCKEY_END_FALLBACK_S, nowS);
+  if (endS !== undefined) block.endTs = endS;
   if (game.home) return block;
   block.so = block.fin === "SO" ? shootoutOf(summary, false) : null;
-  if (block.us.score > block.opp.score) block.event = { id: `${game.gameId}-final`, type: "WIN", who: "" };
+  if (block.us.score > block.opp.score) {
+    const id = winEventId(game.gameId, endS, nowS);
+    if (id) block.event = { id, type: "WIN", who: "" };
+  }
+  block.poll = postPoll(block.event, endS, block.poll);
   return block;
 }
 

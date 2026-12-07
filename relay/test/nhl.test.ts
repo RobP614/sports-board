@@ -57,7 +57,8 @@ describe("mapSabres", () => {
   });
 
   it("final_win_462", () => {
-    const b = mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"));
+    // 5 min after the end fallback (start 02:00Z + 2 h 40 min = 04:40Z): the first WIN id, polled every minute.
+    const b = mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T04:45:00Z"));
     expect(b).toMatchObject({
       state: "post",
       detail: true,
@@ -71,10 +72,14 @@ describe("mapSabres", () => {
       so: null,
       pp: null,
       event: { id: "2026020462-final", type: "WIN", who: "" },
-      poll: 900,
+      endTs: s("2026-12-05T04:40:00Z"),
+      poll: 60,
       src: "nhl",
     });
     expect(b.next?.abbr).toBe("SEA");
+    // 1 AM ET, past the 45 min win window: still the final, no WIN event, back to the 900 s post poll.
+    const later = mapSabres(schedule(), landing462Raw, standingsRaw, s("2026-12-05T06:00:00Z"));
+    expect(later).toMatchObject({ state: "post", event: null, endTs: s("2026-12-05T04:40:00Z"), poll: 900 });
   });
 
   it("shootout_loss_441", () => {
@@ -330,7 +335,7 @@ describe("fetchSabres", () => {
       [NHL.landing(2026020462)]: () => Response.json(landing462Raw),
       [NHL.standings]: () => Response.json(standingsRaw),
     });
-    const b = await fetchSabres(s("2026-12-05T06:00:00Z"));
+    const b = await fetchSabres(s("2026-12-05T04:45:00Z")); // inside the win window (end fallback 04:40Z)
     expect(b).toMatchObject({ state: "post", us: { score: 6, rec: "13-11-5" }, event: { type: "WIN" } });
     expect(calls.map((c) => c.url).sort()).toEqual([NHL.landing(2026020462), NHL.schedule, NHL.standings].sort());
     for (const c of calls) expect(c.init?.redirect).toBe("follow");

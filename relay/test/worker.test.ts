@@ -333,7 +333,8 @@ describe("GET /board sabres block", () => {
     const body = (await (await get("/board")).json()) as BoardResponse;
     expect(body.sabres).toMatchObject({
       state: "post", src: "nhl", us: { score: 6, rec: "13-11-5" }, opp: { abbr: "VAN", score: 4 },
-      event: { id: "2026020462-final", type: "WIN" }, next: { abbr: "SEA", start: 1796605200 },
+      // 1 AM ET is past the 45 min win window (end fallback 04:40Z): the final with its endTs, no WIN event.
+      event: null, endTs: Date.parse("2026-12-05T04:40:00Z") / 1000, next: { abbr: "SEA", start: 1796605200 },
     });
     expect(body.sabres.stale).toBeUndefined();
     expect(body.bills.stale).toBeUndefined();
@@ -359,7 +360,7 @@ describe("GET /board sabres block", () => {
     const body = (await (await get("/board")).json()) as BoardResponse;
     expect(body.sabres.src).toBe("espn");
     expect(body.sabres.stale).toBeUndefined();
-    expect(body.sabres).toMatchObject({ state: "post", us: { score: 6 }, opp: { abbr: "VAN", score: 4 }, event: { id: "401892857-final", type: "WIN" } });
+    expect(body.sabres).toMatchObject({ state: "post", us: { score: 6 }, opp: { abbr: "VAN", score: 4 }, event: null, endTs: Date.parse("2026-12-05T04:40:00Z") / 1000 });
     expect(up.calls).toContain(ESPN_NHL.scoreboard);
   });
 

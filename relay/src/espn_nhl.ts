@@ -5,6 +5,7 @@
 import { UPSTREAM_HEADERS } from "./http";
 import { emptyHockey, type HockeyBlock } from "./board";
 import { etDateKey, etDay, etHour, etTime } from "./et";
+import { HOCKEY_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
 import { pollOf } from "./nhl";
 import { oppBg } from "./teams";
 import type { Json } from "./types";
@@ -162,8 +163,15 @@ export function mapSabresEspn(scoreboard: Json, nowS: number): HockeyBlock {
     return block;
   }
 
+  // post: endTs = start + 2 h 40 min (the scoreboard has no end time); a win's WIN id by time since the end (SPEC §7.2).
   block.fin = finOf(e, status);
-  if (block.us.score > block.opp.score && id) block.event = { id: `${id}-final`, type: "WIN", who: "" };
+  const endS = clampEnd(current.start + HOCKEY_END_FALLBACK_S, nowS);
+  if (endS !== undefined) block.endTs = endS;
+  if (block.us.score > block.opp.score && id) {
+    const wid = winEventId(id, endS, nowS);
+    if (wid) block.event = { id: wid, type: "WIN", who: "" };
+  }
+  block.poll = postPoll(block.event, endS, block.poll);
   return block;
 }
 

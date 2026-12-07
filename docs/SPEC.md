@@ -205,6 +205,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
     "sog": { "us": 9, "opp": 4 },         // shots on goal, ours first; null (or absent) when unknown, never a made-up 0-0
     "event": { "id": "2026020481-512", "type": "GOAL", "who": "THOMPSON" },   // GOAL | WIN | null (our team only)
     "fin": "",                            // post only: "" | "OT" | "SO"
+    "endTs": 1796614800,                  // post only, optional: epoch s the game ended (never in the future); 8.5 hold
     "next": { "start": 1796605200, "day": "SUN 12/6", "time": "8:00 PM",
               "home": false, "abbr": "SEA", "bg": "99D9D9" },   // next not-started game, or null
     "poll": 10,
@@ -218,6 +219,15 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - Missing or wrongly typed fields get defaults; unknown fields are ignored (Bills parser rule).
 - The hockey next card renders from `next`, so it is correct in `post` too (then `next` is the following game).
 - The relay reports `post` for a finished game until 06:00 ET the next day, then `pre` for the next one.
+- **`endTs`** (2026-12-06, Rob; additive, every block incl. Bills): when the game ended, epoch seconds, only in `post`, clamped
+  to the relay's now (a fallback still ahead reads as now until it passes). The board times the post-game hold from it (8.5).
+  Sources (stateless; FIELD_NOTES): **Bills** the summary's "End of Game" play `wallclock`, else the latest play's wallclock
+  (by sequence), else kickoff + 3 h 15 min; the summary is fetched in `post` only until 6 h after kickoff (cf TTL 300 s).
+  **Sabres** (NHL API and the ESPN fallback): start + 2 h 40 min; no NHL endpoint carries an end time (landing, schedule,
+  score, play-by-play) and ESPN's NHL summary, which does, is not fetched. **Amerks** away: the statview summary's
+  `details.endTime` ("9:40 pm EST" on the local date of `GameDateISO8601`; next day when earlier than the start), else
+  `startTime` + `duration`, only from a summary that says final; else (and for home games, which fetch no statview) the
+  gc-clock start + 2 h 40 min. No clock (a 19:00 placeholder start) or the amerks.com fallback: no `endTs`.
 
 #### 7.1.1 Bills block additions (additive; boards ignore unknown values)
 - **`brk`** (optional, 2026-12-06, Rob): `"tv" | "to_buf" | "to_opp" | "2min" | "end1" | "end3" | "end4"`, present only
@@ -241,12 +251,13 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   fallback (no summary) never produces them. `id` = `{tdPlayId}-pat` / `{tdPlayId}-2pt` (stateless, unique). Ordering:
   the try counts as newer than its own TD (it replaces the TD once it appears) and older than any later play. Window:
   `PAT_WINDOW_S` = 600 s from the TD's wallclock (the TD itself keeps the 240 s `EVENT_WINDOW_S`).
+- **`endTs`** and the **WIN replays** as for hockey (7.1, 7.2): `{gameId}-final`, `-final-r1`, `-final-r2`, none after 45 min.
 
 ### 7.2 Event rules (stateless)
 | Event | Rule | `id` |
 |---|---|---|
 | `GOAL` | latest goal by our team in the current game; never a shootout attempt. `who` = scorer last name, upper case, accents folded to ASCII, only B8 chars (A-Z, 0-9, hyphen, space), max 16, "" if unknown | NHL: `{gameId}-{eventId}` (order by `sortOrder`; eventIds are not monotonic). AHL: `{gameId}-{goal event id}` |
-| `WIN` | `state: post` and our score higher | `{gameId}-final` |
+| `WIN` | `state: post` and our score higher, until `endTs` + 45 min (none after; none for `detail:false`) | `{gameId}-final` from the end, `{gameId}-final-r1` from `endTs` + 15 min, `{gameId}-final-r2` from + 30 min (`WIN_REPLAY_EVERY_S`): each replay is a new id, so the board plays it once (8.4). No `endTs`: `{gameId}-final` |
 | none | opponent goals, penalties, period changes, anything in a `detail:false` game | — |
 
 - `event` keeps the latest goal for the rest of the game, hence the board's boot-priming rule (§8).
@@ -271,6 +282,7 @@ Each block computes its own `poll`; the top-level `poll` is the minimum (relay a
 | `in`, Amerks away (`detail:true`) | 20 s |
 | `in`, Amerks home (`detail:false`) | 300 s; 120 s once 2 h 15 min past the start |
 | `pre`, start within 3 h | 60 s |
+| `post` with a `WIN` event (inside the 45 min window) | 60 s, so each replay id is seen within a minute |
 | `pre` otherwise, and `post` | 900 s |
 | `none` | 21600 s |
 

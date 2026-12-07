@@ -55,6 +55,12 @@ Path: `[0].sections[0].data[]` (array root, 1 section, 72 rows). Each row = `{pr
 - Per-period score: `goalsByPeriod{home:{"1":1..},visitor:{..}}` (numbers).
 ### 3b. statview-gameSummary (67-92 KB; 4.7 KB future) - camelCase, differently shaped
 - `details{id (number), status "Final", started, final, startTime "5:25 pm EST", GameDateISO8601}`, `hasShootout` (bool), `shootoutDetails[]` (only key present when SO).
+- **End time** (2026-12-06, `endTs`): final summaries also carry `endTime` "6:35 pm EST" and `duration` "2:27" (actual puck drop
+  `startTime` + duration = `endTime` in all 4 finals: 409 4:08-6:35, 416 4:08-6:39 SO, 424 7:08-9:40, 448 5:25-7:49; every venue
+  labelled EST). A future game has `endTime` " EST", `duration` "0". The relay reads `endTime` (else `startTime` + `duration`)
+  only when `details.final` is "1". Reliability caveat: the statview is fetched for away games only and is cached per our goal
+  count (6 h), so a copy fetched during the game (not final, no end) is often what the post block sees: then start + 2 h 40 min.
+  gc-clock has no end time (`updated.*` counters are 0 on finals).
 - `periods[]` array: `info{id,shortName,longName}` ("1","2","3","OT"; 4 entries for the SO game), `stats{homeGoals,homeShots,...}`, `goals[]`, `penalties[]`.
 - goal: `game_goal_id` "155709" (**the unique id, string**), `team.id` (number 323), `team.abbreviation` "ROC", `time` "12:37", `scoredBy{id (number), firstName, lastName}`, `properties{isPowerPlay,isShortHanded,isEmptyNet,isPenaltyShot,... "0"/"1"}`. `period.longName`.
 - penalty: `game_penalty_id` (number), `time`, `minutes` (number), `period.id`, `takenBy`, `againstTeam.id`, `isPowerPlay` (bool), `servedBy`, `description`.

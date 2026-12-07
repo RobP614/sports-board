@@ -15,6 +15,7 @@ const clone = <T>(x: T): T => structuredClone(x);
 // 401892857: BUF @ VAN, 2026-12-05T02:00Z (9 PM ET Dec 4), final 6-4 BUF (scoreboard of 2026-12-04).
 // 401892876: BUF @ SEA, 2026-12-07T01:00Z (8 PM ET Dec 6), scheduled.
 const AFTER_WIN = s("2026-12-05T06:00:00Z"); // 1 AM ET Dec 5
+const IN_WIN_WINDOW = s("2026-12-05T04:45:00Z"); // 5 min after the end fallback (02:00Z + 2 h 40 min)
 const LIVE_NOW = s("2026-12-05T03:15:00Z");
 
 /** A one-event scoreboard built from a summary's header (same competition shape as the scoreboard). */
@@ -28,7 +29,7 @@ describe("mapSabresEspn", () => {
     const hdr = (summary857 as Json).header.competitions[0];
     const buf = hdr.competitors.find((c: Json) => c.team.abbreviation === "BUF");
     const van = hdr.competitors.find((c: Json) => c.team.abbreviation !== "BUF");
-    const b = mapSabresEspn(clone(scoreboardRaw), AFTER_WIN);
+    const b = mapSabresEspn(clone(scoreboardRaw), IN_WIN_WINDOW);
     expect(b).toMatchObject({
       state: "post",
       src: "espn",
@@ -40,11 +41,14 @@ describe("mapSabresEspn", () => {
       pp: null,
       so: null,
       event: { id: "401892857-final", type: "WIN", who: "" },
+      endTs: s("2026-12-05T04:40:00Z"), // start + 2 h 40 min: the scoreboard has no end time
       next: null, // the scoreboard lists no future BUF game
-      poll: 900,
+      poll: 60, // in the win window
     });
     expect(b.us.score).toBe(6);
     expect(b.opp.score).toBe(4);
+    // past the window: no WIN event, 900 s
+    expect(mapSabresEspn(clone(scoreboardRaw), AFTER_WIN)).toMatchObject({ state: "post", event: null, poll: 900 });
   });
 
   it("espn_goal_id_synth", () => {

@@ -156,7 +156,7 @@ describe("mapRoc", () => {
   });
 
   it("2. away final, win: WIN event, next = the following game", () => {
-    const now = s("2026-12-02T23:30:00-05:00");
+    const now = s("2026-12-02T21:50:00-05:00"); // 10 min after the statview end time (9:40 pm EST)
     const r = rowsAt("2026-12-02T23:30:00-05:00", ["1029424", "1029448"]);
     const b = mapRoc(inputs({ rows: r, clock: j(clock424), summary: j(sum424) }), now);
     expect(b).toEqual({
@@ -168,14 +168,18 @@ describe("mapRoc", () => {
       opp: { abbr: "CLE", score: 2, bg: oppBg("ahl", "CLE") },
       event: { id: "1029424-final", type: "WIN", who: "" },
       fin: "",
+      endTs: s("2026-12-02T21:40:00-05:00"),
       next: nextOf(r, "1029448"),
-      poll: 900,
+      poll: 60, // in the win window
     });
     expect(b.next?.abbr).toBe("BEL");
+    // 11:30 pm, past the 45 min window: no WIN event, 900 s
+    const later = mapRoc(inputs({ rows: r, clock: j(clock424), summary: j(sum424) }), s("2026-12-02T23:30:00-05:00"));
+    expect(later).toMatchObject({ event: null, endTs: s("2026-12-02T21:40:00-05:00"), poll: 900 });
   });
 
   it("3. away shootout win: fin SO, so from the summary's shootout attempts", () => {
-    const now = s("2026-11-29T22:00:00-05:00");
+    const now = s("2026-11-29T19:00:00-05:00"); // 21 min after the statview end time (6:39 pm EST): the first replay
     const r = rowsAt("2026-11-29T22:00:00-05:00", ["1029416", "1029424", "1029448"]);
     const b = mapRoc(inputs({ rows: r, clock: j(clock416), summary: j(sum416) }), now);
     expect(b).toEqual({
@@ -186,10 +190,11 @@ describe("mapRoc", () => {
       us: { score: 3, rec: REC },
       opp: { abbr: "TOR", score: 2, bg: oppBg("ahl", "TOR") },
       so: { us: 2, opp: 1 },
-      event: { id: "1029416-final", type: "WIN", who: "" },
+      event: { id: "1029416-final-r1", type: "WIN", who: "" },
       fin: "SO",
+      endTs: s("2026-11-29T18:39:00-05:00"),
       next: nextOf(r, "1029424"),
-      poll: 900,
+      poll: 60,
     });
   });
 
@@ -204,6 +209,7 @@ describe("mapRoc", () => {
       home: false,
       us: { score: 2, rec: REC },
       opp: { abbr: "TOR", score: 7, bg: oppBg("ahl", "TOR") },
+      endTs: s("2026-11-28T18:35:00-05:00"), // statview details.endTime "6:35 pm EST"
       next: nextOf(r, "1029416"),
       poll: 900,
     });
@@ -220,6 +226,7 @@ describe("mapRoc", () => {
       home: true,
       us: { score: 3, rec: REC },
       opp: { abbr: "BEL", score: 4, bg: oppBg("ahl", "BEL") },
+      endTs: s("2026-12-05T19:45:00-05:00"), // home: no statview, so the clock's 5:05 pm start + 2 h 40 min
       next: nextOf(r, "1029477"),
       poll: 900,
     });
@@ -649,9 +656,12 @@ describe("fetchRoc", () => {
   it("post away final: summary fetched (goal count keyed), clock cached 6 h", async () => {
     ht.clocks = { "1029424": j(clock424) };
     ht.summaries = { "1029424": j(sum424) };
-    const t = s("2026-12-02T23:30:00-05:00");
+    const t = s("2026-12-02T21:50:00-05:00"); // 10 min after the statview end time
     const b = await fetchRoc(t, KEY);
-    expect(b).toMatchObject({ state: "post", event: { id: "1029424-final", type: "WIN", who: "" } });
+    expect(b).toMatchObject({ state: "post", event: { id: "1029424-final", type: "WIN", who: "" }, endTs: s("2026-12-02T21:40:00-05:00") });
+    // The 60 s post poll inside the win window adds no HockeyTech call: every body is cached 6 h.
+    for (let k = 1; k <= 45; k++) await fetchRoc(t + k * 60, KEY);
+    expect((await fetchRoc(t + 15 * 60, KEY)).event?.id).toBe("1029424-final-r1");
     await fetchRoc(t + 3 * 3600, KEY);
     expect(clockCalls("1029424")).toBe(1);
     expect(summaryCalls()).toBe(1);

@@ -2,6 +2,7 @@
 import { UPSTREAM_HEADERS } from "./http";
 import { emptyHockey, type HockeyBlock } from "./board";
 import { etDateKey, etDay, etHour, etTime } from "./et";
+import { HOCKEY_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
 import { b8Name } from "./names";
 import { oppBg } from "./teams";
 import type { Json } from "./types";
@@ -228,10 +229,17 @@ export function mapSabres(schedule: Json, landing: Json | null, standings: Json 
     return block;
   }
 
-  // post: a win is the event; a loss has none.
+  // post: a win is the event (its id by time since the end, SPEC §7.2); a loss has none. The NHL API has no end time
+  // (landing, schedule, score and play-by-play carry no wallclock), so endTs is the start + 2 h 40 min fallback.
   block.fin = finOf(str(live?.periodDescriptor?.periodType) || str(game.gameOutcome?.lastPeriodType));
   block.so = block.fin === "SO" && live ? shootoutOf(live, block.home) : null;
-  if (block.us.score > block.opp.score) block.event = { id: `${int(game.id)}-final`, type: "WIN", who: "" };
+  const endS = clampEnd(startS(game) + HOCKEY_END_FALLBACK_S, nowS);
+  if (endS !== undefined) block.endTs = endS;
+  if (block.us.score > block.opp.score) {
+    const id = winEventId(String(int(game.id)), endS, nowS);
+    if (id) block.event = { id, type: "WIN", who: "" };
+  }
+  block.poll = postPoll(block.event, endS, block.poll);
   return block;
 }
 
