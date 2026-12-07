@@ -143,7 +143,9 @@ the relay sends no `sog` (unknown): `0 SOG 0` is never drawn for missing data. T
 **Intermission, OT, shootout:** `END 1ST` YELLOW centered 2 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
 if the feed gives intermission time, then the **period summary** (Rob 2026-12-06, table layout and timings revised the same day), two
 frames of 4 s each, repeating the cycle (2 + 2 + 4 + 4 = 12 s, the whole break slot of 8.3; `HK_INT_END_MS`,
-`HK_INT_CLOCK_MS`, `HK_INT_SUM_MS`). Each frame is a two-team table on black, ours on the first row:
+`HK_INT_CLOCK_MS`, `HK_INT_SUM_MS`). The cycle is timed from the start of the card's slot (Rob 2026-12-06), so it opens at
+`END` every time the hockey card comes on screen, never mid-table: a held card (one live game in a break with no other
+card) keeps its slot; another card, an animation, or the game going into its break starts a new one. Each frame is a two-team table on black, ours on the first row:
 ```
 y0-9    header   scope B8 YELLOW at (2,1): 1ST / 2ND / 3RD / OT (frame P) or GAME (frame G)
                  column heads B8 GRAY: G right-aligned to x40, SOG right-aligned to x62
@@ -396,7 +398,7 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 | Live games | Playlist |
 |---|---|
 | 1, in play | `F` holds the screen; no rotation |
-| 1, in a break | `F` break screen 12 s (hockey: the length of one intermission cycle, 5.2), then one other card 6 s (finals, TODAY, NEXT of other teams in turn; no clock card), repeat |
+| 1, in a break | `F` break screen 12 s (hockey: one intermission cycle from `END`, 5.2), then one other card 6 s (finals, TODAY, NEXT of other teams in turn; no clock card), repeat |
 | 2 | `F` 20 s, other 8 s |
 | 3 | `F` 16 s, second 10 s, third 8 s |
 - Break handover: an intermission/halftime in the top-priority game hands the 20 s slot to a game in play, and takes it back at the next card boundary after play resumes.

@@ -6409,6 +6409,70 @@ void test_card_hockey_break_end_then_int_clock() {
   assertSameFrame(r.want, r.got, "no clock");
 }
 
+// The intermission cycle runs from the card's slot start, not the global clock: entering the slot at any time opens at END.
+void test_card_hockey_break_opens_at_end_from_slot_start() {
+  static CardRig r;
+  snprintf(r.s.clock, sizeof r.s.clock, "14:20");
+  r.s.brk = true;
+  setSummary(r.s);
+  r.p.update(r.k, sat(19), 1000);
+  const Card live = mkCard(CardKind::Live, Team::Sabres);
+  const uint32_t starts[] = {0, 4000, 5555, 8000, 11999, 123457, 0xFFFFF000u};
+  for (uint32_t start : starts) {
+    // Global ms alone would have put several of these mid-table; from the slot start it is END, INT, P, G.
+    const uint32_t offs[] = {0, 1999, 2000, 3999, 4000, 7999, 8000, 11999, 12000};
+    for (uint32_t off : offs) {
+      renderCard(r.got, live, r.k, r.p, r.alt, sat(19), start + off, start);
+      const uint32_t ph = off % 12000;
+      if (ph < 2000) hkLive(r.want, Team::Sabres, r.s, HkLine::End, "", 0);
+      else if (ph < 4000) hkLive(r.want, Team::Sabres, r.s, HkLine::IntClock, "", 0);
+      else hkPeriodSummary(r.want, Team::Sabres, r.s, ph >= 8000);
+      char msg[48];
+      snprintf(msg, sizeof msg, "slot %u +%u", (unsigned)start, (unsigned)off);
+      assertSameFrame(r.want, r.got, msg);
+    }
+  }
+}
+
+void test_slot_clock() {
+  SlotClock sc;
+  const Card live = mkCard(CardKind::Live, Team::Sabres);
+  const Card peek = mkCard(CardKind::Peek, Team::Amerks);
+  sc.update(live, true, 5000);
+  TEST_ASSERT_EQUAL_UINT32(5000, sc.startMs());
+  // The director restarting the same held card every second keeps the slot.
+  for (uint32_t ms = 6000; ms < 30000; ms += 1000) sc.update(live, true, ms);
+  TEST_ASSERT_EQUAL_UINT32(5000, sc.startMs());
+  // Another card, then back: a new slot each time the card comes on screen.
+  sc.update(peek, false, 30000);
+  TEST_ASSERT_EQUAL_UINT32(30000, sc.startMs());
+  sc.update(live, true, 38000);
+  TEST_ASSERT_EQUAL_UINT32(38000, sc.startMs());
+  // An animation (no card drawn) in between: a new slot after it.
+  sc.update(Card(), false, 40000);
+  sc.update(live, true, 46000);
+  TEST_ASSERT_EQUAL_UINT32(46000, sc.startMs());
+  // The held card goes out of / into its break: a new slot, so the next intermission opens at END.
+  sc.update(live, false, 50000);
+  TEST_ASSERT_EQUAL_UINT32(50000, sc.startMs());
+  sc.update(live, false, 900000);
+  TEST_ASSERT_EQUAL_UINT32(50000, sc.startMs());
+  sc.update(live, true, 901234);
+  TEST_ASSERT_EQUAL_UINT32(901234, sc.startMs());
+  // Same team, other kind is another card.
+  sc.update(mkCard(CardKind::Final, Team::Sabres), true, 902000);
+  TEST_ASSERT_EQUAL_UINT32(902000, sc.startMs());
+  // A clock that went backwards (synthetic evening ms) starts a new slot.
+  sc.update(live, true, 903000);
+  sc.update(live, true, 100);
+  TEST_ASSERT_EQUAL_UINT32(100, sc.startMs());
+  // millis() wrapping keeps the slot.
+  sc.update(live, true, 0xFFFFFF00u);
+  sc.update(live, true, 0xFFFFFFF0u);
+  sc.update(live, true, 0x100u);
+  TEST_ASSERT_EQUAL_UINT32(0xFFFFFF00u, sc.startMs());
+}
+
 void test_card_hockey_stale_hides_clock() {
   static CardRig r;
   r.s.pp = PpSide::Us;
@@ -7455,6 +7519,8 @@ int main() {
   RUN_TEST(test_card_hockey_break_end_then_int_clock);
   RUN_TEST(test_card_hockey_break_summary_cycle);
   RUN_TEST(test_card_hockey_break_summary_frames_drop_out);
+  RUN_TEST(test_card_hockey_break_opens_at_end_from_slot_start);
+  RUN_TEST(test_slot_clock);
   RUN_TEST(test_card_hockey_stale_hides_clock);
   RUN_TEST(test_card_hockey_final_status_record_cycle);
   RUN_TEST(test_card_hockey_next_amerks_three_steps);

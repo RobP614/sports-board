@@ -47,17 +47,18 @@ void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, i
   }
 }
 
-void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const AltTracker &alt, uint32_t ms) {
+void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const AltTracker &alt, uint32_t ms,
+                uint32_t slotStartMs) {
   if (v.brk) {
     HockeyState h = s;
     if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
-    // END 1ST 2 s -> INT + clock 2 s -> period summary 4 s -> game summary 4 s (SPEC 5.2). A summary frame without data
-    // drops out of the cycle.
+    // END 1ST 2 s -> INT + clock 2 s -> period summary 4 s -> game summary 4 s (SPEC 5.2), from the start of this card's
+    // slot, so it always opens at END. A summary frame without data drops out of the cycle.
     HkSumTable sum;
     const bool haveP = hkSumTable(s, false, sum);
     const bool haveG = hkSumTable(s, true, sum);
     const uint32_t cycle = HK_INT_END_MS + HK_INT_CLOCK_MS + (haveP ? HK_INT_SUM_MS : 0) + (haveG ? HK_INT_SUM_MS : 0);
-    uint32_t ph = ms % cycle;
+    uint32_t ph = (uint32_t)(ms - slotStartMs) % cycle;
     if (ph < HK_INT_END_MS) {
       hkLive(f, t, h, HkLine::End, "", 0);
       return;
@@ -160,8 +161,16 @@ bool AltTracker::scorer(Team t, uint32_t nowMs) const {
   return tr.scorerOn && (uint32_t)(nowMs - tr.scorerEndMs) < HK_SCORER_WINDOW_MS;
 }
 
+void SlotClock::update(const Card &c, bool brk, uint32_t nowMs) {
+  const bool same = have_ && sameCard(c, cur_) && brk == brk_ && (int32_t)(nowMs - start_) >= 0;
+  if (!same) start_ = nowMs;
+  cur_ = c;
+  brk_ = brk;
+  have_ = true;
+}
+
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms) {
+                uint32_t ms, uint32_t slotStartMs) {
   if (c.kind == CardKind::None) {
     f.clear();
     return;
@@ -178,7 +187,7 @@ void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker 
   }
   const HockeyState &s = hockeyOf(k.b, c.team);
   switch (c.kind) {
-    case CardKind::Live: hockeyLive(f, c.team, s, v, alt, ms); break;
+    case CardKind::Live: hockeyLive(f, c.team, s, v, alt, ms, slotStartMs); break;
     case CardKind::Peek: hockeyPeek(f, c.team, s, v); break;
     case CardKind::Final:
       hkFinal(f, c.team, s, ms % (HK_FINAL_STATUS_MS + HK_FINAL_RECORD_MS) < HK_FINAL_STATUS_MS ? HkFinalLine::Status

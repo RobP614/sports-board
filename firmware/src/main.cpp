@@ -84,6 +84,7 @@ static KeptBoard board;        // the loop's copy of the relay's kept board (sta
 static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
+static SlotClock slotClock;    // when the card on screen began its slot (the hockey intermission cycle opens at END)
 static MockSession mockSession;   // R7: the tracker and director are snapshotted for a mock and restored by m live
 static UnfeaturedRestart restartGate;   // an unfeatured animation ended: restart at F once the queue is idle (R6)
 static Card loggedCard;        // last card written to the serial card log
@@ -700,6 +701,7 @@ static void drawNormal() {
     // empty board would start the 60 s clock-only card and hold it after data lands (I1); `board` may still hold a
     // mock left by "m live" before the first good poll, which must never reach the queue or NVS (M4).
     applyAutoBrightness(ms, now, false);
+    slotClock.update(Card(), false, ms);   // no card on screen
     renderScreen(frame, sk, noBlock, sys);
     presentIfChanged();
     return;
@@ -746,6 +748,17 @@ static void drawNormal() {
   applyAutoBrightness(ms, now, tracker.liveEarly(now));
 
   const AnimPos pos = player.position(ms);
+  // The card drawn this loop (None under a system screen or an animation): its slot start drives the intermission cycle.
+  Card drawn;
+  if (sk == ScreenKind::Splash && !pos.active) {
+    if (holding) {
+      drawn.kind = CardKind::Peek;
+      drawn.team = holdTeam;
+    } else {
+      drawn = card;
+    }
+  }
+  slotClock.update(drawn, drawn.kind != CardKind::None && tracker.view(drawn.team).brk, ms);
   if (sk != ScreenKind::Splash) {
     renderScreen(frame, sk, noBlock, sys);
   } else if (pos.active) {
@@ -762,12 +775,9 @@ static void drawNormal() {
     renderAnimPos(frame, pos, kb.b.bills, in, t == Team::Bills ? noHockey : hockeyOf(kb.b, t));
   } else if (holding) {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
-    Card peek;
-    peek.kind = CardKind::Peek;
-    peek.team = holdTeam;
-    renderCard(frame, peek, kb, tracker, alt, now, ms);
+    renderCard(frame, drawn, kb, tracker, alt, now, ms, slotClock.startMs());
   } else {
-    renderCard(frame, card, kb, tracker, alt, now, ms);
+    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs());
   }
   presentIfChanged();
 }

@@ -34,7 +34,26 @@ class AltTracker {
   Track t_[3];
 };
 
-// Draws card `c`. `now` = epoch seconds (0 = unknown), `ms` = global millis: every alternation phase uses `ms`
-// (never the card's own start time), so a held card that restarts every second keeps alternating.
+// When the card on screen began its slot: the hockey intermission cycle (SPEC 5.2) is measured from it, so it opens at
+// END every time the card comes on screen and never mid-table. A slot is a continuous run of the same card (kind and
+// team) with the same break flag: a held card that the director restarts every second (LIVE_HOLD_MS) keeps its slot;
+// a different card, an animation or system screen in between (update with a None card), or the team going into or out
+// of its break starts a new one. A clock that went backwards (the evening's synthetic ms) also starts a new one.
+class SlotClock {
+ public:
+  // Call every loop with the card drawn this loop (None when no card is drawn) and that team's TeamView::brk.
+  void update(const Card &c, bool brk, uint32_t nowMs);
+  uint32_t startMs() const { return start_; }
+
+ private:
+  Card cur_;
+  bool brk_ = false;
+  bool have_ = false;
+  uint32_t start_ = 0;
+};
+
+// Draws card `c`. `now` = epoch seconds (0 = unknown), `ms` = global millis. The status-line and final alternations use
+// `ms`, so a held card that restarts every second keeps alternating; the intermission cycle runs from `slotStartMs`
+// (SlotClock::startMs(); 0 = measure from ms 0).
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms);
+                uint32_t ms, uint32_t slotStartMs = 0);
