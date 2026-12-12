@@ -39,11 +39,26 @@ void drawScores(Frame &f, int us, int opp) {   // hk_scores (both WHITE)
 // Period string as drawn: known ones always fit; anything wider than 30 px is blanked.
 bool periodFits(const char *per) { return per[0] && textWidth(per) <= MAX_PERIOD_W; }
 
-// The Amerks show the period only: HockeyTech's game_clock moves only at whistles and goals, so it is often minutes
-// stale (SPEC 5.2). The Sabres show the period and the clock.
+// The Amerks never show the clock: HockeyTech's game_clock moves only at whistles and goals, so it is often minutes
+// stale (SPEC 5.2). Here they show the period alone (the fallback layout); the Sabres show the period and the clock.
 void drawClockLine(Frame &f, Team t, const HockeyState &s) {
   if (periodFits(s.per)) drawText(f, s.per, 1, 24, COLOR_YELLOW);
   if (s.clock[0] && t != Team::Amerks) drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
+}
+
+// Amerks live (Rob 2026-12-11): the period sits between the scores, so the bottom row is free for the shots. It fits
+// when it keeps at least 2 blank columns to both B12 scores (hockey.py amerks_period_fits_between); a two-digit score
+// against a 3-character period does not, and the period then goes back to the bottom row at x1 with no shots.
+bool amerksPeriodBetween(const HockeyState &s) {
+  char b[16];
+  const int pw = textWidth(s.per);
+  const int p0 = FRAME_W / 2 - pw / 2, p1 = p0 + pw - 1;
+  snprintf(b, sizeof b, "%d", s.usScore);
+  const int lw = textWidth(b, FONT_B12);
+  const int l1 = 16 - lw / 2 + lw - 1;
+  snprintf(b, sizeof b, "%d", s.oppScore);
+  const int r0 = 48 - textWidth(b, FONT_B12) / 2;
+  return p0 - l1 - 1 >= 2 && r0 - p1 - 1 >= 2;
 }
 
 void drawShootout(Frame &f, const HockeyState &s) {   // hk_shootout: "SO " YELLOW + "us-opp" WHITE, one group
@@ -98,6 +113,18 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
   if (line == HkLine::IntClock && !s.clock[0]) line = HkLine::End;
   if (line == HkLine::Alt && (!alt || !alt[0])) line = HkLine::Clock;
   char sogUs[8], sogOpp[8];
+  // Amerks (Clock / Sog): period between the scores, shots on the bottom row (blank when unknown); or, when a score
+  // is too wide, the period alone on the bottom row at x1.
+  bool blankBottom = false;
+  if (t == Team::Amerks && (line == HkLine::Clock || line == HkLine::Sog) && strcmp(s.per, "SO")) {
+    if (amerksPeriodBetween(s)) {
+      if (periodFits(s.per)) drawTextCentered(f, s.per, 13, COLOR_YELLOW, FONT_B8, 1, 32);
+      line = hkSogText(s, sogUs, sogOpp, sizeof sogUs) ? HkLine::Sog : HkLine::Clock;
+      blankBottom = line == HkLine::Clock;
+    } else {
+      line = HkLine::Clock;
+    }
+  }
   if (line == HkLine::Sog && !hkSogText(s, sogUs, sogOpp, sizeof sogUs)) line = HkLine::Clock;
 
   if (line == HkLine::Clock || line == HkLine::Alt || line == HkLine::Sog) {   // PP/PK rails, y11-22
@@ -123,6 +150,7 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
       break;
     case HkLine::Clock:
     default:
+      if (blankBottom) break;
       if (!strcmp(s.per, "SO")) drawShootout(f, s);
       else drawClockLine(f, t, s);
       break;

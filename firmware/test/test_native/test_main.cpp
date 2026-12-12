@@ -3178,11 +3178,67 @@ static void test_hk_live_sabres() {
   assertFrameEquals(EXPECTED_hk_live_sabres, f, "hk_live_sabres");
 }
 
+static bool anyLit(const Frame &f, int x0, int y0, int x1, int y1);
+
+static HockeyState amerksSog(int us, int opp, const char *per, int sogUs, int sogOpp) {
+  HockeyState s = hkState(us, opp, "HFD", HK_HFD, per, "14:07");
+  s.sogKnown = true;
+  s.sogUs = sogUs;
+  s.sogOpp = sogOpp;
+  return s;
+}
+
+// Amerks live (SPEC 5.2): the period between the scores (x32, y13-20), the shots on the bottom row as the SOG line.
 static void test_hk_live_amerks() {
   static Frame f;
-  HockeyState s = hkState(2, 1, "HFD", HK_HFD, "3RD", "14:07");
+  HockeyState s = amerksSog(2, 1, "3RD", 24, 17);
   hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
   assertFrameEquals(EXPECTED_hk_live_amerks, f, "hk_live_amerks");
+  hkLive(f, Team::Amerks, s, HkLine::Sog, "", 0);   // the explicit SOG line is the same screen
+  assertFrameEquals(EXPECTED_hk_live_amerks, f, "hk_live_amerks via Sog");
+}
+
+static void test_hk_live_amerks_worst() {
+  static Frame f;
+  HockeyState s = amerksSog(2, 1, "2ND", 38, 41);
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_live_amerks_worst, f, "hk_live_amerks_worst");
+}
+
+// A two-digit score would come within 1 px of the period: the period goes back to the bottom row at x1, no shots.
+static void test_hk_live_amerks_2digit() {
+  static Frame f;
+  HockeyState s = amerksSog(10, 2, "3RD", 24, 17);
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  assertFrameEquals(EXPECTED_hk_live_amerks_2digit, f, "hk_live_amerks_2digit");
+  s.usScore = 2;
+  s.oppScore = 10;   // the right score collides too
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  TEST_ASSERT_TRUE(anyLit(f, 1, 24, 20, 31));
+  TEST_ASSERT_FALSE(anyLit(f, 21, 24, 63, 31));
+  TEST_ASSERT_FALSE(anyLit(f, 25, 13, 38, 20));
+  // OT is narrower (12 px): 10 still keeps 2 blank columns to it, so it stays between the scores.
+  s = amerksSog(10, 2, "OT", 24, 17);
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  TEST_ASSERT_TRUE(anyLit(f, 26, 13, 37, 20));
+  TEST_ASSERT_TRUE(anyLit(f, 13, 24, 19, 31));
+}
+
+// Shots unknown: the period stays between the scores and the bottom row is blank (never 0 SOG 0).
+static void test_hk_live_amerks_unknown_shots() {
+  static Frame f;
+  HockeyState s = hkState(2, 1, "HFD", HK_HFD, "3RD", "14:07");
+  TEST_ASSERT_FALSE(s.sogKnown);
+  hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
+  TEST_ASSERT_TRUE(anyLit(f, 24, 13, 40, 20));
+  TEST_ASSERT_FALSE(anyLit(f, 0, 24, 63, 31));
+  hkLive(f, Team::Amerks, s, HkLine::Sog, "", 0);   // asking for the SOG line without shots is the same
+  TEST_ASSERT_FALSE(anyLit(f, 0, 24, 63, 31));
+  // The Sabres are untouched: period at x1 and the clock on the right, nothing between the scores.
+  hkLive(f, Team::Sabres, s, HkLine::Clock, "", 0);
+  TEST_ASSERT_TRUE(anyLit(f, 1, 24, 20, 31));
+  TEST_ASSERT_TRUE(anyLit(f, 40, 24, 62, 31));
+  TEST_ASSERT_FALSE(anyLit(f, 25, 13, 38, 20));
 }
 
 static void test_hk_pp_us_clock() {
@@ -3487,7 +3543,7 @@ static void test_hk_shootout() {
 
 static void test_hk_ot() {
   static Frame f;
-  HockeyState s = hkState(2, 2, "HFD", HK_HFD, "OT", "3:21");
+  HockeyState s = amerksSog(2, 2, "OT", 31, 29);
   hkLive(f, Team::Amerks, s, HkLine::Clock, "", 0);
   assertFrameEquals(EXPECTED_hk_ot, f, "hk_ot");
 }
@@ -4464,6 +4520,7 @@ static void test_demo_covers_every_hockey_screen() {
   struct Still { const char *name; const uint8_t *px; };
   const Still stills[] = {
       {"hk_live_sabres", EXPECTED_hk_live_sabres}, {"hk_live_amerks", EXPECTED_hk_live_amerks},
+      {"hk_live_amerks_worst", EXPECTED_hk_live_amerks_worst}, {"hk_live_amerks_2digit", EXPECTED_hk_live_amerks_2digit},
       {"hk_pp_us_clock", EXPECTED_hk_pp_us_clock}, {"hk_pp_us_alt", EXPECTED_hk_pp_us_alt},
       {"hk_pk_alt", EXPECTED_hk_pk_alt},           {"hk_pp_noclock", EXPECTED_hk_pp_noclock},
       {"hk_int_end", EXPECTED_hk_int_end},         {"hk_int_clock", EXPECTED_hk_int_clock},
@@ -6257,8 +6314,8 @@ void test_card_amerks_live_period_only() {
   r.draw(CardKind::Live, 1000);   // the clock half
   HockeyState blank = r.s;
   blank.clock[0] = 0;
-  TEST_ASSERT_TRUE(anyLit(r.got, 1, 24, 20, 31));               // 2ND at x1
-  TEST_ASSERT_FALSE(anyLit(r.got, 32, 24, 63, 31));             // no 14:07 on the right
+  TEST_ASSERT_TRUE(anyLit(r.got, 24, 13, 41, 20));              // 2ND between the scores
+  TEST_ASSERT_FALSE(anyLit(r.got, 0, 24, 63, 31));              // unknown shots: the bottom row is blank, no 14:07
   hkLive(r.want, Team::Amerks, blank, HkLine::Clock, "", 0);
   assertSameFrame(r.want, r.got, "amerks: same as no clock at all");
   // The Sabres keep their clock.
@@ -6294,13 +6351,17 @@ void test_card_amerks_inferred_pp_alternate() {
     assertSameFrame(r.want, r.got, "clock half with the rail");
     TEST_ASSERT_TRUE(anyLit(r.got, 0, 11, 1, 22));
   }
-  // A PP goal ends it: SOG is back in the slot.
+  // A PP goal ends it: the row stays on the period + shots screen in both halves (SOG is not an Amerks alternate).
   r.s.ppcUsGoals = 1;
   r.alt.update(r.k, EventEnd(), 41000);
   TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Amerks));
-  r.draw(CardKind::Live, 7 * 6000 + 5000);
-  hkLive(r.want, Team::Amerks, r.s, HkLine::Sog, "", 0);
-  assertSameFrame(r.want, r.got, "sog after the pp");
+  for (uint32_t ms : {7u * 6000 + 5000, 7u * 6000 + 1000}) {
+    r.draw(CardKind::Live, ms);
+    hkLive(r.want, Team::Amerks, r.s, HkLine::Clock, "", 0);
+    assertSameFrame(r.want, r.got, "period + shots after the pp");
+    TEST_ASSERT_TRUE(anyLit(r.got, 13, 24, 19, 31));   // 9 under our score
+    TEST_ASSERT_TRUE(anyLit(r.got, 45, 24, 51, 31));   // 4 under theirs
+  }
   // Their opportunity: PEN KILL in red, no time.
   r.s.ppcOpp = 6;
   r.alt.update(r.k, EventEnd(), 61000);
@@ -6314,6 +6375,33 @@ void test_card_amerks_inferred_pp_alternate() {
   r.s.brk = true;
   r.alt.update(r.k, EventEnd(), 81000);
   TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Amerks));
+}
+
+// The Amerks alternate never picks SOG: shots are always on the status row. The scorer takes the row for its 2 s, the
+// opponent goal outranks it, and with nothing to show the period + shots screen stays.
+void test_card_amerks_alternate_never_sog() {
+  static AmerksRig r;
+  r.s.sogKnown = true;
+  r.s.sogUs = 9;
+  r.s.sogOpp = 4;
+  snprintf(r.s.who, sizeof r.s.who, "Rosen");
+  r.alt.update(r.k, EventEnd(), 1000);
+  for (uint32_t cycle = 0; cycle < 6; cycle++) {   // nothing but SOG applies: every cycle, both halves, the same screen
+    for (uint32_t off : {1000u, 5000u}) {
+      r.draw(CardKind::Live, cycle * 6000 + off);
+      hkLive(r.want, Team::Amerks, r.s, HkLine::Clock, "", 0);
+      assertSameFrame(r.want, r.got, "period + shots only");
+    }
+  }
+  r.alt.update(r.k, goalEnd(Team::Amerks, 10000), 10000);   // scorer window 10000..40000: scorer takes the alt half
+  for (uint32_t cycle = 2; cycle < 6; cycle++) {
+    r.draw(CardKind::Live, cycle * 6000 + 5000);
+    hkLive(r.want, Team::Amerks, r.s, HkLine::Alt, "ROSEN", teamStyle(Team::Amerks).lettering);
+    assertSameFrame(r.want, r.got, "scorer every cycle (no SOG to alternate with)");
+    r.draw(CardKind::Live, cycle * 6000 + 1000);
+    hkLive(r.want, Team::Amerks, r.s, HkLine::Clock, "", 0);
+    assertSameFrame(r.want, r.got, "scorer: clock half");
+  }
 }
 
 void test_card_sabres_ignore_inferred_pp() {
@@ -7592,6 +7680,9 @@ int main() {
   RUN_TEST(test_hockey_team_style_values);
   RUN_TEST(test_hk_live_sabres);
   RUN_TEST(test_hk_live_amerks);
+  RUN_TEST(test_hk_live_amerks_worst);
+  RUN_TEST(test_hk_live_amerks_2digit);
+  RUN_TEST(test_hk_live_amerks_unknown_shots);
   RUN_TEST(test_hk_pp_us_clock);
   RUN_TEST(test_hk_pp_us_alt);
   RUN_TEST(test_hk_pk_alt);
@@ -7687,6 +7778,7 @@ int main() {
   RUN_TEST(test_card_hockey_live_rotates_pp_scorer_sog);
   RUN_TEST(test_card_amerks_live_period_only);
   RUN_TEST(test_card_amerks_inferred_pp_alternate);
+  RUN_TEST(test_card_amerks_alternate_never_sog);
   RUN_TEST(test_card_sabres_ignore_inferred_pp);
   RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
   RUN_TEST(test_card_hockey_peek_is_still_clock);

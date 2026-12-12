@@ -59,6 +59,34 @@ def hk_live(t, opp="SEA", opp_bg=SEA, us=3, them=2, per="2ND", clock="8:42", lin
     return cv
 
 
+def amerks_period_fits_between(us, them, per):
+    """True when the period (B8, centred x32) keeps a gap of at least 2 blank columns to both B12 scores (centred x16 / x48)."""
+    pw = tw(per, B8)
+    p0, p1 = 32 - pw // 2, 32 - pw // 2 + pw - 1
+    lw, rw = tw(str(us), B12), tw(str(them), B12)
+    l1 = 16 - lw // 2 + lw - 1
+    r0 = 48 - rw // 2
+    return p0 - l1 - 1 >= 2 and r0 - p1 - 1 >= 2
+
+
+def hk_live_amerks(opp="HFD", opp_bg=HFD, us=2, them=1, per="3RD", sog=None):
+    """Amerks live (Rob 2026-12-11): the period B8 YEL between the scores (centred x32, y13: centred on the B12 rows y11-22),
+    the shots on the bottom row as hk_live(line="sog") (blank when sog is None). If a score is wide enough to come within 1 px of the
+    period, the period moves back to the bottom row at x1 and the shots go away."""
+    cv = Canvas()
+    hk_header(cv, AMERKS, opp, opp_bg)
+    hk_scores(cv, us, them)
+    if amerks_period_fits_between(us, them, per):
+        ctext(cv, per, 13, YEL, B8, 1, 32)
+        if sog:
+            ctext(cv, str(sog[0]), 24, WHT, B8, 1, 16)
+            ctext(cv, "SOG", 24, GRY, B8)
+            ctext(cv, str(sog[1]), 24, WHT, B8, 1, 48)
+    else:
+        cv.text(per, 1, 24, YEL, B8)
+    return cv
+
+
 def hk_intermission(t, clock=None, per="1ST"):
     cv = Canvas()
     hk_header(cv, t, "SEA", SEA)
@@ -278,7 +306,9 @@ def cmp_golds():
 if __name__ == "__main__":
     stills = [
         ("hk_live_sabres", hk_live(SABRES)),
-        ("hk_live_amerks", hk_live(AMERKS, "HFD", HFD, 2, 1, "3RD", "")),   # Amerks: period only (stale HockeyTech clock)
+        ("hk_live_amerks", hk_live_amerks(us=2, them=1, per="3RD", sog=(24, 17))),   # period between the scores, shots on the bottom row
+        ("hk_live_amerks_worst", hk_live_amerks(us=2, them=1, per="2ND", sog=(38, 41))),
+        ("hk_live_amerks_2digit", hk_live_amerks(us=10, them=2, per="3RD", sog=(24, 17))),   # collision: period back to the bottom row
         ("bills_live_ref", R.live()),
         ("cmp_headers", cmp_headers()),
         ("cmp_golds", cmp_golds()),
@@ -294,7 +324,7 @@ if __name__ == "__main__":
         ("hk_sum_period_goals", hk_summary(SABRES, "2ND", (1, 0))),
         ("hk_sum_game_roc", hk_summary(AMERKS, "GAME", (2, 1), (24, 17), "HFD", HFD)),
         ("hk_shootout", hk_shootout(SABRES)),
-        ("hk_ot", hk_live(AMERKS, "HFD", HFD, 2, 2, "OT", "")),
+        ("hk_ot", hk_live_amerks(us=2, them=2, per="OT", sog=(31, 29))),
         ("hk_scorer", hk_live(SABRES, us=4, line="alt", alt="THOMPSON", alt_col=SGOLD)),
         ("hk_scorer_long", hk_live(SABRES, us=4, line="alt", alt="SAMUELSSON", alt_col=SGOLD)),
         ("hk_opp_goal", hk_live(SABRES, them=3, line="alt", alt="SEA GOAL", alt_col=GRY)),

@@ -102,7 +102,8 @@ void hockeyLive(Frame &f, Team t, const HockeyState &kept, const TeamView &v, co
   uint32_t colors[2] = {0, 0};
   hkPpText(s, lines[0], sizeof lines[0], colors[0]);
   if (alt.scorer(t, now)) hkScorerLine(t, s, lines[1], sizeof lines[1], colors[1]);
-  const bool have[3] = {lines[0][0] != 0, lines[1][0] != 0, s.sogKnown};
+  // The Amerks show their shots on the status row all the time, so SOG is not in their rotation (SPEC 5.2).
+  const bool have[3] = {lines[0][0] != 0, lines[1][0] != 0, s.sogKnown && t != Team::Amerks};
   const int pick = hkAltPick(have, ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS));
   if (pick < 0 || ms % (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS) < HK_ALT_CLOCK_MS) hkLive(f, t, s, HkLine::Clock, "", 0);
   else if (pick == 2) hkLive(f, t, s, HkLine::Sog, "", 0);

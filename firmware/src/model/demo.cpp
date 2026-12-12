@@ -12,7 +12,7 @@
 enum Sample : uint8_t {
   S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_END1, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
   // Hockey samples (hockey.py __main__ inputs, as in the golden tests); every one from H_FIRST on is a hockey step.
-  H_LIVE_SABRES, H_LIVE_AMERKS, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK, H_SUM_PERIOD, H_SUM_GAME,
+  H_LIVE_SABRES, H_LIVE_AMERKS, H_LIVE_AMERKS_WORST, H_LIVE_AMERKS_2DIGIT, H_PP_US_CLOCK, H_PP_US_ALT, H_PK_ALT, H_PP_NOCLOCK, H_INT_END, H_INT_CLOCK, H_SUM_PERIOD, H_SUM_GAME,
   H_SUM_PERIOD_GOALS, H_SUM_GAME_ROC,
   H_SHOOTOUT, H_OT, H_SCORER, H_SCORER_LONG, H_OPP_GOAL, H_FINAL_A, H_FINAL_W, H_FINAL_L, H_FINAL_OTL, H_NEXT_SABRES,
   H_NEXT_WORST, H_NEXT_AWAY, H_NEXT_HOME, H_GAMEDAY, H_AT_GAME, H_AWAY_NOFEED, H_CLOCK_SABRES, H_CLOCK_AMERKS,
@@ -52,6 +52,8 @@ static const DemoStep STEPS[] = {
     // Hockey: every golden-tested still (named like its mockup, hockey.py order), then the four animations.
     {"hk_live_sabres", AnimId::None, HK_STILL_MS, H_LIVE_SABRES},
     {"hk_live_amerks", AnimId::None, HK_STILL_MS, H_LIVE_AMERKS},
+    {"hk_live_amerks_worst", AnimId::None, HK_STILL_MS, H_LIVE_AMERKS_WORST},
+    {"hk_live_amerks_2digit", AnimId::None, HK_STILL_MS, H_LIVE_AMERKS_2DIGIT},
     {"hk_pp_us_clock", AnimId::None, HK_STILL_MS, H_PP_US_CLOCK},
     {"hk_pp_us_alt", AnimId::None, HK_STILL_MS, H_PP_US_ALT},
     {"hk_pk_alt", AnimId::None, HK_STILL_MS, H_PK_ALT},
@@ -227,7 +229,7 @@ int demoFindStep(const char *name) {
 
 Team demoStepTeam(const DemoStep &step) {
   switch (step.sample) {
-    case H_LIVE_AMERKS: case H_PK_ALT: case H_SUM_GAME_ROC: case H_OT: case H_FINAL_L: case H_NEXT_AWAY: case H_NEXT_HOME:
+    case H_LIVE_AMERKS: case H_LIVE_AMERKS_WORST: case H_LIVE_AMERKS_2DIGIT: case H_PK_ALT: case H_SUM_GAME_ROC: case H_OT: case H_FINAL_L: case H_NEXT_AWAY: case H_NEXT_HOME:
     case H_AT_GAME: case H_AWAY_NOFEED: case H_CLOCK_AMERKS: case H_GOAL_AMERKS: case H_WIN_AMERKS:
       return Team::Amerks;
     default:
@@ -316,8 +318,25 @@ void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs) {
       s = hkLiveState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
       hkLive(f, t, s, HkLine::Clock, "", 0);
       break;
-    case H_LIVE_AMERKS:
+    case H_LIVE_AMERKS:   // hk_live_amerks(): period between the scores, shots 24/17 on the bottom row
       s = hkLiveState(2, 1, "HFD", HK_HFD, "3RD", "14:07");
+      s.sogKnown = true;
+      s.sogUs = 24;
+      s.sogOpp = 17;
+      hkLive(f, t, s, HkLine::Clock, "", 0);
+      break;
+    case H_LIVE_AMERKS_WORST:   // 2ND, shots 38/41
+      s = hkLiveState(2, 1, "HFD", HK_HFD, "2ND", "14:07");
+      s.sogKnown = true;
+      s.sogUs = 38;
+      s.sogOpp = 41;
+      hkLive(f, t, s, HkLine::Clock, "", 0);
+      break;
+    case H_LIVE_AMERKS_2DIGIT:   // 10-2: the period falls back to the bottom row, no shots
+      s = hkLiveState(10, 2, "HFD", HK_HFD, "3RD", "14:07");
+      s.sogKnown = true;
+      s.sogUs = 24;
+      s.sogOpp = 17;
       hkLive(f, t, s, HkLine::Clock, "", 0);
       break;
     case H_PP_US_CLOCK:
@@ -390,6 +409,9 @@ void demoRenderHockey(Frame &f, const DemoStep &step, uint32_t elapsedMs) {
       break;
     case H_OT:
       s = hkLiveState(2, 2, "HFD", HK_HFD, "OT", "3:21");
+      s.sogKnown = true;
+      s.sogUs = 31;
+      s.sogOpp = 29;
       hkLive(f, t, s, HkLine::Clock, "", 0);
       break;
     case H_SCORER:

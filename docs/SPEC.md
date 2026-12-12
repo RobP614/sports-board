@@ -78,7 +78,7 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 
 | Screen | File(s) in `assets/mockups/raw/` |
 |---|---|
-| Hockey live, Sabres / Amerks | `hk_live_sabres.png`, `hk_live_amerks.png` (Bills ref: `bills_live_ref.png`) |
+| Hockey live, Sabres / Amerks | `hk_live_sabres.png`, `hk_live_amerks.png`, `hk_live_amerks_worst.png`, `hk_live_amerks_2digit.png` (Bills ref: `bills_live_ref.png`) |
 | Power play (us) clock / alternate / no time | `hk_pp_us_clock.png`, `hk_pp_us_alt.png`, `hk_pp_noclock.png` |
 | Penalty kill | `hk_pk_alt.png` |
 | Shots on goal line | `hk_sog.png` |
@@ -120,7 +120,7 @@ stoppage label > clock / down line. Peeks stay stills (no label).
 y0-9    header   left bar x0-31 (team 35%), right bar x32-63 (opp.bg 35%)
                  our label B8 at (2,1) in team lettering; opponent abbr B8 at (34,1) WHITE; piping per 5.1
 y11-22  scores   B12 WHITE centered on x16 (us) and x48 (opp)
-y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62 (Sabres only; Amerks: period only, below)
+y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62 (Sabres only; the Amerks row is different, below)
 ```
 Period text `1ST 2ND 3RD OT 2OT SO`. Status alternation on the featured screen: period + clock 4 s, then an alternate line
 2 s. While a power play or penalty kill applies, its line takes the alternate every cycle and the scorer and SOG lines are
@@ -128,7 +128,7 @@ suspended (Rob 2026-12-06). Otherwise the alternate ROTATES through the lines th
 goal (for 30 s after its animation, `HK_SCORER_WINDOW_MS`; Rob 2026-12-06), then shots on goal by team (`raw/hk_sog.png`, Rob 2026-12-06): each team's count
 B8 WHITE centered under its score column (x16 us, x48 opponent, the screen's left/right order) and `SOG` B8 GRAY centered
 on x32, so `25 SOG 19` keeps a 2 px gap each side. Each cycle (6 s) shows the next applicable line, so neither starves;
-with none applicable the clock stays. The opponent-goal line (below) outranks all of these. The SOG line is skipped when
+with none applicable the clock stays. (The Amerks have no SOG entry in the rotation: their shots are always on the row, see below.) The opponent-goal line (below) outranks all of these. The SOG line is skipped when
 the relay sends no `sog` (unknown): `0 SOG 0` is never drawn for missing data. The clock is the relay's string, refreshed each poll
 (no local ticking in v1).
 
@@ -140,11 +140,26 @@ the relay sends no `sog` (unknown): `0 SOG 0` is never drawn for missing data. T
 | Time unknown | same rails | `POWER PLAY` YELLOW / `PEN KILL` RED |
 4-on-4 and pulled-goalie situations show nothing. No infraction names in v1.
 
-**Amerks live status line (Rob 2026-12-11):** the period only (`3RD`, `raw/hk_live_amerks.png`; `OT`, `raw/hk_ot.png`),
+**Amerks live status row (Rob 2026-12-11; `raw/hk_live_amerks.png`, `hk_live_amerks_worst.png`, `hk_live_amerks_2digit.png`, `hk_ot.png`):**
 never the clock. HockeyTech's gc-clock `game_clock` changes only at whistles and goals, so a running clock would often be
 minutes stale. The relay still sends `clock` (the inferred power play below uses it); the board does not draw it for the
-Amerks. The Sabres keep period + clock. The intermission screens are unchanged: the relay sends no Amerks intermission
-time (`clock` is `""` in a break), so the Amerks break shows `END 1ST`, never `INT` + a time.
+Amerks. Instead:
+```
+y11-22  middle   the period B8 YELLOW centered on x32, y13-20 (vertically centered on the B12 scores; scores unchanged)
+y24-31  bottom   our shots B8 WHITE centered x16, `SOG` B8 GRAY centered x32, their shots B8 WHITE centered x48
+                 (the SOG line above, the screen's left/right order): `24 SOG 17`; `38 SOG 41` is the widest case
+```
+- Shots unknown (relay sends no `sog`): the bottom row is blank; the period stays between the scores.
+- Collision guard: the period must keep at least 2 blank columns to both B12 score boxes. A two-digit score against a
+  3-character period (`3RD`, `10-2`) fails that, so the period moves back to the bottom row at x1 (YELLOW) and the
+  shots are not drawn (`raw/hk_live_amerks_2digit.png`). `OT` (12 px) still fits beside a two-digit score.
+- Alternate rotation: SOG is not in the Amerks rotation. A PP/PK takes the bottom row for its 2 s every cycle; with no PP the
+  scorer of our last goal (30 s) takes it; the opponent-goal line outranks both. With nothing to show
+  the row stays on the period + shots screen. The alternate lines (PP/PK, scorer, goal) draw as before, without the
+  middle period.
+- The shootout (`SO`) is unchanged. The intermission screens are unchanged: the relay sends no Amerks intermission
+  time (`clock` is `""` in a break), so the Amerks break shows `END 1ST`, never `INT` + a time.
+- The Sabres are unchanged: period + clock, and SOG stays in their rotation.
 
 **Amerks inferred power play (Rob 2026-12-11; away games only, from `ppc`, 7.2):** the feed has no live power play, only
 running counts, so the board infers one (`model/ahl_pp.h`, stepped every loop on the kept Amerks block) and shows it with
