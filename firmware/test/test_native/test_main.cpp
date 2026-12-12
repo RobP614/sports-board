@@ -3273,6 +3273,35 @@ static void test_hk_pk_alt() {
   assertFrameEquals(EXPECTED_hk_pk_alt, f, "hk_pk_alt");
 }
 
+// Amerks alternate: the period stays between the scores; only the bottom row changes.
+static void test_hk_pp_amerks_alt() {
+  static Frame f, live;
+  HockeyState s = hkState(2, 1, "HFD", HK_HFD, "3RD", "14:07");
+  s.pp = PpSide::Us;
+  char buf[16];
+  uint32_t col = 0;
+  hkPpText(s, buf, sizeof buf, col);
+  hkLive(f, Team::Amerks, s, HkLine::Alt, buf, col);
+  assertFrameEquals(EXPECTED_hk_pp_amerks_alt, f, "hk_pp_amerks_alt");
+  // Same pixels between the scores (x24-40, y13-20) as the period + shots screen; nothing alternates there.
+  s.sogKnown = true;
+  s.sogUs = 24;
+  s.sogOpp = 17;
+  hkLive(live, Team::Amerks, s, HkLine::Clock, "", 0);
+  for (int y = 11; y <= 22; y++)
+    for (int x = 22; x <= 42; x++)
+      TEST_ASSERT_EQUAL_MEMORY(&live.rgb[(y * FRAME_W + x) * 3], &f.rgb[(y * FRAME_W + x) * 3], 3);
+  // A two-digit score: the period is on the bottom row, so the alternate replaces it (nothing between the scores).
+  s.usScore = 10;
+  hkLive(f, Team::Amerks, s, HkLine::Alt, "PK 0:48", COLOR_RED);
+  TEST_ASSERT_FALSE(anyLit(f, 25, 13, 38, 20));
+  TEST_ASSERT_TRUE(anyLit(f, 1, 24, 62, 31));
+  // The Sabres never get a period between the scores.
+  s.usScore = 3;
+  hkLive(f, Team::Sabres, s, HkLine::Alt, buf, col);
+  TEST_ASSERT_FALSE(anyLit(f, 25, 13, 38, 20));
+}
+
 static void test_hk_pp_noclock() {
   static Frame f;
   HockeyState s = hkState(3, 2, "SEA", HK_SEA, "2ND", "8:42");
@@ -4522,7 +4551,7 @@ static void test_demo_covers_every_hockey_screen() {
       {"hk_live_sabres", EXPECTED_hk_live_sabres}, {"hk_live_amerks", EXPECTED_hk_live_amerks},
       {"hk_live_amerks_worst", EXPECTED_hk_live_amerks_worst}, {"hk_live_amerks_2digit", EXPECTED_hk_live_amerks_2digit},
       {"hk_pp_us_clock", EXPECTED_hk_pp_us_clock}, {"hk_pp_us_alt", EXPECTED_hk_pp_us_alt},
-      {"hk_pk_alt", EXPECTED_hk_pk_alt},           {"hk_pp_noclock", EXPECTED_hk_pp_noclock},
+      {"hk_pk_alt", EXPECTED_hk_pk_alt}, {"hk_pp_amerks_alt", EXPECTED_hk_pp_amerks_alt},           {"hk_pp_noclock", EXPECTED_hk_pp_noclock},
       {"hk_int_end", EXPECTED_hk_int_end},         {"hk_int_clock", EXPECTED_hk_int_clock},
       {"hk_sum_period", EXPECTED_hk_sum_period},   {"hk_sum_game", EXPECTED_hk_sum_game},
       {"hk_sum_period_goals", EXPECTED_hk_sum_period_goals},
@@ -7686,6 +7715,7 @@ int main() {
   RUN_TEST(test_hk_pp_us_clock);
   RUN_TEST(test_hk_pp_us_alt);
   RUN_TEST(test_hk_pk_alt);
+  RUN_TEST(test_hk_pp_amerks_alt);
   RUN_TEST(test_hk_pp_noclock);
   RUN_TEST(test_hk_sog);
   RUN_TEST(test_hk_sog_text_unknown);

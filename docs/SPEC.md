@@ -80,7 +80,7 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 |---|---|
 | Hockey live, Sabres / Amerks | `hk_live_sabres.png`, `hk_live_amerks.png`, `hk_live_amerks_worst.png`, `hk_live_amerks_2digit.png` (Bills ref: `bills_live_ref.png`) |
 | Power play (us) clock / alternate / no time | `hk_pp_us_clock.png`, `hk_pp_us_alt.png`, `hk_pp_noclock.png` |
-| Penalty kill | `hk_pk_alt.png` |
+| Penalty kill (Amerks) / Amerks power play | `hk_pk_alt.png`, `hk_pp_amerks_alt.png` |
 | Shots on goal line | `hk_sog.png` |
 | Intermission | `hk_int_end.png`, `hk_int_clock.png` |
 | Overtime / shootout | `hk_ot.png`, `hk_shootout.png` |
@@ -155,8 +155,9 @@ y24-31  bottom   our shots B8 WHITE centered x16, `SOG` B8 GRAY centered x32, th
   shots are not drawn (`raw/hk_live_amerks_2digit.png`). `OT` (12 px) still fits beside a two-digit score.
 - Alternate rotation: SOG is not in the Amerks rotation. A PP/PK takes the bottom row for its 2 s every cycle; with no PP the
   scorer of our last goal (30 s) takes it; the opponent-goal line outranks both. With nothing to show
-  the row stays on the period + shots screen. The alternate lines (PP/PK, scorer, goal) draw as before, without the
-  middle period.
+  the row stays on the period + shots screen. Only the bottom row alternates: the period stays between the scores
+  during every alternate line (PP/PK, scorer, opponent goal, the goal-animation tail; `raw/hk_pp_amerks_alt.png`,
+  `hk_pk_alt.png`). With a two-digit score the period is on the bottom row (the fallback), so an alternate replaces it there.
 - The shootout (`SO`) is unchanged. The intermission screens are unchanged: the relay sends no Amerks intermission
   time (`clock` is `""` in a break), so the Amerks break shows `END 1ST`, never `INT` + a time.
 - The Sabres are unchanged: period + clock, and SOG stays in their rotation.

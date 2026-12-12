@@ -113,16 +113,20 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
   if (line == HkLine::IntClock && !s.clock[0]) line = HkLine::End;
   if (line == HkLine::Alt && (!alt || !alt[0])) line = HkLine::Clock;
   char sogUs[8], sogOpp[8];
-  // Amerks (Clock / Sog): period between the scores, shots on the bottom row (blank when unknown); or, when a score
-  // is too wide, the period alone on the bottom row at x1.
+  // Amerks: the period sits between the scores for the Clock / Sog / Alt lines, so only the bottom row alternates;
+  // the bottom row is the shots (blank when unknown). When a score is too wide the period is on the bottom row at x1
+  // instead (Clock) and an alternate line simply replaces it, as it always has.
   bool blankBottom = false;
-  if (t == Team::Amerks && (line == HkLine::Clock || line == HkLine::Sog) && strcmp(s.per, "SO")) {
-    if (amerksPeriodBetween(s)) {
-      if (periodFits(s.per)) drawTextCentered(f, s.per, 13, COLOR_YELLOW, FONT_B8, 1, 32);
-      line = hkSogText(s, sogUs, sogOpp, sizeof sogUs) ? HkLine::Sog : HkLine::Clock;
-      blankBottom = line == HkLine::Clock;
-    } else {
-      line = HkLine::Clock;
+  if (t == Team::Amerks && (line == HkLine::Clock || line == HkLine::Sog || line == HkLine::Alt) && strcmp(s.per, "SO")) {
+    const bool between = amerksPeriodBetween(s);
+    if (between && periodFits(s.per)) drawTextCentered(f, s.per, 13, COLOR_YELLOW, FONT_B8, 1, 32);
+    if (line != HkLine::Alt) {
+      if (between) {
+        line = hkSogText(s, sogUs, sogOpp, sizeof sogUs) ? HkLine::Sog : HkLine::Clock;
+        blankBottom = line == HkLine::Clock;
+      } else {
+        line = HkLine::Clock;
+      }
     }
   }
   if (line == HkLine::Sog && !hkSogText(s, sogUs, sogOpp, sizeof sogUs)) line = HkLine::Clock;

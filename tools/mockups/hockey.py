@@ -43,6 +43,8 @@ def hk_live(t, opp="SEA", opp_bg=SEA, us=3, them=2, per="2ND", clock="8:42", lin
     cv = Canvas()
     hk_header(cv, t, opp, opp_bg)
     hk_scores(cv, us, them)
+    if t is AMERKS and line == "alt" and amerks_period_fits_between(us, them, per):
+        ctext(cv, per, 13, YEL, B8, 1, 32)   # Amerks: the period stays between the scores while an alternate takes the bottom row
     if pp == "us":
         cv.rect(0, 11, 1, 22, YEL)
     elif pp == "opp":
@@ -315,6 +317,7 @@ if __name__ == "__main__":
         ("hk_pp_us_clock", hk_live(SABRES, pp="us")),
         ("hk_pp_us_alt", hk_live(SABRES, pp="us", line="alt", alt="PP 1:32", alt_col=YEL)),
         ("hk_pk_alt", hk_live(AMERKS, "HFD", HFD, 2, 1, pp="opp", line="alt", alt="PK 0:48", alt_col=RED)),
+        ("hk_pp_amerks_alt", hk_live(AMERKS, "HFD", HFD, 2, 1, "3RD", pp="us", line="alt", alt="POWER PLAY", alt_col=YEL)),
         ("hk_pp_noclock", hk_live(SABRES, pp="us", line="alt", alt="POWER PLAY", alt_col=YEL)),
         ("hk_sog", hk_live(SABRES, line="sog", sog=(25, 19))),
         ("hk_int_end", hk_intermission(SABRES)),
