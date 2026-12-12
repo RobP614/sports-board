@@ -120,7 +120,7 @@ stoppage label > clock / down line. Peeks stay stills (no label).
 y0-9    header   left bar x0-31 (team 35%), right bar x32-63 (opp.bg 35%)
                  our label B8 at (2,1) in team lettering; opponent abbr B8 at (34,1) WHITE; piping per 5.1
 y11-22  scores   B12 WHITE centered on x16 (us) and x48 (opp)
-y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62
+y24-31  status   period B8 YELLOW at (1,24); clock B8 WHITE right-aligned to x62 (Sabres only; Amerks: period only, below)
 ```
 Period text `1ST 2ND 3RD OT 2OT SO`. Status alternation on the featured screen: period + clock 4 s, then an alternate line
 2 s. While a power play or penalty kill applies, its line takes the alternate every cycle and the scorer and SOG lines are
@@ -139,6 +139,30 @@ the relay sends no `sog` (unknown): `0 SOG 0` is never drawn for missing data. T
 | Opponent on the PP | x62-63 RED | `PK 0:48` RED |
 | Time unknown | same rails | `POWER PLAY` YELLOW / `PEN KILL` RED |
 4-on-4 and pulled-goalie situations show nothing. No infraction names in v1.
+
+**Amerks live status line (Rob 2026-12-11):** the period only (`3RD`, `raw/hk_live_amerks.png`; `OT`, `raw/hk_ot.png`),
+never the clock. HockeyTech's gc-clock `game_clock` changes only at whistles and goals, so a running clock would often be
+minutes stale. The relay still sends `clock` (the inferred power play below uses it); the board does not draw it for the
+Amerks. The Sabres keep period + clock. The intermission screens are unchanged: the relay sends no Amerks intermission
+time (`clock` is `""` in a break), so the Amerks break shows `END 1ST`, never `INT` + a time.
+
+**Amerks inferred power play (Rob 2026-12-11; away games only, from `ppc`, 7.2):** the feed has no live power play, only
+running counts, so the board infers one (`model/ahl_pp.h`, stepped every loop on the kept Amerks block) and shows it with
+the PP/PK rails and the alternate line above **with no time** (`POWER PLAY` YELLOW / `PEN KILL` RED), taking the alternate
+every cycle as for the Sabres. Rules:
+- **Baseline silently** (never a power play) on the first sample (also after a reboot), a new game (opponent or home/away
+  change; a new game also passes pre/post), a period change, and `ppc` coming back after null or a break.
+- **Start:** our opportunity count rises -> `POWER PLAY`; theirs -> `PEN KILL`. Both in one sample (coincidental minors,
+  or even strength) -> nothing. An opportunity seen together with that side's PP goal in one sample -> nothing (already over).
+- **End at the first of:** (a) the PP team's PP-goal count rises (a shorthanded goal does not end it); (b) the other side's
+  opportunity count rises (-> nothing, not a new PP); (c) 2:00 of game clock since the trigger sample's `clock`
+  (`AHL_PP_GAME_S`; the clock is stale, so this is a safe lower bound; no clock, no check); (d) a period change;
+  (e) 3.5 min of wall time since the trigger (`AHL_PP_WALL_MS`); (f) the game leaving live play (break, final, shootout,
+  `ppc` null).
+- The same side's count rising again during its power play (a second minor) restarts (c) and (e) from that sample.
+- **Decreases** (scorer corrections) are ignored: re-baseline. A power play whose own opportunity count falls ends.
+- **Limits:** no time is shown; majors and double minors clear at 2:00 like any minor; a penalty that carries over a
+  period end is not shown in the next period; away games only (home games refresh every 5 min and carry no `ppc`).
 
 **Intermission, OT, shootout:** `END 1ST` YELLOW centered 2 s, then `INT` YELLOW (x1) + `12:45` WHITE right-aligned 2 s
 if the feed gives intermission time, then the **period summary** (Rob 2026-12-06, table layout and timings revised the same day), two
@@ -160,7 +184,7 @@ full name: no `perSum.sog` makes frame P `2ND` + `GOALS` with the goals at x62 (
 Sabres: the NHL landing has no per-period shots); no `sog` makes frame G `GAME` + `GOALS` the same way; `perSum` shots without
 goals make frame P `2ND` + `SOG`. No `perSum` goals or shots drops frame P; with neither `perSum` nor `sog` there are no summary
 frames and the cycle is END + INT only, 4 s (the relay keeps `sog` between periods, `pp` stays null). A frame that drops out
-shortens the cycle by its 4 s. OT = `OT` + clock. Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
+shortens the cycle by its 4 s. OT = `OT` + clock (Amerks: `OT` only). Shootout: `SO` YELLOW + `1-0` WHITE as one centered group (us-opp);
 big scores stay tied until the final; no goal animations in a shootout.
 
 **Opponent goal:** no animation; status line `SEA GOAL` GRAY for 5 s, derived by the board from the opponent score rising.

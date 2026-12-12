@@ -4,6 +4,7 @@
 // are not cards: the main loop draws those itself.
 #include <stdint.h>
 
+#include "../model/ahl_pp.h"
 #include "../model/director.h"
 #include "../model/event_queue.h"
 #include "../model/phase.h"
@@ -14,12 +15,15 @@
 //    previous update. Shows for HK_OPP_GOAL_MS. The first observation of a game never counts.
 //  - scorer: for HK_SCORER_WINDOW_MS after a GOAL animation of that team ended (EventEnd).
 // Bills has neither (always false).
+// It also carries the Amerks' inferred power play (AhlPpTracker on the kept Amerks block, SPEC 5.2); the live card
+// shows it through the same PP/PK alternate as the Sabres, with no time. None for the Sabres and the Bills.
 class AltTracker {
  public:
   // Call every loop after the merge and the event queue update.
   void update(const KeptBoard &k, const EventEnd &e, uint32_t nowMs);
   bool oppGoal(Team t, uint32_t nowMs) const;
   bool scorer(Team t, uint32_t nowMs) const;
+  PpSide inferredPp(Team t) const { return t == Team::Amerks ? rocPp_.side() : PpSide::None; }
 
  private:
   struct Track {
@@ -32,6 +36,7 @@ class AltTracker {
     uint32_t scorerEndMs = 0;   // endMs of the GOAL animation that opened the window
   };
   Track t_[3];
+  AhlPpTracker rocPp_;
 };
 
 // When the card on screen began its slot: the hockey intermission cycle (SPEC 5.2) is measured from it, so it opens at

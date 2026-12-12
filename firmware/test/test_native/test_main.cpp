@@ -42,6 +42,7 @@
 
 void runRingLogTests();   // test_ring_log.cpp
 void runWebCmdTests();    // test_web_cmd.cpp
+void runAhlPpTests();     // test_ahl_pp.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -6231,6 +6232,112 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
   assertSameFrame(r.want, r.got, "unknown shots: clock");
 }
 
+// The Amerks live card: the period only on the status line (the HockeyTech clock is stale), and the power play inferred
+// from the ppc counts (AltTracker -> AhlPpTracker) through the same PP/PK alternate as the Sabres, with no time.
+struct AmerksRig {
+  KeptBoard k;
+  PhaseTracker p;
+  AltTracker alt;
+  Frame got, want;
+  HockeyState &s;
+  AmerksRig() : s(setLiveHockey(k, Team::Amerks, false, 1000)) {
+    s = hkState(2, 1, "HFD", HK_HFD, "2ND", "14:07");
+    s.ppcKnown = true;
+    s.ppcUs = 6;
+    s.ppcOpp = 5;
+    s.ppcUsGoals = 0;
+    s.ppcOppGoals = 1;
+    p.update(k, sat(19), 1000);
+  }
+  void draw(CardKind kind, uint32_t ms) { renderCard(got, mkCard(kind, Team::Amerks), k, p, alt, sat(19), ms); }
+};
+
+void test_card_amerks_live_period_only() {
+  static AmerksRig r;
+  r.draw(CardKind::Live, 1000);   // the clock half
+  HockeyState blank = r.s;
+  blank.clock[0] = 0;
+  TEST_ASSERT_TRUE(anyLit(r.got, 1, 24, 20, 31));               // 2ND at x1
+  TEST_ASSERT_FALSE(anyLit(r.got, 32, 24, 63, 31));             // no 14:07 on the right
+  hkLive(r.want, Team::Amerks, blank, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "amerks: same as no clock at all");
+  // The Sabres keep their clock.
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  TEST_ASSERT_TRUE(anyLit(r.want, 32, 24, 63, 31));
+}
+
+void test_card_amerks_inferred_pp_alternate() {
+  static AmerksRig r;
+  r.alt.update(r.k, EventEnd(), 1000);   // baseline
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Amerks));
+  r.draw(CardKind::Live, 5000);          // alt half, nothing applies (no sog, no scorer): the period line
+  hkLive(r.want, Team::Amerks, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "no pp yet");
+  r.s.ppcUs = 7;                         // they took a penalty
+  r.alt.update(r.k, EventEnd(), 21000);
+  TEST_ASSERT_EQUAL((int)PpSide::Us, (int)r.alt.inferredPp(Team::Amerks));
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.s.pp);   // the kept block is untouched
+  HockeyState pp = r.s;
+  pp.pp = PpSide::Us;
+  r.s.sogKnown = true;                   // SOG waits while the power play holds the slot
+  r.s.sogUs = 9;
+  r.s.sogOpp = 4;
+  pp.sogKnown = true;
+  pp.sogUs = 9;
+  pp.sogOpp = 4;
+  for (uint32_t cycle : {4u, 5u, 6u}) {
+    r.draw(CardKind::Live, cycle * 6000 + 5000);
+    hkLive(r.want, Team::Amerks, pp, HkLine::Alt, "POWER PLAY", COLOR_YELLOW);
+    assertSameFrame(r.want, r.got, "POWER PLAY every cycle");
+    r.draw(CardKind::Live, cycle * 6000 + 1000);
+    hkLive(r.want, Team::Amerks, pp, HkLine::Clock, "", 0);   // rails + period only
+    assertSameFrame(r.want, r.got, "clock half with the rail");
+    TEST_ASSERT_TRUE(anyLit(r.got, 0, 11, 1, 22));
+  }
+  // A PP goal ends it: SOG is back in the slot.
+  r.s.ppcUsGoals = 1;
+  r.alt.update(r.k, EventEnd(), 41000);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Amerks));
+  r.draw(CardKind::Live, 7 * 6000 + 5000);
+  hkLive(r.want, Team::Amerks, r.s, HkLine::Sog, "", 0);
+  assertSameFrame(r.want, r.got, "sog after the pp");
+  // Their opportunity: PEN KILL in red, no time.
+  r.s.ppcOpp = 6;
+  r.alt.update(r.k, EventEnd(), 61000);
+  TEST_ASSERT_EQUAL((int)PpSide::Opp, (int)r.alt.inferredPp(Team::Amerks));
+  HockeyState pk = r.s;
+  pk.pp = PpSide::Opp;
+  r.draw(CardKind::Live, 8 * 6000 + 5000);
+  hkLive(r.want, Team::Amerks, pk, HkLine::Alt, "PEN KILL", COLOR_RED);
+  assertSameFrame(r.want, r.got, "PEN KILL");
+  // Into the break: over (the intermission screens are unchanged).
+  r.s.brk = true;
+  r.alt.update(r.k, EventEnd(), 81000);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Amerks));
+}
+
+void test_card_sabres_ignore_inferred_pp() {
+  static CardRig r;
+  // A Sabres block never carries ppc; even if it did, the tracker reads only the Amerks block.
+  r.s.ppcKnown = true;
+  r.s.ppcUs = 1;
+  r.alt.update(r.k, EventEnd(), 1000);
+  r.s.ppcUs = 2;
+  r.alt.update(r.k, EventEnd(), 21000);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Sabres));
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)r.alt.inferredPp(Team::Bills));
+  r.draw(CardKind::Live, Team::Sabres, 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
+  assertSameFrame(r.want, r.got, "sabres: no inferred pp");
+  TEST_ASSERT_TRUE(anyLit(r.got, 32, 24, 63, 31));   // and the clock stays
+  // The relay's pp still drives the Sabres alternate, with its time.
+  r.s.pp = PpSide::Us;
+  snprintf(r.s.ppClock, sizeof r.s.ppClock, "1:32");
+  r.draw(CardKind::Live, Team::Sabres, 5000);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "PP 1:32", COLOR_YELLOW);
+  assertSameFrame(r.want, r.got, "sabres relay pp");
+}
+
 void test_card_hockey_opp_goal_line_5s_featured_only() {
   static CardRig r;
   r.alt.update(r.k, EventEnd(), 5000);   // first observation: nothing
@@ -7578,6 +7685,9 @@ int main() {
   RUN_TEST(test_card_hockey_live_alternates_pp_then_clock);
   RUN_TEST(test_card_hockey_live_scorer_window_30s);
   RUN_TEST(test_card_hockey_live_rotates_pp_scorer_sog);
+  RUN_TEST(test_card_amerks_live_period_only);
+  RUN_TEST(test_card_amerks_inferred_pp_alternate);
+  RUN_TEST(test_card_sabres_ignore_inferred_pp);
   RUN_TEST(test_card_hockey_opp_goal_line_5s_featured_only);
   RUN_TEST(test_card_hockey_peek_is_still_clock);
   RUN_TEST(test_card_hockey_break_end_then_int_clock);
@@ -7619,5 +7729,6 @@ int main() {
   RUN_TEST(test_wifi_watch_millis_wrap);
   runRingLogTests();
   runWebCmdTests();
+  runAhlPpTests();
   return UNITY_END();
 }

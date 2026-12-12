@@ -47,8 +47,16 @@ void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, i
   }
 }
 
-void hockeyLive(Frame &f, Team t, const HockeyState &s, const TeamView &v, const AltTracker &alt, uint32_t ms,
+void hockeyLive(Frame &f, Team t, const HockeyState &kept, const TeamView &v, const AltTracker &alt, uint32_t ms,
                 uint32_t slotStartMs) {
+  // The Amerks' power play is inferred from the ppc counts (the relay's pp is always null for them), never with a time.
+  HockeyState amerks;
+  if (t == Team::Amerks) {
+    amerks = kept;
+    amerks.pp = alt.inferredPp(t);
+    amerks.ppClock[0] = 0;
+  }
+  const HockeyState &s = t == Team::Amerks ? amerks : kept;
   if (v.brk) {
     HockeyState h = s;
     if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
@@ -161,6 +169,7 @@ void AltTracker::update(const KeptBoard &k, const EventEnd &e, uint32_t nowMs) {
     snprintf(tr.prevAbbr, sizeof tr.prevAbbr, "%s", s.oppAbbr);
     tr.prevOpp = s.oppScore;
   }
+  rocPp_.step(hockeyOf(k.b, Team::Amerks), nowMs);
   if (e.valid && isHockey(e.team) && (e.anim == AnimId::GoalSabres || e.anim == AnimId::GoalAmerks)) {
     Track &tr = t_[(int)e.team];
     tr.scorerOn = true;

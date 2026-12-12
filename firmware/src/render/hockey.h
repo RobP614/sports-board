@@ -10,7 +10,8 @@
 #include "frame.h"
 
 // Status line (y24-31) of the live family.
-//   Clock    period (YELLOW, x1) + clock (WHITE, right edge x62); shootout group when s.per is "SO"
+//   Clock    period (YELLOW, x1) + clock (WHITE, right edge x62); shootout group when s.per is "SO". Team Amerks: the
+//            period only (the HockeyTech clock moves only at whistles, SPEC 5.2)
 //   Alt      `alt` centered in `altColor` (PP/PK text, scorer, "SEA GOAL"); empty alt falls back to Clock
 //   End      "END 1ST" YELLOW centered (intermission)
 //   IntClock "INT" YELLOW (x1) + intermission clock WHITE right-aligned; empty clock falls back to End

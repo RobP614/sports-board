@@ -39,6 +39,11 @@ struct HockeyState {
   bool sumSogKnown = false;
   int sumSogUs = 0, sumSogOpp = 0;       // shots in that period, ours first
 
+  // Amerks power-play counts (relay `ppc`, live away games only): running PP opportunities and PP goals, ours first.
+  // Known only with four non-negative ints; the board infers a power play from their changes (model/ahl_pp.h).
+  bool ppcKnown = false;
+  int ppcUs = 0, ppcOpp = 0, ppcUsGoals = 0, ppcOppGoals = 0;
+
   char eventId[40] = "";
   char eventType[8] = "";        // GOAL | WIN | ""
   char who[17] = "";             // scorer, max 16 chars

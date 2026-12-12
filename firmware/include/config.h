@@ -177,3 +177,7 @@ constexpr uint32_t HK_HOLD_FINAL_MS = 4000;     // 8.5 post-game hold with final
 constexpr uint32_t HK_HOLD_SUM_MS = 4000;       // ... then the GAME table (final score + game SOG) 4 s, repeating
 constexpr uint32_t HK_SCORER_WINDOW_MS = 30000; // 5.2 the scorer line stays in the alternation this long after a GOAL animation
 constexpr uint32_t HK_OPP_GOAL_MS = 5000;       // 5.2 / 8.4 the "<ABBR> GOAL" line (GRAY) after an opponent goal
+// 5.2 Amerks inferred power play (model/ahl_pp.h): it ends at the first of a PP goal, the other side's next opportunity,
+// a period change, the game leaving live play, or one of these limits from the sample that started it.
+constexpr int AHL_PP_GAME_S = 120;              // game clock elapsed since the trigger's (stale) game clock: a minor's length
+constexpr uint32_t AHL_PP_WALL_MS = 210000;     // wall time since the trigger (3.5 min)

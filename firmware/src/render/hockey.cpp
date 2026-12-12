@@ -39,9 +39,11 @@ void drawScores(Frame &f, int us, int opp) {   // hk_scores (both WHITE)
 // Period string as drawn: known ones always fit; anything wider than 30 px is blanked.
 bool periodFits(const char *per) { return per[0] && textWidth(per) <= MAX_PERIOD_W; }
 
-void drawClockLine(Frame &f, const HockeyState &s) {
+// The Amerks show the period only: HockeyTech's game_clock moves only at whistles and goals, so it is often minutes
+// stale (SPEC 5.2). The Sabres show the period and the clock.
+void drawClockLine(Frame &f, Team t, const HockeyState &s) {
   if (periodFits(s.per)) drawText(f, s.per, 1, 24, COLOR_YELLOW);
-  if (s.clock[0]) drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
+  if (s.clock[0] && t != Team::Amerks) drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
 }
 
 void drawShootout(Frame &f, const HockeyState &s) {   // hk_shootout: "SO " YELLOW + "us-opp" WHITE, one group
@@ -122,7 +124,7 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
     case HkLine::Clock:
     default:
       if (!strcmp(s.per, "SO")) drawShootout(f, s);
-      else drawClockLine(f, s);
+      else drawClockLine(f, t, s);
       break;
   }
 }

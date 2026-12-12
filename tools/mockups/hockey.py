@@ -278,7 +278,7 @@ def cmp_golds():
 if __name__ == "__main__":
     stills = [
         ("hk_live_sabres", hk_live(SABRES)),
-        ("hk_live_amerks", hk_live(AMERKS, "HFD", HFD, 2, 1, "3RD", "14:07")),
+        ("hk_live_amerks", hk_live(AMERKS, "HFD", HFD, 2, 1, "3RD", "")),   # Amerks: period only (stale HockeyTech clock)
         ("bills_live_ref", R.live()),
         ("cmp_headers", cmp_headers()),
         ("cmp_golds", cmp_golds()),
@@ -294,7 +294,7 @@ if __name__ == "__main__":
         ("hk_sum_period_goals", hk_summary(SABRES, "2ND", (1, 0))),
         ("hk_sum_game_roc", hk_summary(AMERKS, "GAME", (2, 1), (24, 17), "HFD", HFD)),
         ("hk_shootout", hk_shootout(SABRES)),
-        ("hk_ot", hk_live(AMERKS, "HFD", HFD, 2, 2, "OT", "3:21")),
+        ("hk_ot", hk_live(AMERKS, "HFD", HFD, 2, 2, "OT", "")),
         ("hk_scorer", hk_live(SABRES, us=4, line="alt", alt="THOMPSON", alt_col=SGOLD)),
         ("hk_scorer_long", hk_live(SABRES, us=4, line="alt", alt="SAMUELSSON", alt_col=SGOLD)),
         ("hk_opp_goal", hk_live(SABRES, them=3, line="alt", alt="SEA GOAL", alt_col=GRY)),

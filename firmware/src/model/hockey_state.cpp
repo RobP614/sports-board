@@ -66,6 +66,20 @@ bool parseHockeyObject(JsonObjectConst root, HockeyState &out) {
     }
   }
 
+  if (root["ppc"].is<JsonObjectConst>()) {
+    JsonObjectConst pc = root["ppc"];
+    if (pc["us"].is<int>() && pc["opp"].is<int>() && pc["usGoals"].is<int>() && pc["oppGoals"].is<int>()) {
+      const int a = pc["us"], b = pc["opp"], c = pc["usGoals"], d = pc["oppGoals"];
+      if (a >= 0 && b >= 0 && c >= 0 && d >= 0) {
+        s.ppcKnown = true;
+        s.ppcUs = a;
+        s.ppcOpp = b;
+        s.ppcUsGoals = c;
+        s.ppcOppGoals = d;
+      }
+    }
+  }
+
   copyStr(s.eventId, sizeof s.eventId, root["event"]["id"] | "");
   copyStr(s.eventType, sizeof s.eventType, root["event"]["type"] | "");
   copyStr(s.who, sizeof s.who, root["event"]["who"] | "");
