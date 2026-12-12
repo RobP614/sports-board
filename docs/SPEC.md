@@ -227,6 +227,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
     "so": null,                           // shootout only: { "us": 1, "opp": 0 }
     "sog": { "us": 9, "opp": 4 },         // shots on goal, ours first (live, break, final); null (or absent) when unknown, never a made-up 0-0
     "perSum": null,                       // only while brk: { "per": "2ND", "goals": {us,opp}|null, "sog": {us,opp}|null }, null if unknown
+    "ppc": null,                          // Amerks live away only: { "us": 6, "opp": 5, "usGoals": 0, "oppGoals": 1 } PP counts, else null
     "event": { "id": "2026020481-512", "type": "GOAL", "who": "THOMPSON" },   // GOAL | WIN | null (our team only)
     "fin": "",                            // post only: "" | "OT" | "SO"
     "endTs": 1796614800,                  // post only, optional: epoch s the game ended (never in the future); 8.5 hold
@@ -291,7 +292,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   zero dropped (`situation` has no `timeRemaining` in some samples; then `clock` is `""`). The landing's `situation` is the source (confirmed
   on the 2026-12-06 capture for both a BUF and a SEA power play; the play-by-play `situationCode` is not used). Set only for the current
   game, live and not in intermission (the landing keeps a power play's `situation` through the break). **The Amerks have no `pp`** (always null): it would
-  need extra HockeyTech calls, and home games refresh only every 5 min.
+  need extra HockeyTech calls, and home games refresh only every 5 min. Away games carry `ppc` instead (below).
 - `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, also between
   periods, and once it is `FINAL` / `OFF` for the post-game hold, 8.5); Amerks from the gc-clock `shots_on_goal` summed over
   periods (away games, which carry live detail; also at the final). Pre-game and home Amerks games give `sog: null`. The ESPN
@@ -302,6 +303,13 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   `periodDescriptor.number` (the NHL keeps the ended period's number through the break); `sog` is always null because the
   landing has only game totals. Amerks (away games with live detail): `GC.Clock.scoring` and `GC.Clock.shots_on_goal` at the key
   `GC.Clock.period`. The ESPN fallback and the amerks.com web fallback give `perSum: null`.
+- `ppc` (Amerks power-play counts, additive, 2026-12-11, Rob; older boards ignore it): HockeyTech's gc-clock has no live
+  power play, only running counts in `GC.Clock.power_play` (`total` = PP opportunities, `goals` = PP goals, each
+  `{home, visiting}` as strings). `ppc` carries them ours first: `us` / `opp` opportunities, `usGoals` / `oppGoals` PP goals,
+  mapped by home / visiting. Set only for a live Amerks **away** game (`state: in`, the 20 s clock already fetched; no extra
+  call), including its breaks; null when any of the four is missing, `""` or not a non-negative integer. Null for home
+  games, pre, post, the amerks.com web fallback and the Sabres. The relay stays stateless: the board infers a power play
+  from changes in the counts (5.2); `pp` stays null for the Amerks.
 - ESPN fallback for the Sabres: goal id synthesized as `{espnEventId}-g{ourScore}`. **When a block's `src` changes between polls the
   board records the event id without animating**, so a source flip never replays a goal.
 - Overturned goals may be celebrated, then waved off; accepted.

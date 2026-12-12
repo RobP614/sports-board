@@ -29,6 +29,12 @@ export interface HockeyBlock {
    * 0-0). The whole field is null when neither is known, and for the ESPN / amerks.com fallbacks.
    */
   perSum?: PerSum | null;
+  /**
+   * Optional, Amerks live away games only (SPEC §7.2): HockeyTech's running power-play counts from the gc-clock,
+   * ours first: opportunities (`us`, `opp`) and power-play goals (`usGoals`, `oppGoals`). The board infers a power play
+   * from their changes. null when any value is missing or not an integer, and for every other block or state.
+   */
+  ppc?: { us: number; opp: number; usGoals: number; oppGoals: number } | null;
   event: { id: string; type: "GOAL" | "WIN"; who: string } | null;
   fin: "" | "OT" | "SO";
   /** post only, optional: epoch seconds the game ended, never in the future (SPEC §7.1; the board's final hold). */
@@ -67,6 +73,7 @@ export function emptyHockey(src: HockeySrc): HockeyBlock {
     so: null,
     sog: null,
     perSum: null,
+    ppc: null,
     event: null,
     fin: "",
     next: null,

@@ -197,6 +197,24 @@ export function perSumFromClock(clock: Json | null, per: string, home: boolean):
   return g || sog ? { per, goals: g, sog } : null;
 }
 
+/**
+ * Running power-play counts from GC.Clock.power_play ({total:{home,visiting}, goals:{home,visiting}}, strings), ours
+ * first. null unless all four are non-negative integers ("" or a missing value gives null, never a made-up 0).
+ */
+export function ppcFromClock(clock: Json | null, home: boolean): HockeyBlock["ppc"] {
+  const pp = clock?.power_play;
+  const val = (x: unknown): number | null => {
+    if (typeof x === "number") return Number.isInteger(x) && x >= 0 ? x : null;
+    return typeof x === "string" && /^\d+$/.test(x.trim()) ? Number(x.trim()) : null;
+  };
+  const th = val(pp?.total?.home);
+  const tv = val(pp?.total?.visiting);
+  const gh = val(pp?.goals?.home);
+  const gv = val(pp?.goals?.visiting);
+  if (th === null || tv === null || gh === null || gv === null) return null;
+  return home ? { us: th, opp: tv, usGoals: gh, oppGoals: gv } : { us: tv, opp: th, usGoals: gv, oppGoals: gh };
+}
+
 /** `.GC.Clock` of a gc-clock response when it is for `gameId` (Parameters.game_id, when present, must match). */
 function clockFor(json: Json | null, gameId: string): Json | null {
   const c = json?.GC?.Clock;
@@ -391,7 +409,8 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
     block.clock = block.brk || block.per === "SO" ? "" : clockOf(clock.game_clock);
     block.so = block.per === "SO" ? shootoutOf(summary, false) : null;
     if (block.brk) block.perSum = perSumFromClock(clock, block.per, false);
-    block.sog = sogFromClock(clock, false); // pp stays null: no Amerks power play
+    block.sog = sogFromClock(clock, false); // pp stays null: no live Amerks power play in the feed
+    block.ppc = ppcFromClock(clock, false); // running PP counts; the board infers a power play from their changes
     block.event = latestGoal(game.gameId, summary);
     return block;
   }

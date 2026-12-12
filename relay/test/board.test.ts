@@ -59,7 +59,7 @@ describe("composeBoard", () => {
     expect(emptyHockey("espn")).toEqual({
       state: "none", detail: false, home: false,
       us: { score: 0, rec: "" }, opp: { abbr: "", score: 0, bg: "" },
-      per: "", clock: "", brk: false, pp: null, so: null, sog: null, perSum: null, event: null, fin: "", next: null,
+      per: "", clock: "", brk: false, pp: null, so: null, sog: null, perSum: null, ppc: null, event: null, fin: "", next: null,
       poll: 21600, src: "espn",
     });
   });
@@ -82,7 +82,7 @@ describe("composeBoard", () => {
     const live = mapSabres(games, nhlLandingLive, nhlStandings, Math.floor(Date.parse("2026-12-07T03:10:30Z") / 1000));
     expect(live.event?.type).toBe("GOAL");
     const worst = { ...live, pp: { side: "opp" as const, clock: "10:00" }, so: { us: 10, opp: 10 }, event: { ...live.event!, who: "X".repeat(16) }, stale: true };
-    const board = composeBoard({ bills: largest, sabres: worst, roc: { ...worst, src: "ht" } }, NOW);
+    const board = composeBoard({ bills: largest, sabres: worst, roc: { ...worst, src: "ht", ppc: { us: 10, opp: 10, usGoals: 10, oppGoals: 10 } } }, NOW);
     const size = JSON.stringify(board).length;
     expect(size).toBeLessThanOrEqual(2048);
   });

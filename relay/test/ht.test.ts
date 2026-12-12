@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyHockey } from "../src/board";
 import { etDay, etTime } from "../src/et";
-import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, perSumFromClock, pickHtGames, rocPoll, sogFromClock, type RocInputs } from "../src/ht";
+import { _resetHtCache, fetchRoc, mapRoc, parseSchedule, perSumFromClock, pickHtGames, ppcFromClock, rocPoll, sogFromClock, type RocInputs } from "../src/ht";
 import { oppBg } from "../src/teams";
 import type { Json } from "../src/types";
 
@@ -261,6 +261,7 @@ describe("mapRoc", () => {
       clock: "8:05",
       brk: false,
       sog: { us: 29, opp: 23 },
+      ppc: { us: 6, opp: 5, usGoals: 0, oppGoals: 1 },
       event: { id: "1029424-155634", type: "GOAL", who: "MCDONOUGH" },
       next: nextOf(r, "1029448"),
       poll: 20,
@@ -286,6 +287,7 @@ describe("mapRoc", () => {
       brk: true,
       sog: { us: 29, opp: 23 },
       perSum: { per: "1ST", goals: { us: 2, opp: 0 }, sog: { us: 13, opp: 2 } },
+      ppc: { us: 6, opp: 5, usGoals: 0, oppGoals: 1 },
       event: { id: "1029424-155621", type: "GOAL", who: "JONES" },
       next: nextOf(r, "1029448"),
       poll: 20,
@@ -380,6 +382,7 @@ describe("mapRoc", () => {
       brk: false,
       so: { us: 1, opp: 0 },
       sog: { us: 33, opp: 19 },
+      ppc: { us: 4, opp: 4, usGoals: 0, oppGoals: 0 },
       event: { id: "1029416-155567", type: "GOAL", who: "KUNTAR" },
       next: nextOf(r, "1029424"),
       poll: 20,
@@ -447,6 +450,66 @@ describe("sogFromClock", () => {
     const c = j(clock424Live);
     delete c.GC.Clock.shots_on_goal;
     expect(mapRoc(inputs({ rows: r, clock: c, summary: j(sum424) }), now).sog).toBeNull();
+  });
+});
+
+describe("ppcFromClock (Amerks power-play counts)", () => {
+  const live = (): Json => (clock424Live as Json).GC.Clock;
+  const liveNow = s("2026-12-02T20:30:00-05:00");
+  const liveRows = () => rowsAt("2026-12-02T20:30:00-05:00", ["1029424", "1029448"]);
+
+  it("away live gc-clock: counts ours first (ROC visiting: total 6 vs 5, PP goals 0 vs 1)", () => {
+    // fixture power_play: total {home "5", visiting "6"}, goals {home "1", visiting "0"}
+    expect(ppcFromClock(live(), false)).toEqual({ us: 6, opp: 5, usGoals: 0, oppGoals: 1 });
+    expect(ppcFromClock(live(), true)).toEqual({ us: 5, opp: 6, usGoals: 1, oppGoals: 0 });
+    expect(mapRoc(inputs({ rows: liveRows(), clock: j(clock424Live), summary: j(sum424) }), liveNow).ppc).toEqual({ us: 6, opp: 5, usGoals: 0, oppGoals: 1 });
+  });
+
+  it('"" or a missing field gives null (never a made-up 0)', () => {
+    for (const edit of [
+      (c: Json) => (c.power_play.total.home = ""),
+      (c: Json) => (c.power_play.goals.visiting = ""),
+      (c: Json) => delete c.power_play.goals.home,
+      (c: Json) => delete c.power_play.total,
+      (c: Json) => delete c.power_play,
+      (c: Json) => (c.power_play.total.visiting = "x"),
+      (c: Json) => (c.power_play.total.visiting = "1.5"),
+      (c: Json) => (c.power_play.total.visiting = null),
+      (c: Json) => (c.power_play.total.visiting = -1),
+    ]) {
+      const c = structuredClone(live());
+      edit(c);
+      expect(ppcFromClock(c, false)).toBeNull();
+    }
+    expect(ppcFromClock(null, false)).toBeNull();
+    const c = j(clock424Live);
+    c.GC.Clock.power_play.total.home = "";
+    expect(mapRoc(inputs({ rows: liveRows(), clock: c, summary: j(sum424) }), liveNow).ppc).toBeNull();
+  });
+
+  it("numeric integers are accepted", () => {
+    const c = structuredClone(live());
+    c.power_play = { total: { home: 2, visiting: 3 }, goals: { home: 0, visiting: 1 } };
+    expect(ppcFromClock(c, false)).toEqual({ us: 3, opp: 2, usGoals: 1, oppGoals: 0 });
+  });
+
+  it("a live home game gives null (no live detail)", () => {
+    const c = j(clock448); // fixture power_play: total 3/3, goals 1/1
+    Object.assign(c.GC.Clock, { status: "2", final: "0", period: "2", period_name: "2nd", progress: "10:00 2nd", game_clock: "00:10:00" });
+    const b = mapRoc(inputs({ rows: rows(), clock: c, summary: j(sum448) }), s("2026-12-05T18:05:00-05:00"));
+    expect(b.state).toBe("in");
+    expect(b.home).toBe(true);
+    expect(b.ppc).toBeNull();
+  });
+
+  it("pre and post give null", () => {
+    const pre = mapRoc(inputs({ rows: rows(), clock: j(clock477) }), s("2026-12-11T12:00:00-05:00"));
+    expect(pre.state).toBe("pre");
+    expect(pre.ppc).toBeNull();
+    const r = rowsAt("2026-12-02T23:30:00-05:00", ["1029424", "1029448"]);
+    const post = mapRoc(inputs({ rows: r, clock: j(clock424), summary: j(sum424) }), s("2026-12-02T21:50:00-05:00"));
+    expect(post.state).toBe("post");
+    expect(post.ppc).toBeNull();
   });
 });
 
