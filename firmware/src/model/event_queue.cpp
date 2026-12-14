@@ -217,7 +217,15 @@ void EventQueue::clearMock() {
   for (int i = 0; i < 3; i++) mockId_[i][0] = 0;
 }
 
-uint32_t EventQueue::totalMs(const Anim &a) const { return tailMs_ ? animTotalMs(a, tailMs_) : animTotalMs(a); }
+// Dynamic tail only (the override when set, else the animation's own; 0 for tail-less animations).
+uint32_t EventQueue::tailOnlyMs(const Anim &a) const {
+  return (tailMs_ ? animTotalMs(a, tailMs_) : animTotalMs(a)) - animBakedMs(a);
+}
+
+// Bills scoring clips play their baked frames animRepeats() times, then the tail once.
+uint32_t EventQueue::totalMs(const Anim &a) const {
+  return animBakedMs(a) * (uint32_t)animRepeats(anim_) + tailOnlyMs(a);
+}
 
 void EventQueue::update(uint8_t featuredMask, uint32_t nowMs) {
   if (!active()) return;
@@ -259,10 +267,17 @@ AnimPos EventQueue::position(uint32_t nowMs) const {
   if (el >= totalMs(*a)) return p;
   p.active = true;
   p.anim = anim_;
+  const uint32_t baked = animBakedMs(*a);
+  const uint32_t passes = baked * (uint32_t)animRepeats(anim_);
+  if (baked == 0 || el >= passes) {
+    p.tail = true;   // past the baked passes: the dynamic tail
+    return p;
+  }
+  const uint32_t pe = el % baked;   // position inside the current pass
   uint32_t t = 0;
   for (int i = 0; i < a->frameCount; i++) {
     t += a->frames[i].ms;
-    if (el < t) {
+    if (pe < t) {
       p.frame = i;
       return p;
     }

@@ -468,6 +468,7 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
   recorded the TD (the id without `-pat` / `-2pt` is not the team's last event id, e.g. ESPN logged the TD late so TD and try
   arrive together, or the board was offline, or the TD was still waiting in the queue), it plays the touchdown animation
   (its 1.5 s tail) and then the clip as one event; the PAT id is what is persisted.
+- Bills scoring animations (TD, FG, PAT, 2PT) play twice, then the tail once; every other animation plays once. A TD-first chain is TD x2 + tail, then PAT x2 + tail.
 - Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: last played event id per team in NVS (three keys).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
 - **WIN replays** (`-final-r1`, `-final-r2`, 7.2 / 8.5) play only when no game is `LIVE`; while one is, the replay id is recorded

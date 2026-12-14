@@ -13,6 +13,7 @@
 //    board is live (boardHasLiveGame), so a replay never interrupts a live game; with nothing live they play.
 //  - Mocks (R7): play, dedupe on a per-team mock id, never persisted, never primed.
 //  - Queue: FIFO, at most one waiting per team; a newer event for a team already waiting replaces it in place.
+//  - Bills scoring clips (TD, FG, PAT, 2PT: animRepeats) play their baked frames twice, then the tail once.
 //  - The featured mask is read when an event STARTS (tail lengths, R6 hold), not when it is queued.
 //  - Bills PAT / 2PT (id = TD id + "-pat" / "-2pt"): when the board never played or recorded that TD (its id is not the
 //    last id, e.g. ESPN logged the TD late and the relay only ever sent the PAT, or the TD was still waiting in the queue),
@@ -103,6 +104,7 @@ class EventQueue {
   void dropQueued(Team t);
   void startPending(const Pending &p, uint8_t featuredMask, uint32_t nowMs);
   void startAnim(AnimId id, Team t, bool featured, uint32_t nowMs, uint16_t tailMs);
+  uint32_t tailOnlyMs(const Anim &a) const;
   uint32_t totalMs(const Anim &a) const;
 
   TeamEventIdStore *store_;

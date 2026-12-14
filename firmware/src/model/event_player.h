@@ -21,6 +21,8 @@ const Anim *animFor(AnimId id);   // nullptr for None
 bool patTdId(const char *id, char *out, size_t n);
 // PAT / 2PT clips (ExtraPoint / TwoPoint).
 bool isPatAnim(AnimId id);
+// How many times the baked frames play before the dynamic tail: 2 for Touchdown / FieldGoal / ExtraPoint / TwoPoint, else 1.
+int animRepeats(AnimId id);
 // Word on the takeaway screen for a kind ("PICKED OFF" / "FUMBLE" / "TAKEAWAY").
 const char *takeawayWord(const char *kind);
 

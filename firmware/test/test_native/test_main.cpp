@@ -1048,6 +1048,16 @@ static KeptBoard billsBoard(const BillsState &s) {
   return k;
 }
 
+// Full run time of an animation as the queue plays it: the baked frames animRepeats() times, then the tail once
+// (the animation's own tail, or `tailMs` for the animations with a dynamic tail).
+static uint32_t playMs(AnimId id) {
+  const Anim *a = animFor(id);
+  return animBakedMs(*a) * (uint32_t)animRepeats(id) + a->tailMs;
+}
+static uint32_t playMs(AnimId id, uint32_t tailMs) {
+  return animBakedMs(*animFor(id)) * (uint32_t)animRepeats(id) + tailMs;
+}
+
 // The Bills-only feed the old EventPlayer tests used: Bills featured.
 static EventDecision feedBills(EventQueue &q, const BillsState &s, uint32_t now, bool mock) {
   return q.onBoard(billsBoard(s), M_BILLS, now, mock);
@@ -1137,7 +1147,7 @@ static void test_event_new_id_plays_once() {
   TEST_ASSERT_EQUAL_STRING("401873105640", st.id[0]);   // persisted when the animation STARTS
   // Same id again, during and after the animation: nothing.
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, td, 1100, false));
-  const uint32_t total = animTotalMs(*animFor(AnimId::Touchdown));
+  const uint32_t total = playMs(AnimId::Touchdown);
   p.update(M_BILLS, 1000 + total - 1);
   TEST_ASSERT_TRUE(p.active());
   p.update(M_BILLS, 1000 + total);
@@ -1242,7 +1252,7 @@ static void test_event_queue_latest_wins() {
   TEST_ASSERT_EQUAL_STRING("E3", p.queuedId(Team::Bills));
   TEST_ASSERT_EQUAL(1, p.queuedCount());
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, evState("E1", "TD"), 800, false));      // playing id: ignored
-  const uint32_t t1 = animTotalMs(*animFor(AnimId::Touchdown));
+  const uint32_t t1 = playMs(AnimId::Touchdown);
   p.update(M_BILLS, t1 - 1);
   TEST_ASSERT_EQUAL(AnimId::Touchdown, p.currentAnim());
   p.update(M_BILLS, t1);   // TD ends, the queued safety starts
@@ -1257,6 +1267,91 @@ static void test_event_queue_latest_wins() {
   // Position goes straight to the new animation's frame 0 at the hand-over.
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("E4", "FG"), t1 + t2 + 5, false));
   TEST_ASSERT_EQUAL(0, p.position(t1 + t2 + 5).frame);
+}
+
+static void test_anim_repeats() {
+  TEST_ASSERT_EQUAL(2, animRepeats(AnimId::Touchdown));
+  TEST_ASSERT_EQUAL(2, animRepeats(AnimId::FieldGoal));
+  TEST_ASSERT_EQUAL(2, animRepeats(AnimId::ExtraPoint));
+  TEST_ASSERT_EQUAL(2, animRepeats(AnimId::TwoPoint));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::Safety));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::TakeawayInt));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::TakeawayFumble));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::TakeawayGeneric));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::BillsWin));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::GoalSabres));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::GoalAmerks));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::WinSabres));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::None));
+}
+
+// A field goal has no tail: two baked passes and it ends.
+static void test_fg_plays_twice_no_tail() {
+  EventQueue p(nullptr);
+  p.begin();
+  const Anim *fg = animFor(AnimId::FieldGoal);
+  const uint32_t baked = animBakedMs(*fg);
+  p.playDirect(AnimId::FieldGoal, 1000);
+  TEST_ASSERT_EQUAL(0, p.position(1000 + baked).frame);   // pass 2 starts
+  AnimPos pos = p.position(1000 + baked * 2 - 1);
+  TEST_ASSERT_TRUE(pos.active);
+  TEST_ASSERT_FALSE(pos.tail);
+  TEST_ASSERT_EQUAL(fg->frameCount - 1, pos.frame);
+  TEST_ASSERT_FALSE(p.position(1000 + baked * 2).active);
+  p.update(M_BILLS, 1000 + baked * 2);
+  TEST_ASSERT_FALSE(p.active());
+  TEST_ASSERT_EQUAL_UINT32(1000 + baked * 2, p.lastEnd().endMs);
+}
+
+// Everything else plays once: the tail starts right after the baked frames.
+static void test_non_scoring_anims_play_once() {
+  EventQueue p(nullptr);
+  p.begin();
+  const Anim *ta = animFor(AnimId::TakeawayInt);
+  p.playDirect(AnimId::TakeawayInt, 0);
+  TEST_ASSERT_FALSE(p.position(animBakedMs(*ta) - 1).tail);
+  TEST_ASSERT_EQUAL(ta->frameCount - 1, p.position(animBakedMs(*ta) - 1).frame);
+  TEST_ASSERT_EQUAL_UINT32(animTotalMs(*ta), playMs(AnimId::TakeawayInt));
+  TEST_ASSERT_FALSE(p.position(animTotalMs(*ta)).active);
+  const Anim *g = animFor(AnimId::GoalSabres);
+  p.playDirect(AnimId::GoalSabres, 0);
+  TEST_ASSERT_FALSE(p.position(animBakedMs(*g) - 1).tail);
+  TEST_ASSERT_TRUE(p.position(animBakedMs(*g)).tail);
+  TEST_ASSERT_TRUE(p.position(animBakedMs(*g) + g->tailMs - 1).tail);
+  TEST_ASSERT_FALSE(p.position(animBakedMs(*g) + g->tailMs).active);
+}
+
+// TD-first chain: touchdown x2 + its own tail, then the PAT x2 + its tail.
+static void test_queue_td_first_chain_plays_each_twice() {
+  EventQueue q(nullptr);
+  q.begin();
+  primeBills(q);
+  TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718-pat", "PAT"), 1000, false));
+  const uint32_t tdBaked = animBakedMs(*animFor(AnimId::Touchdown));
+  const uint32_t patBaked = animBakedMs(*animFor(AnimId::ExtraPoint));
+  const uint32_t tdTail = animFor(AnimId::Touchdown)->tailMs;
+  const uint32_t patTail = animFor(AnimId::ExtraPoint)->tailMs;   // featured: its own tail
+  TEST_ASSERT_EQUAL(0, q.position(1000 + tdBaked).frame);   // touchdown pass 2
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.position(1000 + tdBaked * 2 + tdTail - 1).anim);
+  TEST_ASSERT_TRUE(q.position(1000 + tdBaked * 2 + tdTail - 1).tail);
+  q.update(M_BILLS, 1000 + tdBaked * 2 + tdTail - 1);
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
+  const uint32_t t1 = 1000 + tdBaked * 2 + tdTail;
+  q.update(M_BILLS, t1);
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::Touchdown, q.lastEnd().anim);
+  TEST_ASSERT_EQUAL_UINT32(t1, q.lastEnd().endMs);
+  TEST_ASSERT_EQUAL(0, q.position(t1).frame);
+  TEST_ASSERT_EQUAL(0, q.position(t1 + patBaked).frame);   // PAT pass 2
+  TEST_ASSERT_FALSE(q.position(t1 + patBaked * 2 - 1).tail);
+  TEST_ASSERT_TRUE(q.position(t1 + patBaked * 2).tail);
+  TEST_ASSERT_TRUE(q.position(t1 + patBaked * 2 + patTail - 1).active);
+  q.update(M_BILLS, t1 + patBaked * 2 + patTail - 1);
+  TEST_ASSERT_TRUE(q.active());
+  q.update(M_BILLS, t1 + patBaked * 2 + patTail);
+  TEST_ASSERT_FALSE(q.active());
+  TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.lastEnd().anim);
+  TEST_ASSERT_EQUAL_UINT32(t1 + patBaked * 2 + patTail, q.lastEnd().endMs);
 }
 
 static void test_event_playback_timeline() {
@@ -1274,14 +1369,29 @@ static void test_event_playback_timeline() {
   TEST_ASSERT_EQUAL(10, p.position(5000 + 700).frame);
   const uint32_t baked = animBakedMs(*td);
   TEST_ASSERT_EQUAL(3140, baked);
-  pos = p.position(5000 + baked - 1);
+  // Bills scoring clips play their baked frames twice, then the tail once.
+  pos = p.position(5000 + baked - 1);                // end of pass 1
   TEST_ASSERT_FALSE(pos.tail);
   TEST_ASSERT_EQUAL(td->frameCount - 1, pos.frame);
-  pos = p.position(5000 + baked);                    // the dynamic tail: live screen, 1500 ms
+  pos = p.position(5000 + baked);                    // pass 2 starts over at frame 0
+  TEST_ASSERT_TRUE(pos.active);
+  TEST_ASSERT_FALSE(pos.tail);
+  TEST_ASSERT_EQUAL(0, pos.frame);
+  TEST_ASSERT_EQUAL(1, p.position(5000 + baked + 70).frame);
+  pos = p.position(5000 + baked * 2 - 1);            // last baked frame of pass 2
+  TEST_ASSERT_FALSE(pos.tail);
+  TEST_ASSERT_EQUAL(td->frameCount - 1, pos.frame);
+  pos = p.position(5000 + baked * 2);                // the dynamic tail: live screen, 1500 ms
   TEST_ASSERT_TRUE(pos.active);
   TEST_ASSERT_TRUE(pos.tail);
-  TEST_ASSERT_TRUE(p.position(5000 + baked + 1499).tail);
-  TEST_ASSERT_FALSE(p.position(5000 + baked + 1500).active);
+  TEST_ASSERT_TRUE(p.position(5000 + baked * 2 + 1499).tail);
+  TEST_ASSERT_FALSE(p.position(5000 + baked * 2 + 1500).active);
+  p.update(M_BILLS, 5000 + baked * 2 + 1499);
+  TEST_ASSERT_TRUE(p.active());
+  p.update(M_BILLS, 5000 + baked * 2 + 1500);
+  TEST_ASSERT_FALSE(p.active());
+  TEST_ASSERT_TRUE(p.lastEnd().valid);
+  TEST_ASSERT_EQUAL_UINT32(5000 + baked * 2 + 1500, p.lastEnd().endMs);
   // Durations: TD 4.64 s total (same as the GIF), win 4.52 s, safety ~2.5 s.
   TEST_ASSERT_EQUAL(4640, animTotalMs(*td));
   TEST_ASSERT_EQUAL(4520, animTotalMs(*animFor(AnimId::BillsWin)));
@@ -1292,7 +1402,9 @@ static void test_event_playback_timeline() {
   p.playDirect(AnimId::FieldGoal, 0xFFFFFF00u);
   TEST_ASSERT_TRUE(p.position(0xFFFFFF00u + 1000).active);
   TEST_ASSERT_EQUAL(0, p.position(0xFFFFFF00u).frame);
-  p.update(M_BILLS, 0xFFFFFF00u + 3000);
+  p.update(M_BILLS, 0xFFFFFF00u + playMs(AnimId::FieldGoal) - 1);
+  TEST_ASSERT_TRUE(p.active());
+  p.update(M_BILLS, 0xFFFFFF00u + playMs(AnimId::FieldGoal));
   TEST_ASSERT_FALSE(p.active());
   // Direct play: replaces the current animation, drops the queue, never persists or dedupes.
   FakeStore st;
@@ -1545,7 +1657,7 @@ static void test_queue_fifo_across_teams_newer_replaces_same_team() {
   TEST_ASSERT_EQUAL(1, st.teamSaves[(int)Team::Bills]);   // only B1 written so far
   TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Sabres]);
   // Play out: Sabres S2, then Amerks R1, then Bills B2.
-  uint32_t t = 100 + animTotalMs(*animFor(AnimId::Touchdown));
+  uint32_t t = 100 + playMs(AnimId::Touchdown);
   q.update(M_BILLS, t);
   TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
   TEST_ASSERT_EQUAL_STRING("S2", st.id[(int)Team::Sabres]);   // persisted at start; S1 never played
@@ -1559,7 +1671,7 @@ static void test_queue_fifo_across_teams_newer_replaces_same_team() {
   TEST_ASSERT_EQUAL(AnimId::FieldGoal, q.currentAnim());
   TEST_ASSERT_EQUAL_STRING("B2", st.id[(int)Team::Bills]);
   TEST_ASSERT_EQUAL(0, q.queuedCount());
-  t += animTotalMs(*animFor(AnimId::FieldGoal));
+  t += playMs(AnimId::FieldGoal);
   q.update(M_BILLS, t);
   TEST_ASSERT_FALSE(q.active());
   // Nothing replays afterwards.
@@ -1598,12 +1710,12 @@ static void test_queue_tail_decided_at_start_from_featured_mask() {
   const Anim *td = animFor(AnimId::Touchdown);
   const uint32_t t2 = 200000;
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("T1", "TD"), t2, false));   // Bills primed above
-  TEST_ASSERT_FALSE(q.position(t2 + animTotalMs(*td)).active);
-  q.update(M_BILLS, t2 + animTotalMs(*td));
+  TEST_ASSERT_FALSE(q.position(t2 + playMs(AnimId::Touchdown)).active);
+  q.update(M_BILLS, t2 + playMs(AnimId::Touchdown));
   const uint32_t t3 = 300000;
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("T2", "TD")), M_SABRES, t3, false));
-  TEST_ASSERT_TRUE(q.position(t3 + animBakedMs(*td) + TD_TAIL_UNFEATURED_MS - 1).tail);
-  TEST_ASSERT_FALSE(q.position(t3 + animBakedMs(*td) + TD_TAIL_UNFEATURED_MS).active);
+  TEST_ASSERT_TRUE(q.position(t3 + playMs(AnimId::Touchdown, TD_TAIL_UNFEATURED_MS) - 1).tail);
+  TEST_ASSERT_FALSE(q.position(t3 + playMs(AnimId::Touchdown, TD_TAIL_UNFEATURED_MS)).active);
 }
 
 // R6: an unfeatured FG / SAFETY / TAKEAWAY plays as baked, then the peek hold lasts EVENT_HOLD_UNFEATURED_MS.
@@ -1615,7 +1727,7 @@ static void test_queue_unfeatured_fg_sets_hold() {
   Team t = Team::Amerks;
   TEST_ASSERT_FALSE(q.holdActive(0, t));
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("F1", "FG")), M_SABRES, 1000, false));
-  const uint32_t total = animTotalMs(*animFor(AnimId::FieldGoal));   // baked: no tail stretch
+  const uint32_t total = playMs(AnimId::FieldGoal);   // two baked passes, no tail stretch
   TEST_ASSERT_TRUE(q.position(1000 + total - 1).active);
   TEST_ASSERT_FALSE(q.position(1000 + total).active);
   TEST_ASSERT_FALSE(q.holdActive(1000 + 10, t));   // not while it plays
@@ -1635,7 +1747,7 @@ static void test_queue_unfeatured_fg_sets_hold() {
   q.update(0, e3);
   TEST_ASSERT_TRUE(q.holdActive(e3 + 1, t));
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(billsBoard(evState("F4", "TD")), 0, 70000, false));
-  const uint32_t e4 = 70000 + animTotalMs(*animFor(AnimId::Touchdown), TD_TAIL_UNFEATURED_MS);
+  const uint32_t e4 = 70000 + playMs(AnimId::Touchdown, TD_TAIL_UNFEATURED_MS);
   q.update(0, e4);
   TEST_ASSERT_FALSE(q.holdActive(e4 + 1, t));
   TEST_ASSERT_FALSE(q.lastEnd().featured);
@@ -1784,7 +1896,7 @@ static void test_queue_pat_after_seen_td() {
   primeBills(q);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718", "TD"), 1000, false));
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
-  const uint32_t tdEnd = 1000 + animTotalMs(*animFor(AnimId::Touchdown));
+  const uint32_t tdEnd = 1000 + playMs(AnimId::Touchdown);
   q.update(M_BILLS, tdEnd);
   TEST_ASSERT_FALSE(q.active());
   // ~3 min later ESPN appends the extra point: the relay sends <td>-pat.
@@ -1792,7 +1904,7 @@ static void test_queue_pat_after_seen_td() {
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.currentAnim());
   TEST_ASSERT_EQUAL(AnimId::None, q.chainedAnim());
   TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[(int)Team::Bills]);
-  const uint32_t patTotal = animTotalMs(*animFor(AnimId::ExtraPoint));
+  const uint32_t patTotal = playMs(AnimId::ExtraPoint);
   TEST_ASSERT_TRUE(q.position(200000 + patTotal - 1).active);
   TEST_ASSERT_FALSE(q.position(200000 + patTotal).active);
   // The same id on later polls: nothing.
@@ -1801,7 +1913,7 @@ static void test_queue_pat_after_seen_td() {
   q.update(M_BILLS, 300000);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("401873105900", "TD"), 300000, false));
   TEST_ASSERT_EQUAL(EventDecision::Queued, feedBills(q, evState("401873105900-2pt", "2PT"), 301000, false));
-  q.update(M_BILLS, 300000 + animTotalMs(*animFor(AnimId::Touchdown)));
+  q.update(M_BILLS, 300000 + playMs(AnimId::Touchdown));
   TEST_ASSERT_EQUAL(AnimId::TwoPoint, q.currentAnim());
   TEST_ASSERT_EQUAL(AnimId::None, q.chainedAnim());
 }
@@ -1817,7 +1929,7 @@ static void test_queue_pat_without_td_plays_td_first() {
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.chainedAnim());
   TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[(int)Team::Bills]);
-  const uint32_t tdTotal = animTotalMs(*animFor(AnimId::Touchdown));   // own 1.5 s tail
+  const uint32_t tdTotal = playMs(AnimId::Touchdown);   // two baked passes + own 1.5 s tail
   AnimPos p = q.position(1000 + tdTotal - 1);
   TEST_ASSERT_TRUE(p.active);
   TEST_ASSERT_EQUAL(AnimId::Touchdown, p.anim);
@@ -1829,7 +1941,7 @@ static void test_queue_pat_without_td_plays_td_first() {
   TEST_ASSERT_TRUE(p.active);
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, p.anim);
   TEST_ASSERT_EQUAL(0, p.frame);
-  const uint32_t patTotal = animTotalMs(*animFor(AnimId::ExtraPoint));
+  const uint32_t patTotal = playMs(AnimId::ExtraPoint);
   q.update(M_BILLS, 1000 + tdTotal + patTotal);
   TEST_ASSERT_FALSE(q.active());
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.lastEnd().anim);
@@ -1851,7 +1963,7 @@ static void test_queue_pat_without_td_plays_td_first() {
   TEST_ASSERT_FALSE(q3.position(tdTotal).active && q3.position(tdTotal).anim == AnimId::Touchdown);
   q3.update(M_SABRES, tdTotal);
   TEST_ASSERT_EQUAL(AnimId::TwoPoint, q3.currentAnim());
-  const uint32_t clip = animBakedMs(*animFor(AnimId::TwoPoint)) + TD_TAIL_UNFEATURED_MS;
+  const uint32_t clip = playMs(AnimId::TwoPoint, TD_TAIL_UNFEATURED_MS);
   TEST_ASSERT_TRUE(q3.position(tdTotal + clip - 1).active);
   TEST_ASSERT_FALSE(q3.position(tdTotal + clip).active);
 }
@@ -1957,7 +2069,7 @@ static void test_demo_covers_everything_and_renders() {
   for (int i = 0; i < ANIM_TABLE_COUNT; i++) {
     EventQueue p(nullptr);
     p.playDirect((AnimId)i, 0);
-    const uint32_t total = animTotalMs(*animFor((AnimId)i));
+    const uint32_t total = playMs((AnimId)i);
     BillsState s = tdState();
     for (uint32_t t = 0; t < total; t += 20) {
       const AnimPos pos = p.position(t);
@@ -7283,7 +7395,7 @@ void test_unfeatured_hold_then_restart_at_featured() {
     if (restartAt && ms == restartAt + 100) break;
   }
   TEST_ASSERT_TRUE_MESSAGE(fgStart && fgEnd, "the FG played");
-  const uint32_t total = animTotalMs(*animFor(AnimId::FieldGoal));   // baked, no tail stretch (100 ms ticks)
+  const uint32_t total = playMs(AnimId::FieldGoal);   // two baked passes, no tail stretch (100 ms ticks)
   TEST_ASSERT_TRUE(fgEnd - fgStart >= total && fgEnd - fgStart < total + 100);
   TEST_ASSERT_TRUE(q.lastEnd().valid);
   TEST_ASSERT_FALSE(q.lastEnd().featured);
@@ -7624,6 +7736,10 @@ int main() {
   RUN_TEST(test_brk_parse);
   RUN_TEST(test_brk_labels);
   RUN_TEST(test_pat_mapping_and_ids);
+  RUN_TEST(test_anim_repeats);
+  RUN_TEST(test_fg_plays_twice_no_tail);
+  RUN_TEST(test_non_scoring_anims_play_once);
+  RUN_TEST(test_queue_td_first_chain_plays_each_twice);
   RUN_TEST(test_queue_pat_after_seen_td);
   RUN_TEST(test_queue_pat_without_td_plays_td_first);
   RUN_TEST(test_queue_pat_replaces_waiting_td);

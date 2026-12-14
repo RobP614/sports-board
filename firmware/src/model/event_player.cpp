@@ -62,6 +62,10 @@ bool patTdId(const char *id, char *out, size_t n) {
 
 bool isPatAnim(AnimId id) { return id == AnimId::ExtraPoint || id == AnimId::TwoPoint; }
 
+int animRepeats(AnimId id) {
+  return (id == AnimId::Touchdown || id == AnimId::FieldGoal || isPatAnim(id)) ? 2 : 1;
+}
+
 const char *takeawayWord(const char *kind) {
   if (eq(kind, "INT")) return "PICKED OFF";
   if (eq(kind, "FUMBLE")) return "FUMBLE";
