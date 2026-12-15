@@ -225,7 +225,7 @@ alone in the same color. No record (amerks.com fallback): `WIN` / `LOSS` / `OT L
 abbreviation is 3 letters; `AT MTL` is 37 px), label at (2,1), `AT SEA` / `VS SEA` WHITE centered on x42; if a label is wider than
 41 px drop `AT `/`VS `. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
 3 s per step: Sabres `SUN 12/6` WHITE -> `8:00 PM` YELLOW; Amerks `FRI 12/11` -> `7:00 PM` -> `HOME`/`AWAY` WHITE; from 08:00 on
-game day the day step becomes `GAME DAY` YELLOW. Bills next screen is unchanged; the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; AT/VS dropped when wider than 30 px), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
+game day the day step becomes `GAME DAY` YELLOW. Bills next screen: the header (`BUF` | `VS CHI`) comes from `next.abbr` / `next.bg` (the last game's opponent stays in `opp` after a final; older relay without them: `opp.abbr` / `opp.bg`), and `AT `/`VS ` are dropped when the label is wider than 30 px (`VS CHI` shows `CHI`); the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; AT/VS dropped when wider than 30 px), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
 
 **Amerks at the game** (`roc_at_game`, `roc_away_nofeed`): header as next card (`ROC` | `VS BEL`), `HOME GAME` (or `AWAY GAME`)
 WHITE y12-19, `UNDERWAY` YELLOW y22-29.
@@ -305,6 +305,11 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   `opp.abbr`); the play's team is the team with the ball, not the caller; no caller in the text = no `brk`.
   "Two-minute warning" -> `2min`. "End Period" -> `end1` / `end3` / `end4` from the text "END QUARTER n" (else the play's
   period): ESPN's status already shows the next quarter at 15:00 by then. End of Half is halftime (HALFTIME), no label.
+- **`next.abbr`, `next.bg`** (optional, 2026-12-14): the NEXT opponent's abbreviation and bar color, so the next-game card is
+  right in `post` (after a final, `opp` is still the LAST game's opponent). Example of the Bills `next` object:
+  `"next": { "day": "SAT 12/19", "time": "8:20 PM", "opp": "VS BEARS", "abbr": "CHI", "bg": "C83803", "tv": "CBS", "kickoff": 1797124800 }`
+  (`abbr` upper-case; `bg` tuned by `opponentColors()` from the ESPN team color, gray `969696` when ESPN sends none). Boards
+  that do not read them fall back to `opp.abbr` / `opp.bg`.
 - **Events `PAT` and `2PT`** (2026-12-06, Rob; replaces the Bills SPEC rule "no animation for the PAT/2-pt" for this
   board): `event.type` is now `TD | PAT | 2PT | FG | SAFETY | TAKEAWAY | WIN`. ESPN logs no separate try: it appends it to
   the TD play's text in the summary ("... TOUCHDOWN. T.Bass extra point is GOOD, Center-..., Holder-..."; two-point
@@ -578,7 +583,7 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
    10 ms stays a nice-to-have, not a blocker. Still cache each upstream separately, NHL `landing` not play-by-play except
    while live, and never the 1.4 MB ESPN team schedule on the hot path.
 5. Amerks power-play derivation from the penalty list (best-effort in v1).
-6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); the new board uses fit-or-shrink for the Bills next header. Bills repo is read-only here; tell Rob separately.
+6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); this board drops `AT `/`VS ` past 30 px (done 2026-12-14). Bills repo is read-only here; tell Rob separately.
 7. Names approved 2026-12-05: **public** GitHub repo `sports-board`, Cloudflare Worker `sports-board-relay`. Created at the
    start of phase 1, not before.
 

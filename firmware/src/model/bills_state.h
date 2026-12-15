@@ -45,6 +45,8 @@ struct BillsState {
   char nextTime[10] = "";    // "4:25 PM"
   char nextOpp[24] = "";     // "AT PATRIOTS"
   char nextTv[8] = "";
+  char nextAbbr[6] = "";     // optional next.abbr: the NEXT opponent ("CHI"); "" = older relay, cards fall back to oppAbbr
+  uint32_t nextBg = 0x969696; // optional next.bg (0xRRGGBB); neutral gray when absent or bad
   int64_t nextKickoff = 0;   // epoch seconds, 0 = unknown
 
   int poll = 30;             // seconds until the next poll (clamped to 3..21600)

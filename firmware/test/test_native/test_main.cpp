@@ -3265,6 +3265,131 @@ void test_every_relay_case_as_board() {
   }
 }
 
+// ------------------------------------------------------------------ Bills next-game card: next.abbr / next.bg
+static bool framesEqual(const Frame &a, const Frame &b) { return memcmp(a.rgb, b.rgb, sizeof a.rgb) == 0; }
+
+static void test_parse_next_abbr_bg() {
+  BillsState s = parseStr("{\"state\":\"post\",\"opp\":{\"abbr\":\"GB\",\"bg\":\"204E32\"},"
+                          "\"next\":{\"day\":\"SAT 12/19\",\"opp\":\"VS BEARS\",\"abbr\":\"CHI\",\"bg\":\"C83803\"}}");
+  TEST_ASSERT_EQUAL_STRING("GB", s.oppAbbr);
+  TEST_ASSERT_EQUAL_HEX32(0x204E32, s.oppBg);
+  TEST_ASSERT_EQUAL_STRING("CHI", s.nextAbbr);
+  TEST_ASSERT_EQUAL_HEX32(0xC83803, s.nextBg);
+
+  // Older relay: no next.abbr / next.bg -> empty abbr, default gray bg
+  s = parseStr("{\"state\":\"post\",\"opp\":{\"abbr\":\"GB\"},\"next\":{\"day\":\"SAT 12/19\",\"opp\":\"VS BEARS\"}}");
+  TEST_ASSERT_EQUAL_STRING("", s.nextAbbr);
+  TEST_ASSERT_EQUAL_HEX32(BillsState().nextBg, s.nextBg);
+  s = parseStr("{\"state\":\"none\",\"next\":null}");
+  TEST_ASSERT_EQUAL_STRING("", s.nextAbbr);
+
+  // Bad bg: abbr kept, gray default
+  s = parseStr("{\"state\":\"pre\",\"next\":{\"abbr\":\"CHI\",\"bg\":\"zzz\"}}");
+  TEST_ASSERT_EQUAL_STRING("CHI", s.nextAbbr);
+  TEST_ASSERT_EQUAL_HEX32(BillsState().nextBg, s.nextBg);
+}
+
+static BillsState postWithNext(const char *lastAbbr, uint32_t lastBg, const char *nextAbbr, uint32_t nextBg) {
+  BillsState s = idleMock();
+  s.state = GameState::Post;
+  snprintf(s.oppAbbr, sizeof s.oppAbbr, "%s", lastAbbr);
+  s.oppBg = lastBg;
+  snprintf(s.nextAbbr, sizeof s.nextAbbr, "%s", nextAbbr);
+  s.nextBg = nextBg;
+  strcpy(s.nextOpp, "VS BEARS");
+  return s;
+}
+
+static void test_next_card_uses_next_opponent() {
+  BillsState s = postWithNext("GB", 0x204E32, "CHI", 0xC83803);
+  Frame want, got;
+  want.clear();
+  drawNextHeader(want, "CHI", false, 0xC83803);
+  got.clear();
+  drawNextHeader(got, "GB", false, 0x204E32);
+  // header area only (y0-9): the CHI header differs from the GB one
+  Frame f;
+  screenNextGameStatic(f, s);
+  bool match = true, gbMatch = true;
+  for (int y = 0; y < 10; y++)
+    for (int x = 0; x < FRAME_W; x++) {
+      if (f.get(x, y) != want.get(x, y)) match = false;
+      if (f.get(x, y) != got.get(x, y)) gbMatch = false;
+    }
+  TEST_ASSERT_TRUE_MESSAGE(match, "static next card header drawn from CHI / C83803");
+  TEST_ASSERT_FALSE(gbMatch);
+  TEST_ASSERT_EQUAL_UINT32(oppBarColor(0xC83803, HEADER_DIM), f.get(63, 0));
+
+  screenNextGame(f, s, 6, 3, 20, 0, NextLine::Day);
+  match = true;
+  for (int y = 0; y < 10; y++)
+    for (int x = 0; x < FRAME_W; x++)
+      if (f.get(x, y) != want.get(x, y)) match = false;
+  TEST_ASSERT_TRUE_MESSAGE(match, "animated next card header drawn from CHI");
+
+  // Game day card: same opponent and bar color, label fitted
+  screenGameDay(f, s, 3600);
+  TEST_ASSERT_EQUAL_UINT32(oppBarColor(0xC83803, HEADER_DIM), f.get(63, 0));
+  BillsState older = s;
+  older.nextAbbr[0] = 0;   // no next.abbr: falls back to the (last) opponent
+  Frame g;
+  screenGameDay(g, older, 3600);
+  TEST_ASSERT_EQUAL_UINT32(oppBarColor(0x204E32, HEADER_DIM), g.get(63, 0));
+  TEST_ASSERT_FALSE(framesEqual(f, g));
+}
+
+static void test_next_card_falls_back_to_opp_without_next_abbr() {
+  BillsState s = postWithNext("GB", 0x204E32, "", 0x969696);
+  Frame want, f;
+  want.clear();
+  drawNextHeader(want, "GB", false, 0x204E32);
+  screenNextGameStatic(f, s);
+  for (int y = 0; y < 10; y++)
+    for (int x = 0; x < FRAME_W; x++) TEST_ASSERT_EQUAL_UINT32(want.get(x, y), f.get(x, y));
+  // and the pre-game case (older relay, opp is the next opponent) is unchanged
+  BillsState pre = idleMock();
+  Frame a, b;
+  screenNextGameStatic(a, pre);
+  b.clear();
+  drawNextHeader(b, pre.oppAbbr, true, pre.oppBg);
+  for (int y = 0; y < 10; y++)
+    for (int x = 0; x < FRAME_W; x++) TEST_ASSERT_EQUAL_UINT32(b.get(x, y), a.get(x, y));
+}
+
+static void test_next_header_drops_prefix_when_wide() {
+  TEST_ASSERT_TRUE(textWidth("VS CHI") > 30);
+  TEST_ASSERT_TRUE(textWidth("CHI") <= 30);
+  TEST_ASSERT_TRUE(34 + textWidth("CHI") <= 64);   // fits within x34..63
+  TEST_ASSERT_TRUE(textWidth("VS GB") <= 30);      // short abbr keeps its prefix
+
+  const uint32_t bg = 0xC83803;
+  Frame wide, plain, withPrefix;
+  wide.clear();
+  drawNextHeader(wide, "CHI", false, bg);
+  plain.clear();   // expected: the bare abbr at x34
+  plain.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
+  plain.rect(32, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
+  drawText(plain, "BUF", 2, 1, COLOR_WHITE);
+  drawText(plain, "CHI", 34, 1, COLOR_WHITE);
+  TEST_ASSERT_TRUE_MESSAGE(framesEqual(wide, plain), "VS CHI -> CHI");
+
+  Frame gb, gbWant;
+  gb.clear();
+  drawNextHeader(gb, "GB", false, bg);
+  gbWant.clear();
+  gbWant.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
+  gbWant.rect(32, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
+  drawText(gbWant, "BUF", 2, 1, COLOR_WHITE);
+  drawText(gbWant, "VS GB", 34, 1, COLOR_WHITE);
+  TEST_ASSERT_TRUE_MESSAGE(framesEqual(gb, gbWant), "VS GB keeps its prefix");
+
+  // AT form too
+  Frame at;
+  at.clear();
+  drawNextHeader(at, "CHI", true, bg);
+  TEST_ASSERT_TRUE(framesEqual(at, plain));
+}
+
 // ------------------------------------------------------------------ hockey live screens
 static constexpr uint32_t HK_SEA = 0x99D9D9;   // hockey.py SEA
 static constexpr uint32_t HK_HFD = 0x1E5AC8;   // hockey.py HFD (30,90,200)
@@ -7965,6 +8090,10 @@ int main() {
   RUN_TEST(test_wifi_watch_up_resets_timers);
   RUN_TEST(test_wifi_watch_not_allowed_never_retries);
   RUN_TEST(test_wifi_watch_millis_wrap);
+  RUN_TEST(test_parse_next_abbr_bg);
+  RUN_TEST(test_next_card_uses_next_opponent);
+  RUN_TEST(test_next_card_falls_back_to_opp_without_next_abbr);
+  RUN_TEST(test_next_header_drops_prefix_when_wide);
   runRingLogTests();
   runWebCmdTests();
   runAhlPpTests();

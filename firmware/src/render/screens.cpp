@@ -119,9 +119,25 @@ static bool isAway(const BillsState &s) {
   return !s.home;
 }
 
+constexpr int GAMEDAY_LABEL_W = 30;   // x33-62: wider labels lose their AT/VS prefix (next-game and game-day headers)
+
+// Header label "AT CHI" / "VS CHI"; just the abbr when the prefixed label is wider than GAMEDAY_LABEL_W.
+static void nextLabel(char *out, size_t n, bool away, const char *abbr) {
+  snprintf(out, n, "%s %s", away ? "AT" : "VS", abbr);
+  if (textWidth(out) > GAMEDAY_LABEL_W) snprintf(out, n, "%s", abbr);
+}
+
+// The next game's opponent: next.abbr / next.bg when the relay sent them (after a final, opp is the LAST game's
+// opponent), else the older-relay fallback oppAbbr / oppBg.
+static void nextOpponent(const BillsState &s, const char *&abbr, uint32_t &bg) {
+  const bool have = s.nextAbbr[0] != 0;
+  abbr = have ? s.nextAbbr : s.oppAbbr;
+  bg = have ? s.nextBg : s.oppBg;
+}
+
 void drawNextHeader(Frame &f, const char *oppAbbr, bool away, uint32_t oppBg) {
   char hdr[16];
-  snprintf(hdr, sizeof hdr, "%s %s", away ? "AT" : "VS", oppAbbr);
+  nextLabel(hdr, sizeof hdr, away, oppAbbr);
   f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
   f.rect(32, 0, 63, 9, oppBarColor(oppBg, HEADER_DIM));
   drawText(f, "BUF", 2, 1, COLOR_WHITE);
@@ -161,7 +177,10 @@ void drawCountdown(Frame &f, int days, int hours, int mins, int secs) {
 
 void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins, int secs, NextLine line) {
   f.clear();
-  drawNextHeader(f, s.oppAbbr, isAway(s), s.oppBg);
+  const char *abbr;
+  uint32_t bg;
+  nextOpponent(s, abbr, bg);
+  drawNextHeader(f, abbr, isAway(s), bg);
   drawCountdown(f, days, hours, mins, secs);
   char tv[16];
   switch (line) {
@@ -174,8 +193,6 @@ void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins
   }
 }
 
-constexpr int GAMEDAY_LABEL_W = 30;   // x33-62: wider labels lose their AT/VS prefix
-
 GameDayLine gameDayLineAt(uint32_t ms) { return (ms / NEXT_LINE_MS) % 2 ? GameDayLine::HomeAway : GameDayLine::GameDay; }
 
 void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs, GameDayLine line) {
@@ -183,12 +200,14 @@ void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs, GameDay
   char cd[16], hdr[16];
   snprintf(cd, sizeof cd, "%d:%02d:%02d", (int)(remainingSecs / 3600), (int)(remainingSecs % 3600 / 60),
            (int)(remainingSecs % 60));
-  snprintf(hdr, sizeof hdr, "%s %s", isAway(s) ? "AT" : "VS", s.oppAbbr);
-  if (textWidth(hdr) > GAMEDAY_LABEL_W) snprintf(hdr, sizeof hdr, "%s", s.oppAbbr);   // drop "AT " / "VS "
+  const char *abbr;
+  uint32_t bg;
+  nextOpponent(s, abbr, bg);
+  nextLabel(hdr, sizeof hdr, isAway(s), abbr);   // drops "AT " / "VS " when too wide
   f.clear();
   // Split header that names the team: three teams can have a game day on this board.
   f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
-  f.rect(32, 0, 63, 9, oppBarColor(s.oppBg, HEADER_DIM));
+  f.rect(32, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
   drawText(f, "BILLS", 2, 1, COLOR_WHITE);
   drawTextCentered(f, hdr, 1, COLOR_WHITE, FONT_B8, 1, 48);
   drawTextCentered(f, cd, 11, COLOR_YELLOW, FONT_B12);
@@ -211,7 +230,10 @@ void screenOffseason(Frame &f, int hour24, int minute) {
 
 void screenNextGameStatic(Frame &f, const BillsState &s) {
   f.clear();
-  drawNextHeader(f, s.oppAbbr, isAway(s), s.oppBg);
+  const char *abbr;
+  uint32_t bg;
+  nextOpponent(s, abbr, bg);
+  drawNextHeader(f, abbr, isAway(s), bg);
   drawTextCentered(f, s.nextDay, 12, COLOR_WHITE);
   drawTextCentered(f, s.nextTime, 22, COLOR_YELLOW);
 }

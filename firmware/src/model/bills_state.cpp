@@ -50,6 +50,8 @@ bool parseBillsObject(JsonObjectConst root, BillsState &out) {
   copyStr(s.nextTime, sizeof s.nextTime, root["next"]["time"] | "");
   copyStr(s.nextOpp, sizeof s.nextOpp, root["next"]["opp"] | "");
   copyStr(s.nextTv, sizeof s.nextTv, root["next"]["tv"] | "");
+  copyStr(s.nextAbbr, sizeof s.nextAbbr, root["next"]["abbr"] | "");
+  s.nextBg = parseHex(root["next"]["bg"] | (const char *)nullptr, s.nextBg);
   s.nextKickoff = root["next"]["kickoff"] | (int64_t)0;
 
   s.poll = clampPollSeconds(root["poll"] | s.poll);
