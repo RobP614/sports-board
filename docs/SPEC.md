@@ -428,7 +428,7 @@ without `now`, so every tagged release clears the switch.
 | `TODAY` | game today and 08:00 or later (`GAMEDAY_START_HOUR`) |
 | `LIVE` | `state:in` and `detail:true`; sub-phase `PLAY` or `BREAK` (intermission / halftime) |
 | `ATGAME` | `state:in` and `detail:false` (Amerks home; Amerks away with no live feed) |
-| `FINAL` | `state:post` until 06:00 next morning (`FINAL_UNTIL_HOUR`); **held** until `endTs` + 20 min (loss / tie) or + 45 min (win), 8.5 |
+| `FINAL` | `state:post` until 06:00 next morning (`FINAL_UNTIL_HOUR`), counted from `endTs` when sent (a reboot or OTA never restarts it), else from when the board first saw `post`; **held** until `endTs` + 20 min (loss / tie) or + 45 min (win), 8.5 |
 
 A `LIVE` block stale > 3 minutes keeps its screen, hides the clock, and counts as `BREAK` for featuring (`LIVE_STALE_MS`).
 Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (8.4) interrupt either.

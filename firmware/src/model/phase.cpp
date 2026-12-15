@@ -74,7 +74,10 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
     tr.prev = st;
 
     v.valid = true;
-    v.postSince = tr.postSince;
+    // The final's 06:00 cutoff runs from when the game ENDED (relay endTs) when known, so a reboot or OTA during the
+    // final's day does not restart it (beta.12 2026-12-14: a Monday-night OTA kept Sunday's final up until Tuesday 06:00).
+    // Without endTs (older relay): when this boot first saw "post".
+    v.postSince = (st == GameState::Post && endTs > 0) ? endTs : tr.postSince;
     if (live || atGame) {
       v.phase = live ? Phase::Live : Phase::AtGame;
       v.brk = brk;
@@ -86,7 +89,7 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
       continue;
     }
     v.start = next;
-    if (st == GameState::Post && !noFinalCard && finalShownAt(tr.postSince, now)) {
+    if (st == GameState::Post && !noFinalCard && finalShownAt(v.postSince, now)) {
       v.phase = Phase::Final;
       v.holdLeftMs = finalWindowLeftMs(endTs, now, tr.seenEndMs, nowMs, finalHoldS(win));
       v.held = v.holdLeftMs > 0;

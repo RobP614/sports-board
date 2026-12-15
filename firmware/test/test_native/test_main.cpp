@@ -5294,6 +5294,22 @@ void test_phase_final_until_0600_then_next() {
   TEST_ASSERT_FALSE(finalShownAt(sat(6), sun(6)));
 }
 
+// A reboot / OTA the day after a final: the 06:00 cutoff runs from the relay's endTs, not from the boot.
+void test_phase_final_cutoff_from_endts_after_reboot() {
+  KeptBoard k;
+  setBills(k, GameState::Post, sat(20));
+  k.b.bills.endTs = sun(23);   // game ended Sunday 23:00
+  PhaseTracker boot;
+  boot.update(k, sun(23) + 23 * 3600, 1000);   // board reboots Monday 22:00
+  TEST_ASSERT_EQUAL_INT64(sun(23), boot.view(Team::Bills).postSince);
+  TEST_ASSERT_NOT_EQUAL((int)Phase::Final, (int)boot.view(Team::Bills).phase);
+  // Without endTs (older relay): the boot time, as before.
+  k.b.bills.endTs = 0;
+  PhaseTracker old;
+  old.update(k, sun(23) + 23 * 3600, 1000);
+  TEST_ASSERT_EQUAL((int)Phase::Final, (int)old.view(Team::Bills).phase);
+}
+
 void test_phase_hold_fallback_only_after_seen_transition() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::Post, true, 0).usScore = 4;
@@ -8030,6 +8046,7 @@ int main() {
   RUN_TEST(test_phase_hockey_detail_false_is_atgame);
   RUN_TEST(test_phase_live_break_and_bills_half);
   RUN_TEST(test_phase_final_until_0600_then_next);
+  RUN_TEST(test_phase_final_cutoff_from_endts_after_reboot);
   RUN_TEST(test_phase_hold_fallback_only_after_seen_transition);
   RUN_TEST(test_phase_hold_fallback_tie_expires_after_20_min);
   RUN_TEST(test_phase_stale_after_3_min_without_fresh_block);
