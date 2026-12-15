@@ -155,6 +155,8 @@ export interface GameInfo {
   home: boolean;
   oppAbbr: string;
   oppName: string;
+  /** Opponent bar color hex (LED-tuned, SPEC §6); gray when ESPN did not send team colors. */
+  oppBg: string;
   tv: string;
   state: "pre" | "in" | "post";
 }
@@ -224,6 +226,7 @@ export function parseGame(ev: Json): GameInfo | null {
     home,
     oppAbbr: str(opp?.team?.abbreviation).toUpperCase(),
     oppName: oppName(opp?.team),
+    oppBg: opponentColors(opp?.team?.color, opp?.team?.alternateColor).bg,
     tv: tvOf(ev),
     state: stateOf(statusOf(ev)),
   };
@@ -253,6 +256,8 @@ function nextOut(g: GameInfo | null): BillsResponse["next"] {
     day,
     time,
     opp: `${g.home ? "VS" : "AT"} ${g.oppName}`,
+    abbr: g.oppAbbr,
+    bg: g.oppBg,
     tv: g.tv,
     kickoff: Math.floor(g.kickoffMs / 1000),
   };

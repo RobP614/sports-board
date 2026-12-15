@@ -51,10 +51,12 @@ export function expectValidContract(r: BillsResponse): void {
     expect(["TD", "PAT", "2PT", "FG", "SAFETY", "TAKEAWAY", "WIN"]).toContain(r.event.type);
   }
   if (r.next !== null) {
-    expect(Object.keys(r.next).sort()).toEqual(["day", "kickoff", "opp", "time", "tv"]);
+    expect(Object.keys(r.next).sort()).toEqual(["abbr", "bg", "day", "kickoff", "opp", "time", "tv"]);
     expect(r.next.day).toMatch(/^[A-Z]{3} \d{1,2}\/\d{1,2}$/);
     expect(r.next.time).toMatch(/^[1-9]\d?:\d{2} (AM|PM)$/);
     expect(r.next.opp).toMatch(/^(AT|VS) .+/);
+    expect(typeof r.next.abbr).toBe("string");
+    expect(r.next.bg).toMatch(HEX);
     expect(typeof r.next.tv).toBe("string");
     expect(Number.isInteger(r.next.kickoff)).toBe(true);
   }

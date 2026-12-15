@@ -97,6 +97,23 @@ describe("real ESPN captures", () => {
     expect(out.next?.tv).toBe("PRIME");
   });
 
+  it("post block: opp stays the last game's opponent, next carries the NEXT opponent's abbr and bar color", () => {
+    const c = caseByName("final-loss"); // last game NE 29 @ BUF 26
+    const comp = c.team.team.nextEvent[0].competitions[0];
+    const chi = comp.competitors.find((x: Json) => x.team.abbreviation === "NE");
+    chi.team = { ...chi.team, abbreviation: "chi", displayName: "Chicago Bears", location: "Chicago", shortDisplayName: "Bears", color: "0B162A", alternateColor: "C83803" };
+    const out = buildBills({ scoreboard: c.scoreboard, team: c.team }, Date.parse(c.now));
+    expect(out.state).toBe("post");
+    expect(out.opp.abbr).toBe("NE");
+    expect(out.next).toMatchObject({ abbr: "CHI", bg: "C83803", opp: "AT BEARS" });
+    expectValidContract(out);
+  });
+
+  it("next.bg is the gray default when ESPN sends no team colors; abbr is still set", () => {
+    const out = buildBills({ scoreboard: { events: [] }, team: espnTeam }, 0);
+    expect(out.next).toMatchObject({ abbr: "NE", bg: "969696" });
+  });
+
   describe("TV network preferred over streaming", () => {
     const withBroadcasts = (b: unknown[], geo?: unknown[]) => {
       const team = structuredClone(espnTeam) as Json;

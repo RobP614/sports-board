@@ -25,7 +25,8 @@ export interface BillsResponse {
   event: { id: string; type: EventType; kind?: TakeawayKind } | null;
   /** post only: epoch seconds the game ended (ESPN End of Game wallclock, fallbacks in SPEC §7.1), never in the future. */
   endTs?: number;
-  next: { day: string; time: string; opp: string; tv: string; kickoff: number } | null;
+  /** abbr/bg: the NEXT opponent's abbreviation and bar color (optional for older readers; `opp` stays the current/last game's). */
+  next: { day: string; time: string; opp: string; abbr: string; bg: string; tv: string; kickoff: number } | null;
   poll: number;
   ts: number;
   stale?: boolean;
