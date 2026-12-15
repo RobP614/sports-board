@@ -130,9 +130,13 @@ static void nextLabel(char *out, size_t n, bool away, const char *abbr) {
 // The next game's opponent: next.abbr / next.bg when the relay sent them (after a final, opp is the LAST game's
 // opponent), else the older-relay fallback oppAbbr / oppBg.
 static void nextOpponent(const BillsState &s, const char *&abbr, uint32_t &bg) {
+  // next.abbr names the next opponent (after a final, `opp` is still the last one). Its bar color comes from the
+  // schedule, which often has none (gray): when the next opponent IS the block's opponent (game week, state pre),
+  // keep the scoreboard's color.
   const bool have = s.nextAbbr[0] != 0;
+  const bool same = have && !strcmp(s.nextAbbr, s.oppAbbr);
   abbr = have ? s.nextAbbr : s.oppAbbr;
-  bg = have ? s.nextBg : s.oppBg;
+  bg = have && !same ? s.nextBg : s.oppBg;
 }
 
 void drawNextHeader(Frame &f, const char *oppAbbr, bool away, uint32_t oppBg) {

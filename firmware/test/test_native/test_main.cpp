@@ -3338,6 +3338,16 @@ static void test_next_card_uses_next_opponent() {
   TEST_ASSERT_FALSE(framesEqual(f, g));
 }
 
+// Game week (state pre): next.abbr is the block's own opponent and the schedule gave no color (gray): keep the
+// scoreboard's bar color.
+static void test_next_card_same_opponent_keeps_scoreboard_color() {
+  BillsState s = postWithNext("CHI", 0xC83803, "CHI", 0x969696);
+  s.state = GameState::Pre;
+  Frame f;
+  screenNextGameStatic(f, s);
+  TEST_ASSERT_EQUAL_UINT32(oppBarColor(0xC83803, HEADER_DIM), f.get(63, 0));
+}
+
 static void test_next_card_falls_back_to_opp_without_next_abbr() {
   BillsState s = postWithNext("GB", 0x204E32, "", 0x969696);
   Frame want, f;
@@ -8092,6 +8102,7 @@ int main() {
   RUN_TEST(test_wifi_watch_millis_wrap);
   RUN_TEST(test_parse_next_abbr_bg);
   RUN_TEST(test_next_card_uses_next_opponent);
+  RUN_TEST(test_next_card_same_opponent_keeps_scoreboard_color);
   RUN_TEST(test_next_card_falls_back_to_opp_without_next_abbr);
   RUN_TEST(test_next_header_drops_prefix_when_wide);
   runRingLogTests();
