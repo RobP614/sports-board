@@ -3366,38 +3366,62 @@ static void test_next_card_falls_back_to_opp_without_next_abbr() {
     for (int x = 0; x < FRAME_W; x++) TEST_ASSERT_EQUAL_UINT32(b.get(x, y), a.get(x, y));
 }
 
-static void test_next_header_drops_prefix_when_wide() {
-  TEST_ASSERT_TRUE(textWidth("VS CHI") > 30);
-  TEST_ASSERT_TRUE(textWidth("CHI") <= 30);
-  TEST_ASSERT_TRUE(34 + textWidth("CHI") <= 64);   // fits within x34..63
-  TEST_ASSERT_TRUE(textWidth("VS GB") <= 30);      // short abbr keeps its prefix
+// Next-game header (Bills Board 7e2bebb): "BUF" at x2, AT/VS centered on the bar split, the team centered in x39-63.
+// The old rule dropped AT/VS when "VS CHI" was wider than 30 px; every NFL abbreviation now fits (widest WSH, 19 px).
+static void test_next_header_centered_vs() {
+  BillsState s = idleMock();
+  strcpy(s.nextDay, "SAT 12/19");
+  Frame f;
+  strcpy(s.oppAbbr, "CHI");
+  strcpy(s.nextOpp, "VS BEARS");
+  screenNextGame(f, s, 4, 3, 0, 0, NextLine::Day);
+  assertFrameEquals(EXPECTED_next_game_vs_chi, f, "next_game_vs_chi");
+  strcpy(s.oppAbbr, "WSH");
+  strcpy(s.nextOpp, "AT COMMANDERS");
+  screenNextGame(f, s, 4, 3, 0, 0, NextLine::Day);
+  assertFrameEquals(EXPECTED_next_game_at_wsh, f, "next_game_at_wsh");
 
+  // Exact positions: VS (11 px) and AT (12 px) both land at x26 = 32 - (w + 1) / 2; CHI / WSH centered in x39-63.
   const uint32_t bg = 0xC83803;
-  Frame wide, plain, withPrefix;
-  wide.clear();
-  drawNextHeader(wide, "CHI", false, bg);
-  plain.clear();   // expected: the bare abbr at x34
-  plain.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
-  plain.rect(32, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
-  drawText(plain, "BUF", 2, 1, COLOR_WHITE);
-  drawText(plain, "CHI", 34, 1, COLOR_WHITE);
-  TEST_ASSERT_TRUE_MESSAGE(framesEqual(wide, plain), "VS CHI -> CHI");
+  struct Case { const char *opp; bool away; } cases[] = {{"CHI", false}, {"WSH", true}};
+  for (const Case &c : cases) {
+    Frame got, want;
+    got.clear();
+    drawNextHeader(got, c.opp, c.away, bg);
+    want.clear();
+    want.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
+    want.rect(32, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
+    drawText(want, "BUF", 2, 1, COLOR_WHITE);
+    drawText(want, c.away ? "AT" : "VS", 26, 1, COLOR_WHITE);
+    drawText(want, c.opp, 39 + (25 - textWidth(c.opp)) / 2, 1, COLOR_WHITE);
+    TEST_ASSERT_TRUE_MESSAGE(framesEqual(got, want), c.opp);
+  }
+  TEST_ASSERT_EQUAL(19, textWidth("WSH"));
+  TEST_ASSERT_EQUAL(39 + (25 - textWidth("CHI")) / 2, 39 + (25 - 16) / 2);   // CHI: x43
 
-  Frame gb, gbWant;
-  gb.clear();
-  drawNextHeader(gb, "GB", false, bg);
-  gbWant.clear();
-  gbWant.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
-  gbWant.rect(32, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
-  drawText(gbWant, "BUF", 2, 1, COLOR_WHITE);
-  drawText(gbWant, "VS GB", 34, 1, COLOR_WHITE);
-  TEST_ASSERT_TRUE_MESSAGE(framesEqual(gb, gbWant), "VS GB keeps its prefix");
-
-  // AT form too
-  Frame at;
-  at.clear();
-  drawNextHeader(at, "CHI", true, bg);
-  TEST_ASSERT_TRUE(framesEqual(at, plain));
+  const char *abbrs[] = {"ARI", "ATL", "BAL", "CAR", "CHI", "CIN", "CLE", "DAL", "DEN", "DET", "GB", "HOU", "IND",
+                         "JAX", "KC", "LV", "LAC", "LAR", "MIA", "MIN", "NE", "NO", "NYG", "NYJ", "PHI", "PIT", "SF",
+                         "SEA", "TB", "TEN", "WSH", "BUF"};
+  TEST_ASSERT_EQUAL(32, (int)(sizeof abbrs / sizeof abbrs[0]));
+  for (const char *a : abbrs) {
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(NEXT_OPP_W, textWidth(a), a);
+    const int x = NEXT_OPP_X + (NEXT_OPP_W - textWidth(a)) / 2;
+    TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(NEXT_OPP_X, x, a);
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(63, x + textWidth(a) - 1, a);   // nothing runs off the last column
+    for (int away = 0; away < 2; away++) {
+      Frame h;
+      h.clear();
+      drawNextHeader(h, a, away, bg);
+      const uint32_t bar = h.get(63, 0);
+      for (int y = 0; y < 10; y++) TEST_ASSERT_EQUAL_HEX32_MESSAGE(bar, h.get(63, y), a);
+    }
+  }
+  // AT/VS clears BUF (last lit column x18, one dark column between) and the team area (from x39).
+  for (const char *v : {"AT", "VS"}) {
+    const int x = 32 - (textWidth(v) + 1) / 2;
+    TEST_ASSERT_GREATER_THAN(2 + textWidth("BUF") + 1, x);
+    TEST_ASSERT_LESS_OR_EQUAL(NEXT_OPP_X - 1, x + textWidth(v));
+  }
 }
 
 // ------------------------------------------------------------------ hockey live screens
@@ -8121,7 +8145,7 @@ int main() {
   RUN_TEST(test_next_card_uses_next_opponent);
   RUN_TEST(test_next_card_same_opponent_keeps_scoreboard_color);
   RUN_TEST(test_next_card_falls_back_to_opp_without_next_abbr);
-  RUN_TEST(test_next_header_drops_prefix_when_wide);
+  RUN_TEST(test_next_header_centered_vs);
   runRingLogTests();
   runWebCmdTests();
   runAhlPpTests();

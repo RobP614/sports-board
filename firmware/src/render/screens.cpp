@@ -119,9 +119,9 @@ static bool isAway(const BillsState &s) {
   return !s.home;
 }
 
-constexpr int GAMEDAY_LABEL_W = 30;   // x33-62: wider labels lose their AT/VS prefix (next-game and game-day headers)
+constexpr int GAMEDAY_LABEL_W = 30;   // x33-62: a wider game-day label loses its AT/VS prefix ("BILLS" runs to x29, so no room for the centered VS)
 
-// Header label "AT CHI" / "VS CHI"; just the abbr when the prefixed label is wider than GAMEDAY_LABEL_W.
+// Game-day header label "AT CHI" / "VS CHI"; just the abbr when the prefixed label is wider than GAMEDAY_LABEL_W.
 static void nextLabel(char *out, size_t n, bool away, const char *abbr) {
   snprintf(out, n, "%s %s", away ? "AT" : "VS", abbr);
   if (textWidth(out) > GAMEDAY_LABEL_W) snprintf(out, n, "%s", abbr);
@@ -140,12 +140,12 @@ static void nextOpponent(const BillsState &s, const char *&abbr, uint32_t &bg) {
 }
 
 void drawNextHeader(Frame &f, const char *oppAbbr, bool away, uint32_t oppBg) {
-  char hdr[16];
-  nextLabel(hdr, sizeof hdr, away, oppAbbr);
   f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
   f.rect(32, 0, 63, 9, oppBarColor(oppBg, HEADER_DIM));
   drawText(f, "BUF", 2, 1, COLOR_WHITE);
-  drawText(f, hdr, 34, 1, COLOR_WHITE);
+  const char *vs = away ? "AT" : "VS";
+  drawText(f, vs, NEXT_VS_CX - (textWidth(vs) + 1) / 2, 1, COLOR_WHITE);
+  drawText(f, oppAbbr, NEXT_OPP_X + (NEXT_OPP_W - textWidth(oppAbbr)) / 2, 1, COLOR_WHITE);
 }
 
 int drawGroup(Frame &f, const TextPart *parts, int n, int yBottom, int cx) {

@@ -225,7 +225,7 @@ alone in the same color. No record (amerks.com fallback): `WIN` / `LOSS` / `OT L
 abbreviation is 3 letters; `AT MTL` is 37 px), label at (2,1), `AT SEA` / `VS SEA` WHITE centered on x42; if a label is wider than
 41 px drop `AT `/`VS `. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
 3 s per step: Sabres `SUN 12/6` WHITE -> `8:00 PM` YELLOW; Amerks `FRI 12/11` -> `7:00 PM` -> `HOME`/`AWAY` WHITE; from 08:00 on
-game day the day step becomes `GAME DAY` YELLOW. Bills next screen: the header (`BUF` | `VS CHI`) comes from `next.abbr` / `next.bg` (the last game's opponent stays in `opp` after a final; older relay without them: `opp.abbr` / `opp.bg`), and `AT `/`VS ` are dropped when the label is wider than 30 px (`VS CHI` shows `CHI`); the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; AT/VS dropped when wider than 30 px), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
+game day the day step becomes `GAME DAY` YELLOW. Bills next screen: the header (`BUF` | `VS CHI`) comes from `next.abbr` / `next.bg` (the last game's opponent stays in `opp` after a final; older relay without them: `opp.abbr` / `opp.bg`), and the split header is `BUF` at x2, `AT`/`VS` centered on the bar split (x = 32 - (w+1)/2, so x26) and the team abbreviation centered in x39-63 (`CHI` at x43; every NFL abbreviation fits, the widest `WSH` is 19 px, so nothing is dropped; the Bills Board's design, its commit 7e2bebb; mockups `next_game_vs_chi.png` / `next_game_at_wsh.png` in `raw/bills/`). The same layout does not fit hockey: `BUF`/`ROC` run to x18 and `AT`/`VS` centered on x21 would start at x15; the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; the label is centered on x48 and drops AT/VS when wider than 30 px; `BILLS` runs to x29, so the centered-VS layout above does not fit here), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
 
 **Amerks at the game** (`roc_at_game`, `roc_away_nofeed`): header as next card (`ROC` | `VS BEL`), `HOME GAME` (or `AWAY GAME`)
 WHITE y12-19, `UNDERWAY` YELLOW y22-29.
@@ -583,7 +583,7 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
    10 ms stays a nice-to-have, not a blocker. Still cache each upstream separately, NHL `landing` not play-by-play except
    while live, and never the 1.4 MB ESPN team schedule on the hot path.
 5. Amerks power-play derivation from the penalty list (best-effort in v1).
-6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); this board drops `AT `/`VS ` past 30 px (done 2026-12-14). Bills repo is read-only here; tell Rob separately.
+6. Bills `drawNextHeader()` has no width check (`AT MIA`, `VS NYJ` overflow ~4 px); the Bills Board has since fixed it (7e2bebb: AT/VS centered on the bar split, team centered in x39-63) and this board's Bills next header uses the same layout (2026-12-14).
 7. Names approved 2026-12-05: **public** GitHub repo `sports-board`, Cloudflare Worker `sports-board-relay`. Created at the
    start of phase 1, not before.
 
