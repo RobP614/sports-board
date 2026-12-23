@@ -16,7 +16,8 @@ export const NHL = {
 };
 
 const CURRENT_STATES = new Set(["PRE", "LIVE", "CRIT"]);
-const DONE_STATES = new Set(["OFF", "FINAL"]);
+// OVER: the minutes between the horn and FINAL (2026-12-22: missed, so the board showed the next game, not the win).
+const DONE_STATES = new Set(["OVER", "FINAL", "OFF"]);
 const NEXT_STATES = new Set(["FUT", "PRE"]);
 /** A finished game stays current until this hour (ET) the next morning. */
 const POST_UNTIL_HOUR = 6;

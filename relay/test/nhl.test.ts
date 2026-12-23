@@ -335,6 +335,19 @@ describe("mapSabres pp and sog", () => {
     expect(mapSabres(scheduleWith(2026020481, { gameState: "FUT" }), null, null, NOW)).toMatchObject({ pp: null, sog: null });
   });
 
+  it("OVER (the minutes between the horn and FINAL) is post: the win shows at once, not the next game", () => {
+    // 2026-12-22 BUF @ PIT: the landing said OVER after the horn, the relay sent the next game (pre, poll 900 s), and
+    // the board first saw the win at the r1 replay, 25 min late. 462: BUF won 6-4 at VAN.
+    const END = s("2026-12-05T04:25:00Z"); // before the start + 2 h 40 min estimate, so endTs is now
+    const over = clone(landing462Raw) as Json;
+    over.gameState = "OVER";
+    const sc = scheduleWith(2026020462, { gameState: "OVER" });
+    expect(pickGames(sc, END).current?.id).toBe(2026020462);
+    const b = mapSabres(sc, over, standingsRaw, END);
+    expect(b).toMatchObject({ state: "post", us: { score: 6 }, opp: { score: 4 }, endTs: END, poll: 60 });
+    expect(b.event).toEqual({ id: "2026020462-final", type: "WIN", who: "" });
+  });
+
   it("post: final shots from the current game's landing (FINAL and OFF captures), pp null", () => {
     // Real 481 captures: FINAL at the horn (BUF 37, SEA 22) and OFF 28 min later (BUF 38 after the stat review).
     const AFTER = s("2026-12-07T04:10:00Z");

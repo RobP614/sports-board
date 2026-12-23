@@ -339,7 +339,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   game, live and not in intermission (the landing keeps a power play's `situation` through the break). **The Amerks have no `pp`** (always null): it would
   need extra HockeyTech calls, and home games refresh only every 5 min. Away games carry `ppc` instead (below).
 - `sog` (shots on goal, additive; older boards ignore it): Sabres from the landing team blocks (current game, live, also between
-  periods, and once it is `FINAL` / `OFF` for the post-game hold, 8.5); Amerks from the gc-clock `shots_on_goal` summed over
+  periods, and once it is `OVER` / `FINAL` / `OFF` for the post-game hold, 8.5); Amerks from the gc-clock `shots_on_goal` summed over
   periods (away games, which carry live detail; also at the final). Pre-game and home Amerks games give `sog: null`. The ESPN
   fallback and the amerks.com web fallback give `sog: null`. Missing or non-numeric shots give null.
 - `perSum` (intermission period summary, additive, present only while `brk` is true, else null): the period that just ended,
