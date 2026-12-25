@@ -181,3 +181,18 @@ constexpr uint32_t HK_OPP_GOAL_MS = 5000;       // 5.2 / 8.4 the "<ABBR> GOAL" l
 // a period change, the game leaving live play, or one of these limits from the sample that started it.
 constexpr int AHL_PP_GAME_S = 120;              // game clock elapsed since the trigger's (stale) game clock: a minor's length
 constexpr uint32_t AHL_PP_WALL_MS = 210000;     // wall time since the trigger (3.5 min)
+// Panel self-heal (SPEC section 9, from the Bills Board): the panel has gone dark while the controller kept running. Every PANEL_REINIT_MS
+// the display is fully restarted (panel object torn down and rebuilt: FM6126A init, LCD_CAM + GDMA setup, frame
+// buffers) and the current frame redrawn. Deferred while a celebration animation plays or an OTA download/flash
+// write runs. Dark for well under 100 ms (bench: serial i prints it). 0 = off.
+constexpr uint32_t PANEL_REINIT_MS = 5UL * 60 * 1000;
+// Cheap hardware health check (LCD_CAM running, clock on, HUB75 pins still routed to the LCD signals), every
+// PANEL_HEALTH_CHECK_MS. PANEL_HEALTH_FAILS failed checks in a row = restart now (not deferred for animations: the
+// panel is already dark), at most once per PANEL_HEALTH_MIN_GAP_MS; never during OTA.
+constexpr uint32_t PANEL_HEALTH_CHECK_MS = 1000;
+constexpr int PANEL_HEALTH_FAILS = 2;
+constexpr uint32_t PANEL_HEALTH_MIN_GAP_MS = 60UL * 1000;
+// A rebuild frees and re-allocates ~35 KB of internal DMA RAM. Below these (measured before the teardown) the restart
+// is done in place instead (no allocation: DMA stop/start, FM6126A init, control bits rebuilt).
+constexpr uint32_t PANEL_REBUILD_MIN_FREE = 48UL * 1024;
+constexpr uint32_t PANEL_REBUILD_MIN_BLOCK = 16UL * 1024;

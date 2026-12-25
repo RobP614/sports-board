@@ -76,7 +76,7 @@ static void handleCmd() {
   if (!webCmdAllowed(c.c_str(), c.length())) {
     const char *why = c.length() == 0              ? "empty command (form field c)"
                       : c.length() > WEB_CMD_MAX   ? "too long (max 127 characters)"
-                                                   : "not allowed from the web (unknown, or W/P/H, which are USB only)";
+                                                   : "not allowed from the web (unknown, or W/P/H/J, which are USB only)";
     server.send(400, "text/plain", why);
     return;
   }

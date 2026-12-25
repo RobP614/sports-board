@@ -44,7 +44,20 @@ static void test_webcmd_rejects_bad_input() {
   TEST_ASSERT_FALSE(allowed("Wipe"));
 }
 
+// Panel self-heal: i, I <n>, k and the self-healing K fault from the page; the J fault (dark for up to 5 min) is USB only.
+static void test_web_cmd_panel_restart() {
+  TEST_ASSERT_TRUE(allowed("i"));
+  TEST_ASSERT_TRUE(allowed("k"));
+  TEST_ASSERT_TRUE(allowed("K"));
+  TEST_ASSERT_TRUE(allowed("I"));
+  TEST_ASSERT_TRUE(allowed("I 500"));
+  TEST_ASSERT_FALSE(allowed("J"));
+  TEST_ASSERT_FALSE(allowed("i 5"));
+  TEST_ASSERT_FALSE(allowed("I500"));
+}
+
 void runWebCmdTests() {
+  RUN_TEST(test_web_cmd_panel_restart);
   RUN_TEST(test_webcmd_allows_single_keys);
   RUN_TEST(test_webcmd_allows_line_cmds);
   RUN_TEST(test_webcmd_rejects_dangerous);

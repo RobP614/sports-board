@@ -563,6 +563,15 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 - **Watchdog:** 30 s task WDT over loop, poll and OTA tasks; long blocking calls leave the WDT and are supervised (abort after 75 s).
 - **Safe mode:** 3 abnormal resets in 10 min -> static `SPORTS` / `BOARD` screen, WiFi/poll/OTA still run; ends after 30 min of clean uptime.
 - **Offline:** last screen stays; after 2 min NO INTERNET; a live game with no good poll for 3 min hides its clock.
+- **Panel self-heal:** the panel has gone dark while the controller kept running (cause unproven: FM6126A driver
+  registers, or the LCD_CAM/GDMA output path). Every 5 minutes (`PANEL_REINIT_MS`) the display is fully restarted: the
+  panel object is torn down (frame buffers, DMA descriptors and GDMA channel freed, LCD_CAM clock-gated) and rebuilt
+  (FM6126A init, LCD_CAM + GDMA setup), then the current frame is redrawn; dark for well under 100 ms. It is deferred while a
+  celebration animation plays and never runs during an OTA download/flash write. A register health check every second
+  (LCD_CAM clocked and transmitting, every HUB75 pin still routed to its LCD signal) restarts at once after 2 failures in
+  a row (at most once a minute). If internal DMA memory is low the restart is done in place, without allocating.
+  Serial `i` restarts now, `I <n>` runs n back to back and prints the free heap before/after, `k` runs the health check. The same rules as the Bills Board (2026-12-24); every
+  team's animations defer it. All drawing, serial and web commands run in the loop task, so nothing draws during a restart.
 - **Soak stats:** serial `S` plus a compact log line every 10 min.
 - **Demo mode:** compile flag/serial command cycles every screen and animation with fixture data, including scripted overlap evenings.
 - **Boot priming:** first good poll after boot records event ids only (8.4).

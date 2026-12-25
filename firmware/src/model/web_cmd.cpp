@@ -2,8 +2,8 @@
 
 #include <string.h>
 
-static const char SINGLE_KEYS[] = "sSvrEdnptw+-cxh";   // handleChar commands the page may send
-static const char LINE_CMDS[] = "mauD";                 // handleLine commands
+static const char SINGLE_KEYS[] = "sSvrEdnptw+-cxhikK";   // handleChar commands the page may send
+static const char LINE_CMDS[] = "mauDI";                 // handleLine commands
 
 bool webCmdAllowed(const char *line, size_t len) {
   if (!line || len == 0 || len > WEB_CMD_MAX) return false;
