@@ -764,7 +764,7 @@ static void runDemo(uint32_t now) {
 // live), faded in over ~2 s.
 static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
   if (override_ != Override::None || manualBrightness) return;
-  const uint8_t target = brightnessForEpoch(epoch, liveEarly);
+  const uint8_t target = brightnessForEpoch(Settings(), epoch, liveEarly);
   if (!faderStarted) {   // first pass: no fade
     fader.begin(target);
     faderStarted = true;

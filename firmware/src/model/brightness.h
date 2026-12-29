@@ -3,13 +3,17 @@
 #include <stdint.h>
 
 #include "localtime.h"
+#include "settings.h"
 
-// Brightness target for an Eastern wall-clock time (SPEC 8.7): BRIGHTNESS_NIGHT from 22:00 until 07:00,
-// BRIGHTNESS_DAY otherwise, and BRIGHTNESS_DAY always while `liveEarly` (PhaseTracker::liveEarly: some LIVE game
-// that started before 21:30 ET, or whose start is unknown). Never above BRIGHTNESS_CAP.
-uint8_t brightnessFor(const LocalTime &t, bool liveEarly);
-// Same from an epoch; epoch 0 (clock not known yet) counts as day.
-uint8_t brightnessForEpoch(int64_t epoch, bool liveEarly);
+// Percent of BRIGHTNESS_CAP to a panel value: round(cap * pct / 100), pct clamped to 10..100 first.
+uint8_t pctToLevel(int pct);
+
+// Brightness target for a local wall-clock time (SPEC 8.7): the day level from dayStart up to nightStart (wrapping
+// midnight; equal times mean day always), else the night level. With stayBright on, the day level always while
+// `liveEarly` (PhaseTracker::liveEarly: some LIVE game that started before 21:30, or whose start is unknown).
+uint8_t brightnessFor(const Settings &s, const LocalTime &t, bool liveEarly);
+// Same from an epoch, in the board's zone; epoch 0 (clock not known yet) gives the day level.
+uint8_t brightnessForEpoch(const Settings &s, int64_t epoch, bool liveEarly);
 
 // Linear fade between targets over BRIGHTNESS_FADE_MS. Call update() every loop with the current target.
 class BrightnessFader {

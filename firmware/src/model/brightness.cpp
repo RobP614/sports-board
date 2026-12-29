@@ -7,15 +7,24 @@ static uint8_t capped(int v) {
   return v > BRIGHTNESS_CAP ? BRIGHTNESS_CAP : (uint8_t)v;
 }
 
-uint8_t brightnessFor(const LocalTime &t, bool liveEarly) {
-  if (liveEarly) return capped(BRIGHTNESS_DAY);
-  const bool night = t.hour >= NIGHT_START_HOUR || t.hour < NIGHT_END_HOUR;
-  return capped(night ? BRIGHTNESS_NIGHT : BRIGHTNESS_DAY);
+uint8_t pctToLevel(int pct) {
+  if (pct < 10) pct = 10;
+  if (pct > 100) pct = 100;
+  return (uint8_t)((BRIGHTNESS_CAP * pct + 50) / 100);
+}
+static_assert((BRIGHTNESS_CAP * 90 + 50) / 100 == BRIGHTNESS_DAY && (BRIGHTNESS_CAP * 33 + 50) / 100 == BRIGHTNESS_NIGHT,
+              "the default percentages (settings.h) must give the default levels (config.h)");
+
+uint8_t brightnessFor(const Settings &s, const LocalTime &t, bool liveEarly) {
+  if (liveEarly && s.stayBright) return pctToLevel(s.dayPct);
+  const int m = t.hour * 60 + t.minute, from = s.dayStartMin, to = s.nightStartMin;
+  const bool day = from == to || (from < to ? (m >= from && m < to) : (m >= from || m < to));
+  return pctToLevel(day ? s.dayPct : s.nightPct);
 }
 
-uint8_t brightnessForEpoch(int64_t epoch, bool liveEarly) {
-  if (epoch <= 0) return capped(BRIGHTNESS_DAY);
-  return brightnessFor(toLocal(epoch), liveEarly);
+uint8_t brightnessForEpoch(const Settings &s, int64_t epoch, bool liveEarly) {
+  if (epoch <= 0) return pctToLevel(s.dayPct);
+  return brightnessFor(s, toLocal(epoch), liveEarly);
 }
 
 void BrightnessFader::jumpTo(uint8_t value) {

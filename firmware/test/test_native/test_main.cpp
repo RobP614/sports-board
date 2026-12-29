@@ -31,6 +31,7 @@
 #include "model/phase.h"
 #include "model/relay_url.h"
 #include "model/semver.h"
+#include "model/settings.h"
 #include "model/soak_stats.h"
 #include "model/team_style.h"
 #include "model/wifi_watch.h"
@@ -45,11 +46,16 @@ void runRingLogTests();   // test_ring_log.cpp
 void runWebCmdTests();    // test_web_cmd.cpp
 void runAhlPpTests();     // test_ahl_pp.cpp
 void runLocaltimeTests(); // test_localtime.cpp
+void runSettingsTests();  // test_settings.cpp
 
 void setUp() {}
 void tearDown() {}
 
 // ------------------------------------------------------------------ helpers
+// The brightness schedule takes the settings now; the tests below check it with the defaults.
+static uint8_t brightnessFor(const LocalTime &t, bool liveEarly) { return brightnessFor(Settings(), t, liveEarly); }
+static uint8_t brightnessForEpoch(int64_t epoch, bool liveEarly) { return brightnessForEpoch(Settings(), epoch, liveEarly); }
+
 static void assertFrameEquals(const uint8_t *expected, const Frame &f, const char *name) {
   int diffs = 0;
   char first[200] = "";   // first differing pixels, shown in the failure message
@@ -8266,5 +8272,6 @@ int main() {
   runWebCmdTests();
   runAhlPpTests();
   runLocaltimeTests();
+  runSettingsTests();
   return UNITY_END();
 }
