@@ -14,6 +14,7 @@
 #include "console.h"
 #include "display.h"
 #include "health.h"
+#include "model/address_timer.h"
 #include "model/bills_state.h"
 #include "model/brightness.h"
 #include "model/demo.h"
@@ -56,6 +57,28 @@ static uint32_t lastOnlineMs = 0;
 static BrightnessFader fader;
 static bool faderStarted = false;
 static bool manualBrightness = false;
+
+// Address screen: a short BOOT press, or the first join of a WiFi network.
+static AddressTimer addressTimer;
+static bool joinAddress = false;   // up or waiting because of a first join, which is not marked as shown yet
+
+// Once per loop pass, whatever is on the panel. true = the address was drawn into `frame` instead of the normal screen.
+static bool drawAddress(bool blocked) {
+  if (netTakeShortPress()) addressTimer.press();
+  if (netTakeFirstJoin()) {
+    addressTimer.joined();
+    joinAddress = true;
+  }
+  if (!addressTimer.update(blocked, millis())) return false;
+  if (joinAddress) {
+    joinAddress = false;
+    netFirstJoinShown();
+  }
+  char ip[16];
+  netLocalIp(ip, sizeof ip);
+  screenAddress(frame, ip);
+  return true;
+}
 
 // Last played event id per team in NVS (namespace "bb"; keys "evid" Bills (unchanged, so the saved id survives the
 // flash), "evid_s" Sabres, "evid_r" Amerks), so a reboot never replays the same event.
@@ -763,6 +786,7 @@ static void runDemo(uint32_t now) {
     if (pos.active) drawAnimation(pos, s, in, h);
     else done = true;
   }
+  drawAddress(step.anim != AnimId::None);
   presentIfChanged();
   if (done) demoGoto(demoIdx + 1);
 }
@@ -849,7 +873,7 @@ static void drawNormal() {
     // mock left by "m live" before the first good poll, which must never reach the queue or NVS (M4).
     applyAutoBrightness(ms, now, false);
     slotClock.update(Card(), false, ms);   // no card on screen
-    renderScreen(frame, sk, noBlock, sys);
+    if (!drawAddress(false)) renderScreen(frame, sk, noBlock, sys);
     presentIfChanged();
     return;
   }
@@ -895,9 +919,11 @@ static void drawNormal() {
   applyAutoBrightness(ms, now, tracker.liveEarly(now));
 
   const AnimPos pos = player.position(ms);
-  // The card drawn this loop (None under a system screen or an animation): its slot start drives the intermission cycle.
+  const bool address = drawAddress(pos.active);
+  // The card drawn this loop (None under a system screen, the address or an animation): its slot start drives the
+  // intermission cycle.
   Card drawn;
-  if (sk == ScreenKind::Splash && !pos.active) {
+  if (sk == ScreenKind::Splash && !pos.active && !address) {
     if (holding) {
       drawn.kind = CardKind::Peek;
       drawn.team = holdTeam;
@@ -906,7 +932,9 @@ static void drawNormal() {
     }
   }
   slotClock.update(drawn, drawn.kind != CardKind::None && tracker.view(drawn.team).brk, ms);
-  if (sk != ScreenKind::Splash) {
+  if (address) {
+    // already in `frame`
+  } else if (sk != ScreenKind::Splash) {
     renderScreen(frame, sk, noBlock, sys);
   } else if (pos.active) {
     // Bills tails are drawn from the Bills block; a hockey tail from its own team's real block (review I4).
@@ -971,10 +999,13 @@ void loop() {
   int otaPct = 0;
   const bool otaBusy = otaUpdating(&otaPct);
   if (otaBusy) {   // download in progress (own task): show the UPDATING screen
+    drawAddress(true);   // waits until this is over
     screenUpdating(frame, otaPct);
     presentIfChanged();
   } else if (override_ == Override::None) {
     drawNormal();
+  } else {
+    drawAddress(true);   // a test screen is up
   }
   // Loop task only: serial and web commands run in this task too, so nothing can draw during a rebuild.
   panelSelfHeal(otaBusy || otaUpdating(nullptr));

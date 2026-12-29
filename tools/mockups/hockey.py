@@ -272,6 +272,19 @@ def sys_two_line(a, b, ca=BLUE, cb=WHT, bar=None):
     return cv
 
 
+def sys_address(ip):
+    """Short BOOT press: where to find the settings page. The address splits after its second dot."""
+    cv = Canvas()
+    title_bar(cv, "SETUP AT")
+    if ip:
+        a, b, c = ip.split(".", 2)
+        ctext(cv, f"{a}.{b}.", 12, YEL, B8)
+        ctext(cv, c, 22, YEL, B8)
+    else:
+        ctext(cv, "NO WIFI", 17, YEL, B8)
+    return cv
+
+
 def _band(cv, oy, t_bar, abbr, text, pipe, opp_bg, dots=False):
     cv.rect(0, oy, 31, oy + 9, dim(t_bar, HEADER_DIM))
     cv.rect(32, oy, 63, oy + 9, R.opp_dim(opp_bg, HEADER_DIM))
@@ -349,6 +362,9 @@ if __name__ == "__main__":
         ("card_scores", rows_card([("AMERKS", RED, "2-1", WHT), ("BILLS", BLUE, "21-17", WHT), ("SABRES", SGOLD, "3-2", GRN)])),
         ("sys_wifi", sys_two_line("SPORTS-", "BOARD", YEL, YEL, "JOIN WIFI")),
         ("sys_safe", sys_two_line("SPORTS", "BOARD", WHT, WHT)),
+        ("sys_address", sys_address("10.0.0.7")),
+        ("sys_address_long", sys_address("192.168.100.100")),
+        ("sys_address_nowifi", sys_address(None)),
     ]
     for n, cv in stills:
         R.save_still(n, cv)

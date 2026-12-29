@@ -54,6 +54,10 @@ constexpr uint32_t WIFI_RETRY_MS = 30UL * 1000;               // WiFi down: WiFi
 constexpr uint32_t WIFI_RESTART_AFTER_MS = 15UL * 60 * 1000;  // WiFi down this long: software restart
 constexpr uint32_t OFFLINE_SCREEN_MS = 2UL * 60 * 1000;   // show no_wifi after this long offline
 constexpr uint32_t BOOT_HOLD_MS = 5000;      // hold BOOT this long: erase WiFi + reboot into the portal
+constexpr uint32_t BOOT_SHORT_MAX_MS = 1000; // released before this: a short press, the address screen
+constexpr uint32_t BOOT_DEBOUNCE_MS = 30;    // shorter than this: contact bounce
+constexpr uint32_t ADDRESS_PRESS_MS = 20000; // the address screen after a short press ...
+constexpr uint32_t ADDRESS_JOIN_MS = 60000;  // ... and once after the first join of a WiFi network
 constexpr uint32_t LIVE_CLOCK_MS = 4000;     // live screen: clock line, then ...
 constexpr uint32_t LIVE_DOWN_MS = 2000;      // ... down line (only when dd is non-empty)
 // Stoppage (relay "brk": TV break, timeout, two-minute warning, end of quarter): the clock line LIVE_CLOCK_MS, then the

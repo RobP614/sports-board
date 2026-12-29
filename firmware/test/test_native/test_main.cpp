@@ -12,7 +12,9 @@
 #include "config.h"
 #include "gen/anims_gen.h"
 #include "model/bills_state.h"
+#include "model/address_timer.h"
 #include "model/block_guard.h"
+#include "model/boot_button.h"
 #include "model/board_merge.h"
 #include "model/brightness.h"
 #include "model/crash_guard.h"
@@ -210,6 +212,126 @@ static void test_no_wifi() {
   Frame f;
   renderScreen(f, ScreenKind::NoWifi, BillsState(), SelectInput());
   assertFrameEquals(EXPECTED_no_wifi, f, "no_wifi");
+}
+
+// ------------------------------------------------------------------ address screen (short BOOT press)
+static void test_address_screen() {
+  Frame f;
+  screenAddress(f, "10.0.0.7");
+  assertFrameEquals(EXPECTED_sys_address, f, "sys_address");
+  screenAddress(f, "192.168.100.100");
+  assertFrameEquals(EXPECTED_sys_address_long, f, "sys_address_long");
+  for (const char *none : {"", "0.0.0.0", "10.0", "nonsense", (const char *)nullptr}) {
+    screenAddress(f, none);
+    assertFrameEquals(EXPECTED_sys_address_nowifi, f, none ? none : "null");
+  }
+}
+
+using BootEvent = BootButton::Event;
+
+// Down at `t0`, up `heldMs` later, polled every `step` ms: the events seen, in order.
+static int pressEvents(BootButton &b, uint32_t t0, uint32_t heldMs, uint32_t step, BootEvent *out, int max) {
+  int n = 0;
+  const auto see = [&](bool down, uint32_t t) {
+    const BootEvent e = b.update(down, t);
+    if (e != BootEvent::None && n < max) out[n++] = e;
+  };
+  for (uint32_t el = 0; el < heldMs; el += step) see(true, t0 + el);
+  see(false, t0 + heldMs);
+  see(false, t0 + heldMs + step);
+  return n;
+}
+
+static void test_boot_button_lengths() {
+  static const struct { uint32_t held; BootEvent want; } rows[] = {
+      {1, BootEvent::None},     {29, BootEvent::None},    {30, BootEvent::Short},  {200, BootEvent::Short},
+      {999, BootEvent::Short},  {1000, BootEvent::None},  {4999, BootEvent::None}, {5001, BootEvent::Hold},
+      {20000, BootEvent::Hold}};
+  for (const uint32_t t0 : {0u, 100u, 0xFFFFFFF0u})   // also across the millis() wrap
+    for (const auto &r : rows) {
+      BootButton b;
+      BootEvent got[4] = {};
+      char msg[40];
+      snprintf(msg, sizeof msg, "held %u from %u", (unsigned)r.held, (unsigned)t0);
+      const int n = pressEvents(b, t0, r.held, 1, got, 4);
+      TEST_ASSERT_EQUAL_MESSAGE(r.want == BootEvent::None ? 0 : 1, n, msg);   // a hold fires once and is no short press
+      if (n) TEST_ASSERT_TRUE_MESSAGE(got[0] == r.want, msg);
+    }
+}
+
+static void test_boot_button_hold_fires_at_5000() {
+  BootButton b;
+  TEST_ASSERT_TRUE(b.update(true, 1000) == BootEvent::None);
+  TEST_ASSERT_TRUE(b.update(true, 1000 + BOOT_HOLD_MS - 1) == BootEvent::None);
+  TEST_ASSERT_TRUE(b.update(true, 1000 + BOOT_HOLD_MS) == BootEvent::Hold);   // while still down
+  TEST_ASSERT_TRUE(b.update(true, 1000 + 2 * BOOT_HOLD_MS) == BootEvent::None);
+  TEST_ASSERT_TRUE(b.update(false, 1000 + 3 * BOOT_HOLD_MS) == BootEvent::None);
+  // the next press starts from nothing
+  b.update(true, 50000);
+  TEST_ASSERT_TRUE(b.update(false, 50200) == BootEvent::Short);
+}
+
+static void test_boot_button_bounce() {
+  BootButton b;
+  int shorts = 0;
+  const auto see = [&](bool down, uint32_t t) { shorts += b.update(down, t) == BootEvent::Short; };
+  see(false, 0);
+  see(true, 100);    // contacts bouncing on the way down ...
+  see(false, 103);
+  see(true, 106);
+  see(false, 109);
+  see(true, 112);
+  TEST_ASSERT_EQUAL(0, shorts);
+  see(true, 200);
+  see(false, 300);   // ... and on the way up
+  see(true, 303);
+  see(false, 306);
+  see(false, 400);
+  TEST_ASSERT_EQUAL(1, shorts);
+}
+
+static void test_address_timer_press() {
+  AddressTimer a;
+  TEST_ASSERT_FALSE(a.update(false, 0));
+  a.press();
+  TEST_ASSERT_TRUE(a.update(false, 1000));
+  TEST_ASSERT_TRUE(a.update(false, 20999));
+  TEST_ASSERT_FALSE(a.update(false, 21000));
+  TEST_ASSERT_FALSE(a.update(false, 21001));
+  a.press();                                    // a second press closes it
+  TEST_ASSERT_TRUE(a.update(false, 30000));
+  a.press();
+  TEST_ASSERT_FALSE(a.update(false, 30010));
+  a.press();                                    // and a third opens it again, for the full time
+  TEST_ASSERT_TRUE(a.update(false, 31000));
+  TEST_ASSERT_TRUE(a.update(false, 50999));
+  TEST_ASSERT_FALSE(a.update(false, 51000));
+}
+
+static void test_address_timer_first_join() {
+  AddressTimer a;
+  a.joined();
+  TEST_ASSERT_TRUE(a.update(false, 0xFFFFFF00u));            // across the millis() wrap
+  TEST_ASSERT_TRUE(a.update(false, 0xFFFFFF00u + 59999u));
+  TEST_ASSERT_FALSE(a.update(false, 0xFFFFFF00u + 60000u));
+}
+
+static void test_address_timer_waits_for_celebration() {
+  AddressTimer a;
+  a.press();
+  TEST_ASSERT_FALSE(a.update(true, 1000));    // a celebration (or UPDATING) is up: wait, the 20 s have not begun
+  TEST_ASSERT_FALSE(a.update(true, 9000));
+  TEST_ASSERT_TRUE(a.update(false, 9100));
+  TEST_ASSERT_FALSE(a.update(true, 15000));   // one starts while it shows: it takes the screen, the timer runs on
+  TEST_ASSERT_TRUE(a.update(false, 20000));
+  TEST_ASSERT_TRUE(a.update(false, 29099));
+  TEST_ASSERT_FALSE(a.update(false, 29100));
+  a.press();
+  TEST_ASSERT_TRUE(a.update(false, 40000));
+  TEST_ASSERT_FALSE(a.update(true, 61000));   // over while the celebration was up
+  TEST_ASSERT_FALSE(a.update(false, 61001));
+  a.press();                                  // so this one opens it
+  TEST_ASSERT_TRUE(a.update(false, 62000));
 }
 
 // Every relay body must render (all selector outcomes, several clocks/phases) without crashing.
@@ -7998,6 +8120,13 @@ int main() {
   RUN_TEST(test_final_loss);
   RUN_TEST(test_wifi_setup);
   RUN_TEST(test_no_wifi);
+  RUN_TEST(test_address_screen);
+  RUN_TEST(test_boot_button_lengths);
+  RUN_TEST(test_boot_button_hold_fires_at_5000);
+  RUN_TEST(test_boot_button_bounce);
+  RUN_TEST(test_address_timer_press);
+  RUN_TEST(test_address_timer_first_join);
+  RUN_TEST(test_address_timer_waits_for_celebration);
   RUN_TEST(test_render_every_relay_case);
   RUN_TEST(test_next_game);
   RUN_TEST(test_next_game_one_day_label);

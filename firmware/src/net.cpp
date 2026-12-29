@@ -11,6 +11,7 @@
 
 #include "config.h"
 #include "console.h"
+#include "model/boot_button.h"
 #include "model/localtime.h"
 #include "model/wifi_watch.h"
 #include "pins.h"
@@ -23,7 +24,10 @@ static volatile bool ntpSynced = false;
 static bool relayClockSet = false;
 static uint32_t connectedSince = 0;   // millis() when the current connection started, 0 = not connected
 static uint32_t portalSuccessAt = 0;  // millis() when the portal flow got a connection, 0 = no
-static uint32_t bootDownSince = 0;
+static BootButton bootButton;
+static bool shortPress = false;       // waiting for netTakeShortPress
+static bool firstJoinMark = false;    // NVS "showip": the address of a newly joined network has not been shown yet
+static bool firstJoinTaken = false;
 static uint32_t beginMs = 0;          // millis() at netBegin()
 static WifiWatch wifiWatch;
 static bool verified = false;         // saved network has connected at least once (wrong-password guard)
@@ -59,14 +63,26 @@ static void storeVerified(const String &ssid) {
   Preferences p;
   p.begin("bb", false);
   p.putString("okssid", ssid);
+  p.putBool("showip", true);
   p.end();
+  firstJoinMark = true;
+  firstJoinTaken = false;
 }
 
 static void clearVerified() {
   Preferences p;
   p.begin("bb", false);
   p.remove("okssid");
+  p.remove("showip");
   p.end();
+}
+
+static bool loadFirstJoinMark() {
+  Preferences p;
+  p.begin("bb", false);
+  const bool on = p.isKey("showip") && p.getBool("showip", false);
+  p.end();
+  return on;
 }
 
 static void startPortal() {
@@ -102,6 +118,7 @@ void netBegin() {
   beginMs = millis();
   if (netHasSavedCredentials()) {
     verified = loadVerified();
+    firstJoinMark = verified && loadFirstJoinMark();
     Con.printf("WiFi: connecting with saved credentials (background), verified=%d\n", (int)verified);
     WiFi.begin();   // uses the stored network; never opens the portal on its own
   } else {
@@ -112,6 +129,31 @@ void netBegin() {
 bool netPortalOpen() { return portalOpen; }
 bool netConnected() { return WiFi.status() == WL_CONNECTED; }
 uint32_t netConnectedForMs() { return connectedSince ? millis() - connectedSince : 0; }
+bool netTakeShortPress() {
+  const bool p = shortPress;
+  shortPress = false;
+  return p;
+}
+
+bool netTakeFirstJoin() {
+  if (!firstJoinMark || firstJoinTaken || portalOpen || !connectedSince) return false;
+  firstJoinTaken = true;
+  return true;
+}
+
+void netFirstJoinShown() {
+  if (!firstJoinMark) return;
+  firstJoinMark = false;
+  Preferences p;
+  p.begin("bb", false);
+  p.remove("showip");
+  p.end();
+}
+
+void netLocalIp(char *out, size_t size) {
+  snprintf(out, size, "%s", netConnected() ? WiFi.localIP().toString().c_str() : "");
+}
+
 bool netNtpSynced() { return ntpSynced; }
 bool netClockPlausible() { return time(nullptr) >= PLAUSIBLE_EPOCH; }
 
@@ -135,12 +177,11 @@ void netEraseAndReboot() {
 void netLoop() {
   const uint32_t now = millis();
 
-  // ---- BOOT held 5 s: forget WiFi and reboot into the portal
-  if (digitalRead(PIN_BOOT_BUTTON) == LOW) {
-    if (!bootDownSince) bootDownSince = now ? now : 1;
-    else if (now - bootDownSince >= BOOT_HOLD_MS) netEraseAndReboot();
-  } else {
-    bootDownSince = 0;
+  // ---- BOOT: a short press shows the address, held 5 s forgets WiFi and reboots into the portal
+  switch (bootButton.update(digitalRead(PIN_BOOT_BUTTON) == LOW, now)) {
+    case BootButton::Event::Short: shortPress = true; break;
+    case BootButton::Event::Hold: netEraseAndReboot(); break;
+    case BootButton::Event::None: break;
   }
 
   // ---- connection bookkeeping + clock

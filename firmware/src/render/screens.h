@@ -52,6 +52,9 @@ void screenHalftime(Frame &f, const BillsState &s);
 void screenFinal(Frame &f, const BillsState &s);   // W/L chosen from the scores
 void screenWifiSetup(Frame &f);
 void screenNoWifi(Frame &f);
+// Where the settings page is (short BOOT press): "SETUP AT", then the address split after its second dot. "NO WIFI" for
+// null, "", "0.0.0.0" or anything that is not an address.
+void screenAddress(Frame &f, const char *ip);
 void screenSplash(Frame &f);                        // before the first good poll
 void screenSafeMode(Frame &f);                      // crash fallback: static "SPORTS" / "BOARD" with a tri-color divider
 // OTA download (render.py updating()): title bar "UPDATING", B12 percent, 4-px progress bar (x2-61, y25-28).

@@ -249,6 +249,21 @@ void screenWifiSetup(Frame &f) {
   drawTextCentered(f, "BOARD", 22, COLOR_YELLOW);
 }
 
+void screenAddress(Frame &f, const char *ip) {
+  f.clear();
+  drawTitleBar(f, "SETUP AT", COLOR_BLUE);
+  const char *split = ip ? strchr(ip, '.') : nullptr;
+  if (split) split = strchr(split + 1, '.');
+  char head[9];   // "192.168."
+  if (!split || !strcmp(ip, "0.0.0.0") || (size_t)(split + 1 - ip) >= sizeof head) {
+    drawTextCentered(f, "NO WIFI", 17, COLOR_YELLOW);
+    return;
+  }
+  snprintf(head, sizeof head, "%.*s", (int)(split + 1 - ip), ip);
+  drawTextCentered(f, head, 12, COLOR_YELLOW);
+  drawTextCentered(f, split + 1, 22, COLOR_YELLOW);
+}
+
 void screenNoWifi(Frame &f) {
   f.clear();
   drawTextCentered(f, "NO", 2, COLOR_AMBER);

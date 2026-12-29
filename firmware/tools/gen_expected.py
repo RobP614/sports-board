@@ -14,10 +14,13 @@ RAW = os.path.normpath(os.path.join(HERE, "..", "..", "assets", "mockups", "raw"
 RAW_BILLS = os.path.join(RAW, "bills")  # Bills screens/animations; the SPORTS system screens live in RAW itself
 OUT = os.path.normpath(os.path.join(HERE, "..", "test", "gen", "expected_frames.h"))
 NAMES = ["live", "live_down", "live_brk_tv", "live_brk_to_buf", "live_brk_to_opp", "live_brk_2min", "live_brk_end1", "halftime", "final_win", "final_loss", "next_game", "next_game_time", "next_game_tv",
-         "next_game_cd2_lt24", "next_game_cd2_13d", "next_game_vs_chi", "next_game_at_wsh", "gameday", "gameday_away", "offseason", "wifi_setup", "no_wifi", "safe_mode", "updating_50"]
+         "next_game_cd2_lt24", "next_game_cd2_13d", "next_game_vs_chi", "next_game_at_wsh", "gameday", "gameday_away", "offseason", "wifi_setup", "no_wifi", "safe_mode", "updating_50",
+         "sys_address", "sys_address_long", "sys_address_nowifi"]
 # C identifier -> PNG path for mockups that live directly in raw/ (everything else is a Bills mockup in raw/bills/).
 # The SPORTS-BOARD system screens come from raw/sys_*.png (identifiers are kept so the tests do not change).
-RAW_PNGS = {"wifi_setup": os.path.join(RAW, "sys_wifi.png"), "safe_mode": os.path.join(RAW, "sys_safe.png")}
+RAW_PNGS = {"wifi_setup": os.path.join(RAW, "sys_wifi.png"), "safe_mode": os.path.join(RAW, "sys_safe.png"),
+            "sys_address": os.path.join(RAW, "sys_address.png"), "sys_address_long": os.path.join(RAW, "sys_address_long.png"),
+            "sys_address_nowifi": os.path.join(RAW, "sys_address_nowifi.png")}
 # Hockey screens (tools/mockups/hockey.py): PNGs live directly in raw/, identifier = file name.
 HOCKEY_NAMES = ["hk_live_sabres", "hk_live_amerks", "hk_live_amerks_worst", "hk_live_amerks_2digit", "hk_pp_us_clock", "hk_pp_us_alt", "hk_pk_alt", "hk_pp_amerks_alt", "hk_pp_noclock", "hk_sog",
                 "hk_int_end", "hk_int_clock", "hk_sum_period", "hk_sum_game", "hk_sum_period_goals", "hk_sum_game_roc", "hk_shootout", "hk_ot", "hk_scorer", "hk_scorer_long", "hk_opp_goal",
