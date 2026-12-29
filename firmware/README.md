@@ -75,9 +75,10 @@ Good to know:
 - Polls `https://sports-board-relay.robp614.workers.dev/board` (`RELAY_URL` in `include/config.h`) over HTTPS
   with certificate checking (the Arduino core's built-in CA bundle) and reads the `bills` block. It obeys the relay's
   `poll` seconds (clamped 5 s to 6 h). Errors back off 10, 20, 40 ... 300 s and the last good data stays on screen.
-- Time: NTP (`EST5EDT`); if NTP is not reachable the clock is set from the relay's `ts`.
+- Time: NTP, in the time zone from the settings (default Eastern); if NTP is not reachable the clock is set from the
+  relay's `ts`. The relay's Eastern next-game day and time are rewritten in that zone.
 - Screens: live (quarter + clock for 4 s, then the down line for 2 s), halftime, final win / loss
-  (held until 06:00 Eastern the day after the game ended), next game, game day, off-season clock,
+  (held until 06:00 the day after the game ended), next game, game day, off-season clock,
   JOIN WIFI, NO INTERNET, and the crash-fallback SAFE MODE screen. Football shows the team with the ball, timeouts
   come from the relay.
 - Red zone (`redzone` true): the red rails stay on and the bottom line alternates the red "RED ZONE" bar (0.7 s)
@@ -92,14 +93,27 @@ Good to know:
   drawn from the current data for the same duration, not stored.
 - Mock fixtures (`m <name>`) trigger animations too (handy for testing) but never write the stored id; the same
   mock event plays once until `m live` (use `a <type>` to replay on demand).
-- Idle screens (state `pre` / `none`, all by Eastern local time): kickoff within 21 days and not game day shows the
+- Idle screens (state `pre` / `none`, all by the board's local time): kickoff within 21 days and not game day shows the
   next-game countdown ("2 DAYS", under 24 h "14:05:33", bottom line rotating day / time / "ON <tv>" every 3 s)
   for 20 s, then the "GO BILLS" + 12-hour clock screen for 10 s, repeating. From 08:00 on the kickoff date it
   shows the GAME DAY countdown only (it stays at 0:00:00 while the relay still says `pre`). With no next game, or
   one more than 21 days away, it shows the clock screen only. The countdown ticks from the board's own clock
   (NTP, else the relay's `ts`), not from polls. The durations are `ROTATE_*` in `include/config.h`.
+- Settings page at `http://sports-board.local` (or the board's own name): brightness and its times, time zone, board
+  name, update check, reset, and a live picture of the panel. The API and storage are in SPEC section 9. The source is
+  `data/`, gzipped into the firmware at every build (`tools/gen_webassets.py`).
+- A short press of **BOOT** shows the board's address for 20 s (press again to close); the first join of a WiFi network
+  shows it once for 60 s.
 - Text must be upright with the panel power cables at the bottom; if it is upside down set
   `ROTATE_180 = true` in `include/config.h`.
+
+## Trying the settings page in a browser
+No board needed. From `firmware/`: `python3 -m http.server 8000 --bind 127.0.0.1`, then open
+<http://127.0.0.1:8000/webdev/>: the real page from `data/` with a mock board. Failure modes are in `webdev/README.md`.
+
+## Web command page (`/dev`)
+`http://<name>.local/dev` (not linked from the settings page) has buttons for the serial commands, a command box and a
+live copy of the console. `W`, `P`, `H` and `J` are USB only.
 
 ## Serial commands (115200)
 Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with Enter. Every card change prints `[<s>s] card <kind> <team> <dwell>s (<live|idle>, F=<team>)`.
@@ -124,6 +138,7 @@ Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with E
 | `w` | calibration: full-screen white at the calibration level (never above `BRIGHTNESS_CAP`) |
 | `+` / `-` | brightness +/- 8 (range 8..`BRIGHTNESS_CAP` in calibration, starts at 32); prints `brightness=<n> (<pct>%)`. Outside calibration it pauses automatic day/night dimming until `x` |
 | `c` | show the cap, the day / night values and the current brightness |
+| `C` | print the saved settings (JSON) |
 | `x` | exit calibration / test screen, restore day brightness and resume automatic day/night dimming |
 | `v` | version, channel, running partition, OTA state (`PENDING_VERIFY` / `VALID`), rollback gate, install-attempt count, last OTA check |
 | `u` + Enter | check for an update now (ignores the nightly schedule; still skips while a game is `in` or within 3 h of kickoff) |
@@ -142,9 +157,10 @@ with built-in sample data and needs no network, so it is the quickest check that
 right. Press `d` again to return to the real screens.
 
 ## Hardening
-- **Night dimming.** Day brightness = 81 (10% below the cap of 90); night (22:00-07:00 Eastern) = 30 (about 11.8%). While the relay
-  state is `in` (a live game, including overtime after 22:00) it stays at the day value. Changes fade over about 2 s; the
-  time is the board clock (NTP, else the relay `ts`); with no clock yet it uses the day value. Never above the cap.
+- **Night dimming.** By default day brightness = 81 (90% of the cap of 90) from 07:00 and night = 30 (33%) from 22:00,
+  board time; levels and times are settings. With "stay bright during games" on (default), a live game that started before
+  21:30 keeps the day value. Changes fade over about 2 s; the time is the board clock (NTP, else the relay `ts`); with no
+  clock yet it uses the day value. Never above the cap. Safe mode uses the defaults (SPEC 8.7, 9).
 - **Task watchdog (30 s).** The loop task, the relay poll task and the OTA task are subscribed to the ESP-IDF task watchdog
   (`src/watchdog.*`); a task that does not check in for 30 s causes a panic reset. Long blocking network/flash calls
   (DNS + TLS + HTTP in the poller, the manifest fetch, the OTA connect and flash erase) cannot feed the watchdog from inside
@@ -178,24 +194,28 @@ Do not raise it without measuring.
    cap: to test above it, temporarily raise `CAL_MAX` in `include/config.h`, only while watching the meter.)
 3. Take the highest `brightness=<n>` that stayed under 2.5 A with full white, and set
    `BRIGHTNESS_CAP` to it (a bit lower for margin), then update the comment with the measured value.
-   `BRIGHTNESS_DAY` is a fixed 81 (10% below the cap) and `BRIGHTNESS_NIGHT` a fixed 30 (about 11.8%), so check day is still at or below the cap.
+   Day and night levels are percentages of the cap (settings), so they follow it. `BRIGHTNESS_DAY` / `BRIGHTNESS_NIGHT`
+   must equal the default 90% / 33% of the cap (a `static_assert` in `model/brightness.cpp`): change them together.
 4. Rebuild and flash.
 
 ## Layout
 - `include/pins.h` - HUB75 pin map and its source (Waveshare demo, with commit SHA)
 - `include/colors.h` - SPEC section 6 colors
+- `data/` - the settings page (HTML, CSS, JavaScript); `webdev/` - mock board for trying it in a browser
 - `include/config.h` - brightness cap, orientation, relay URL, WiFi/NTP/poll and OTA constants (the version comes from `tools/version.py`)
 - `partitions_32mb.csv` - 32 MB flash table: nvs, otadata, two 8 MB OTA slots, coredump, ~15.9 MB `storage`
 - `tools/version.py` - PlatformIO pre-script: `-DFW_VERSION` from env `BB_VERSION` (default `LOCAL_VERSION`), `-DBB_FAIL_VALIDATION=1` from env `BB_FAIL_VALIDATION=1`
+- `tools/gen_webassets.py` - embeds `data/` into `src/gen/webassets_gen.*` (gitignored; run before every build and native test)
 - `src/gen/` - GENERATED fonts and animations (see "Generated files")
 - `src/render/` - portable renderer (no Arduino headers): `Frame`, text helpers, screens, animation decoder (`anim.*`)
 - `src/ota.*` - OTA task: nightly check, manifest, HTTPS download into the other slot with SHA-256, UPDATING progress, rollback gate (Arduino-only)
 - `src/watchdog.*` - task watchdog setup and `WdtBlocking`; `src/health.*` - reset reason, RTC crash record, soak stats (Arduino-only)
 - `src/model/crash_guard.*`, `brightness.*`, `block_guard.h`, `soak_stats.*` - portable safe-mode decision, night dimming + fader, blocked-task supervision, stats formatting (host-tested)
 - `src/model/ota_policy.*`, `src/model/semver.*` - portable OTA logic: manifest validation, should-update decision, schedule window, rollback gate, SemVer 2.0 precedence (host-tested)
-- `src/model/` - relay contract parser (`BillsState`, ArduinoJson), `relay_url.*` (`/board` and mock URLs), quarter/down-line text helpers, `eastern.*` (pure ET/DST conversion used by screen selection), `event_player.*` (which event animation plays, queueing, timeline, persisted-id logic; storage is injected) and `demo.*` (demo steps + sample data)
+- `src/model/` - relay contract parser (`BillsState`, ArduinoJson), `relay_url.*` (`/board` and mock URLs), quarter/down-line text helpers, `localtime.*` (the US time zones and pure local time / DST conversion), `settings.*` and `settings_api.*` (the settings document and `/api`), `boot_button.*`, `address_timer.h`, `event_player.*` (which event animation plays, queueing, timeline, persisted-id logic; storage is injected) and `demo.*` (demo steps + sample data)
 - `src/display.*` - HUB75 panel wrapper (double-buffered; `displayPresent(Frame)`)
-- `src/net.*` - WiFiManager portal, BOOT-5 s reset, NTP; `src/relay.*` - background poller task
+- `src/settings_store.*` - settings in NVS and brightness preview; `src/webctl.*` - web server: settings page, `/api`, `/dev`
+- `src/net.*` - WiFiManager portal, BOOT button, NTP; `src/relay.*` - background poller task
 - `src/main.cpp` - screen selection loop, animation playback (millis() timeline, double-buffered present), NVS id store, demo loop, serial commands
 - `src/mockview.cpp` - Phase 0 mock viewer (the `mockview` env only)
 - `test/test_native/` - host tests; `test/gen/` GENERATED by `tools/gen_expected.py`
@@ -214,9 +234,9 @@ will run CI that builds the `dev` and `rob` envs with `BB_VERSION=<tag without v
 When cutting a release, `LOCAL_VERSION` in `tools/version.py` should be kept in step (it only affects local builds).
 
 **What the board does today** (`src/ota.*`, `include/config.h`):
-- Checks nightly at 03:00 Eastern + 0-45 min. A download only starts right after a successful relay poll in the same
+- Checks nightly at 03:00 board time + 0-45 min. A download only starts right after a successful relay poll in the same
   cycle (the check forces a poll first); if that poll fails, or the network is down, the check is retried every 10 min
-  until 04:30 ET and then dropped for the night. It is also skipped (retried the next night) while a game is on or within
+  until 04:30 and then dropped for the night. It is also skipped (retried the next night) while a game is on or within
   3 h of kickoff. To try it now on the dev board: serial `u` then Enter (`u!` forces).
 - Downloads `firmware-<channel>.bin` over HTTPS into the *other* OTA slot, hashing it as it streams; if the SHA-256 does not
   match the manifest it throws the download away and keeps running (screen shows UPDATING meanwhile); otherwise it reboots

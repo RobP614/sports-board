@@ -34,7 +34,7 @@ Same as the Bills board; Rob has the parts.
 - Controller: Waveshare ESP32-S3-RGB-Matrix (ESP32-S3-WROOM-2, N32R16: 32 MB flash, 16 MB PSRAM), on the panel's HUB75 IN header.
 - Panel: Waveshare RGB-Matrix-P4-64x32, 1/16 scan. Text upright with panel power cables at the bottom.
 - Power: 5 V 3 A USB-C into POWER. **Brightness cap 90/255** (Waveshare demo value; no USB meter yet, so do not raise
-  without measuring). Day = 81 (10% below the cap), night = 30.
+  without measuring). Default day = 81 (90% of the cap), default night = 30 (33%); both are settings (8.7).
 - Pin map: copy from Bills `firmware/include/pins.h` (source recorded there: Waveshare official demo, repo
   `waveshareteam/ESP32-S3-RGB-Matrix`, commit `6e92fbe4f982d078150fa901fcc48e3f19b59313`,
   `example/arduino_v3.3.7/01_SimpleTestShapes/platforms/esp32s3/esp32s3-default-pins.hpp`; FM6126A driver, E = GPIO 9,
@@ -94,6 +94,7 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 | Goal animations | `goal_sabres.gif`, `goal_amerks.gif` |
 | Win animations | `win_sabres.gif`, `win_amerks.gif` |
 | System | `sys_wifi.png` (`JOIN WIFI`, SSID `SPORTS-BOARD`), `sys_safe.png`; NO INTERNET and UPDATING as Bills |
+| Address (9) | `sys_address.png`, `sys_address_long.png`, `sys_address_nowifi.png` |
 | Deferred, not in v1 | `card_lineup.png`, `card_scores.png` |
 
 **Bills stoppage labels** (`raw/bills/live_brk_{tv,to_buf,to_opp,2min,end1}.png`, from `render.py live_brk`, ported from
@@ -236,6 +237,9 @@ Time B12 white + B8 yellow AM/PM, bottom y29.
 
 **System:** WiFi setup `JOIN WIFI` / `SPORTS-` / `BOARD`; safe mode `SPORTS` / tri-color divider / `BOARD`; splash, NO INTERNET, UPDATING as Bills.
 
+**Address** (`sys_address*`): title bar `SETUP AT`, then the board's IP in YELLOW split after its second dot (`192.168.` at y12,
+the rest at y22); `NO WIFI` (y17) without an address. When it shows: 9.
+
 ## 6. Colors
 Bills palette unchanged: BLUE 0,72,235 · RED 235,20,45 · WHITE 235,235,235 · YELLOW 255,205,0 · AMBER 255,130,0 · GRAY 150,150,150 ·
 DGRAY 45,45,45 · GREEN 0,200,60 · BROWN 190,85,15. New: **SGOLD 255,180,0**, **SNAVY 0,45,200**. Opponent bars from the relay's
@@ -284,6 +288,8 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - Missing or wrongly typed fields get defaults; unknown fields are ignored (Bills parser rule).
 - The hockey next card renders from `next`, so it is correct in `post` too (then `next` is the following game).
 - The relay reports `post` for a finished game until 06:00 ET the next day, then `pre` for the next one.
+- The relay works in Eastern time whatever the board's zone: `next.day` / `next.time` are Eastern text, which the board
+  rewrites from `next.start` (Bills: `next.kickoff`) in its own zone (9, Time).
 - **`endTs`** (2026-12-06, Rob; additive, every block incl. Bills): when the game ended, epoch seconds, only in `post`, clamped
   to the relay's now (a fallback still ahead reads as now until it passes). The board times the post-game hold from it (8.5).
   Sources (stateless; FIELD_NOTES): **Bills** the summary's "End of Game" play `wallclock`, else the latest play's wallclock
@@ -431,6 +437,9 @@ without `now`, so every tagged release clears the switch.
 | `FINAL` | `state:post` until 06:00 next morning (`FINAL_UNTIL_HOUR`), counted from `endTs` when sent (a reboot or OTA never restarts it), else from when the board first saw `post`; **held** until `endTs` + 20 min (loss / tie) or + 45 min (win), 8.5 |
 
 A `LIVE` block stale > 3 minutes keeps its screen, hides the clock, and counts as `BREAK` for featuring (`LIVE_STALE_MS`).
+All hours and dates in this section are in the board's time zone (9). The relay still ends `post` at 06:00 ET, so west of
+Eastern a final card goes when the relay sends `pre`, before 06:00 local.
+
 Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (8.4) interrupt either.
 
 ### 8.2 Idle playlist (rebuilt each cycle)
@@ -512,10 +521,19 @@ game that night behaves as a single live game); then the final, held as in 8.5 (
 06:00. **No live screen, no animations, no WIN animation or replays.**
 
 ### 8.7 Night
-22:00-07:00 brightness 30, rotation continues, cap 90 unchanged. A live game keeps day brightness at night, with one exception: a game that
-starts at **21:30 ET or later** stays at night brightness after 22:00 (animations still play, dim).
+Settings (9), in the board's time zone:
+| Setting | Default | Range |
+|---|---|---|
+| `brightness.day` / `brightness.night` | 90 / 33 (panel 81 / 30) | 10-100, percent of the cap 90, rounded |
+| `brightness.dayStart` / `brightness.nightStart` | `07:00` / `22:00` | `HH:MM`; may wrap midnight; equal = day all the time |
+| `brightness.stayBright` | on | on / off |
+
+The day level runs from `dayStart` up to `nightStart`; rotation continues at night. With `stayBright` on, a live game keeps
+day brightness at night, with one exception: a game that starts at **21:30 or later** (fixed, board time) stays at night
+brightness (animations still play, dim). A stale live game and an Amerks home game (`ATGAME`) never count.
 
 ### 8.8 Worked example (Saturday: Sabres 7:00 PM home, Amerks 7:05 PM at Hartford, Bills Sunday)
+Default settings, Eastern time.
 | Time | Screen |
 |---|---|
 | 2:00 PM | Sabres game-day 15 s -> Amerks game-day 15 s -> Bills next 12 s -> clock 10 s |
@@ -532,12 +550,44 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 ## 9. Firmware behavior (carried over from Bills SPEC §7)
 - **Library:** ESP32-HUB75-MatrixPanel-DMA, double-buffered.
 - **WiFi:** WiFiManager captive portal, SSID **`SPORTS-BOARD`**, shows `sys_wifi`. Hold BOOT 5 s = clear WiFi + reboot to portal.
-- **Time:** NTP, TZ `EST5EDT,M3.2.0,M11.1.0`; fallback to relay `ts`.
-- **Brightness:** cap 90 (provisional, see §3); day = 81, night (22:00-07:00 ET) = 30, live-game and late-start rules per 8.7; ~2 s fades; never
-  above the cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
+- **Address screen** (5.5): a BOOT press (released after 30 ms and before 1 s) shows it for 20 s; a second press closes it
+  (1-5 s does nothing). The first join of a WiFi network shows it once for 60 s (the mark is kept in NVS, so it survives
+  the portal's restart). It never covers a celebration, UPDATING or a test screen: it waits, then gets its full time.
+- **Time:** NTP; fallback to relay `ts`. The **time zone** is a setting: `America/New_York` (default), `America/Chicago`,
+  `America/Denver`, `America/Phoenix`, `America/Los_Angeles`, `America/Anchorage`, `Pacific/Honolulu` (US daylight rule;
+  Arizona and Hawaii have none). Every board-side day and hour uses it: clock, next-game day and time, game day, final
+  cutoff, night dimming, nightly OTA. A relay time that is not a clock time (`TBD`) is shown as sent. The relay stays Eastern (7.1).
+- **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
+  cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
+- **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"}}`.
+  A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
+  defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay.
+  Safe mode runs on the defaults (name included) and leaves the saved document alone. Serial / web `C` prints it.
+- **Board name** (`system.name`, default `sports-board`): 1-24 letters, digits and dashes (no dash first or last), stored
+  lower case; the address is `http://<name>.local`. A new name is announced at once; the router's list and the setup
+  portal pick it up at the next restart.
+- **Settings page:** `http://<name>.local` (LAN only, no login): live picture, day / night brightness and start times,
+  stay bright during games, time zone, board name, version / address / signal / uptime, check for update, reset to
+  defaults. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
+  slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
+- **Settings API** (`model/settings_api.h`):
+
+  | Request | Reply |
+  |---|---|
+  | `GET /api/settings` | 200 the document |
+  | `POST /api/settings` (partial document) | 200 the whole document; 400 `{"error","key"}`; 500 `{"error"}` not saved |
+  | `POST /api/settings/reset` | 200 the document; 500 |
+  | `POST /api/brightness-preview` `{"pct":40}` | 204; 400 |
+  | `POST /api/update-check` | 202; same guards as `u` |
+  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones` |
+  | `GET /api/frame` | 4096 bytes, the last frame shown: 64x32 RGB565 little-endian |
+
+  Every POST needs `Content-Type: application/json` (else 415), so another web site cannot change the settings; a body
+  over 3000 bytes gets 413.
 - **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff 10 s doubling to a 60 s cap; keep last good data per team. A returning WiFi link polls at once.
 - **WiFi outage:** while down (saved network, no portal) `WiFi.begin()` is retried every 30 s; after 15 min down the board restarts (software reset, not a crash).
-- **OTA:** nightly 03:00 ET + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and
+- **OTA:** nightly 03:00 board time + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and
   update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
 - **Update now (owner switch):** besides the nightly window the OTA task fetches the manifest every **5 min + 0-60 s**, only
@@ -558,7 +608,8 @@ starts at **21:30 ET or later** stays at night brightness after 22:00 (animation
 - **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/board`; else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
-- **Web control:** `http://sports-board.local` (LAN only), same commands as serial except `W`/`P`/`H`; console output mirrored (8 KB). On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
+- **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except
+  `W`/`P`/`H`/`J`; console output mirrored (8 KB). On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
 - **Partitions:** as Bills `partitions_32mb.csv` (nvs/otadata offsets kept, two 8 MB OTA slots, coredump).
 - **Watchdog:** 30 s task WDT over loop, poll and OTA tasks; long blocking calls leave the WDT and are supervised (abort after 75 s).
 - **Safe mode:** 3 abnormal resets in 10 min -> static `SPORTS` / `BOARD` screen, WiFi/poll/OTA still run; ends after 30 min of clean uptime.
