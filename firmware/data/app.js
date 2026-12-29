@@ -188,7 +188,7 @@ $('update').addEventListener('click', function () {
   note('updateMsg', 'Asking the board…');
   api('POST', '/api/update-check').then(function (r) {
     setReach(true);
-    if (r.ok) note('updateMsg', 'Checking now. If there is a new version, the board installs it and restarts. Leave it plugged in.', 'ok');
+    if (r.ok) note('updateMsg', 'Checking now. If there is a new version, the board installs it and restarts, but not during a game or close to one. Leave it plugged in.', 'ok');
     else note('updateMsg', (r.data && r.data.error) || 'The board could not check for an update.', 'err');
     setTimeout(function () { btn.disabled = updateCooling = false; }, 10000);
   }, function () {
