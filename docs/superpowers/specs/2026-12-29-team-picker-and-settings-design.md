@@ -1,6 +1,6 @@
 # Team picker and settings page: design
 
-Date: 2026-12-29. Status: draft, waiting for the owner's approval. Milestone: the first Sports Board that can ship to someone else.
+Date: 2026-12-29. Status: approved by the owner 2026-12-29. Milestone: the first Sports Board that can ship to someone else.
 Read with `docs/SPEC.md` (this document overrides it where they differ; update the SPEC as each part lands).
 
 ## 1. Intent
