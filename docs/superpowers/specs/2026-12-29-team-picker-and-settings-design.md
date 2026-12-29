@@ -18,8 +18,11 @@ existing board updates over the air and looks exactly as it did the day before.
 1. A settings page served by the board on the home network.
 2. Brightness: day and night levels, and the time each starts.
 3. A time zone setting.
-4. A team picker: any NFL and any NHL team, up to 6, in priority order.
+4. A team picker, up to 6 teams in priority order. **First release: the Bills and any NHL team.** Second release, over the air: every other NFL team.
 5. Everything needed to ship a second board on the `stable` channel.
+
+The split is a proposal: the first board being given away needs the Bills and the Blackhawks, and the other 31 NFL teams are about a third
+of the work.
 
 **Later milestones, each with its own design** (delivered over the air): weather and separately switched weather alerts;
 season countdown; MLB; NBA; moving the Bills Board to this firmware. Nothing here may block them, but build nothing
@@ -71,11 +74,13 @@ top, sections below, plain-English help under each setting.
 +--------------------------------+
 ```
 
-- **Add a team:** choose the league, then the team from a list of full names ("Chicago Blackhawks").
+- **Add a team:** choose the league, then (until the second release the NFL list holds only the Bills) the team from a list of full names ("Chicago Blackhawks").
 - **Switch:** hides a team without removing it. **Arrows:** change priority. **x:** removes it.
 - A change is saved and shown on the board as soon as it is made; there is no Save button. A refused change puts the old
   value back on the page and says why.
 - The existing command page moves to `/dev`, unlinked from the settings page, with the same command allow-list.
+- **Board name:** the `.local` name can be changed under ABOUT (default `sports-board`), so two boards can share a network.
+- **New board or Reset settings:** no teams chosen. The board shows the neutral clock card and the page opens on "Add a team".
 - No password. Anyone on the home WiFi can open the page, as with the current page.
 
 ### 4.2 Finding the page
@@ -111,7 +116,8 @@ longer shown.
 The AHL feed was accepted on 2026-12-05 for the owner's household only, not for other users (SPEC 4). So the AHL choice is
 **hidden by default** and only Rochester is offered. It is unlocked by a flag kept on the board, set in one of two ways: automatically when a board
 that already followed the Amerks updates to this version, or by a command over USB only. The flag is not in the settings, so a
-settings reset does not remove it. The boards shipped to other people never have it.
+settings reset does not remove it. The boards shipped to other people never have it: a board that ever ran the old firmware would unlock itself, so a
+board to be given away is **fully erased before its final flash**, and the shipping checklist confirms AHL is not offered.
 
 ### 4.7 The existing board after the update
 It must come up as Amerks, Bills, Sabres in that order (today's live priority), brightness 81/30, 07:00/22:00, Eastern, AHL
@@ -143,7 +149,11 @@ abbreviations differ, for example `LA` and `LAK`).
   `ts` and `poll` 900. Reply: `{v:2, ts, poll, stale?, teams:[{id, ...block}]}` in the order asked.
 - The NHL block is today's hockey block, and the NFL block is today's Bills block with `buf` renamed `us` and `poss` using `US`/`OPP`. Both carry the game's upstream id, so the board
   can spot two picked teams in one game, and an epoch start time.
-- Caching is per team, on top of shared per-league upstream caching, so boards with the same team cost one upstream call.
+- **Finals:** `/v2` keeps a final, with `next` alongside, until 06:00 in Hawaii, and the board clears it at 06:00 its own time. (Today the relay ends it at
+  06:00 Eastern, which would be 03:00 on a Pacific board.)
+- The NFL break values `to_buf` / `to_opp` become `to_us` / `to_opp`.
+- Caching is per team, on top of per-league upstream caching. On workers.dev this is held per Cloudflare instance only (SPEC 7.4), which is
+  enough for a handful of boards; a custom domain is not needed now.
 - The relay stays stateless and learns nothing about a board beyond its team list.
 - **`/board` does not change** and stays until no board uses it. The relay is deployed before any firmware that needs `/v2`.
 - Reply budget: 4 KB with 6 live teams, asserted in tests.
@@ -153,12 +163,12 @@ abbreviations differ, for example `LA` and `LAK`).
   their rules.
 - Last-played celebration ids are stored per team id, not per slot, so reordering never replays one. The three existing ids are carried over.
 - A changed team list triggers an immediate poll. Removing a team drops its data and any waiting celebration.
-- Celebrations take a team's name and colors instead of being pre-drawn for three teams. **Recommended:** draw them in code from the same scenes
-  as the mockup scripts. Whatever the method, Bills, Sabres and Amerks frames must match the approved GIFs pixel for pixel.
+- Celebrations: generate each NHL team's goal and win animations at build time from `tools/mockups/hockey.py`, which already takes a team. The
+  three existing teams' frames must stay pixel-identical. Check the image size stays comfortably inside the 8 MB slot.
 - No change to the panel self-heal, watchdog, safe mode or rollback.
 
 ### 5.4 Settings storage
-- One versioned JSON document in NVS, using the Shack Board's approach: schema-driven validation, unknown keys kept, a bad value
+- One versioned JSON document in NVS (new storage code: the Shack Board keeps a LittleFS file, which this board does not mount), with the Shack Board's rules: schema-driven validation, unknown keys kept, a bad value
   replaced by its default without touching the others, a bad document replaced by defaults.
 - **Safety:** every value is clamped when loaded, not only when saved. Safe mode ignores the settings and uses defaults. Updates never depend on a
   setting. Clearing the WiFi keeps the settings; a separate "Reset settings" button on the page restores defaults.
@@ -166,7 +176,7 @@ abbreviations differ, for example `LA` and `LAK`).
 
 ## 6. Reuse
 From `~/Documents/ShackBoard`: settings store and schema generator, the page's look and controls, the embedded compressed page, the live picture, and the
-time zone code. Leave behind its screens, password and backup features. Copy, do not share code between the repos.
+time zone rules (these replace the fixed Eastern module everywhere it is called). Leave behind its screens, password and backup features. Copy, do not share code between the repos.
 
 ## 7. Testing
 - Relay: fixtures for at least three non-Buffalo NFL and NHL teams, including one whose ESPN and NHL codes differ; `/board` output unchanged on every
@@ -175,17 +185,20 @@ time zone code. Leave behind its screens, password and backup features. Copy, do
   reorder during a game, a removed team with a celebration waiting, each time zone across a daylight-saving change, corrupt settings, upgrade from the current version.
 - Bold-style check on every new or changed frame.
 - Page: tried on an iPhone and an Android phone.
-- On the owner's board (beta): the upgrade in 4.7, then real NFL and NHL games with at least one non-Buffalo NHL team, before anything goes to `stable`.
+- On the owner's board (beta): the upgrade in 4.7, then real NHL games with at least one non-Buffalo NHL team, and a real Bills game if one is left, before anything goes to `stable`.
 
 ## 8. Order of work (stop and show the owner after each)
 1. **Settings page:** storage, page, brightness, time zone, address screen, `/dev`. Still three fixed teams.
 2. **Relay:** catalog and `/v2/board`.
 3. **Team picker:** catalog sheet for approval, then slots, screens, celebrations and picker. Beta on the owner's board, real games.
 4. **Ship:** first `stable` release, flash the new board with the stable build, set its teams and time zone, run it for at least 24 hours including a live
-   game and one update over WiFi, then pack it. Write its one-page setup card.
+   game and one update over WiFi, then pack it. The stable build has never run on any board, so this soak is not optional. Give the board its own
+  name while both are on one network. Write its one-page setup card.
+5. **Other NFL teams:** 31 more catalog entries, the relay's NFL source for any team, team-neutral wins. Released over the air. If the NFL season has
+   ended, recorded games stand in for the live-game test.
 
 If time runs short, the ship date moves rather than skipping the live game or the update test: after shipping there is no cable to fall back on.
 
 ## 9. Left to the builder
-File layout, how celebrations are generated (within 5.3), page markup, exact B8 layout of the address and neutral clock screens (mockups to the owner first),
+File layout, page markup, exact B8 layout of the address and neutral clock screens (mockups to the owner first),
 internal names, and test structure.
