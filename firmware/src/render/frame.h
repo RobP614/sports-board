@@ -50,3 +50,6 @@ constexpr int LIGHT_LUMA = 150;
 constexpr double LIGHT_DIM_SCALE = 0.5;
 bool isLightColor(uint32_t rgb);
 uint32_t oppBarColor(uint32_t bg, double dim);
+
+// 64x32 RGB565, little-endian, row by row (4096 bytes): the live picture on the settings page.
+void frameToRgb565(const Frame &f, uint8_t *out);

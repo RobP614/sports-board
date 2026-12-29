@@ -14,6 +14,7 @@ uint8_t currentBrightness();
 
 // Copies every pixel of `f` into the back buffer, then flips: no visible tearing/flicker.
 void displayPresent(const Frame &f);
+const Frame &displayLastFrame();   // the last one presented (black before the first)
 
 // Panel self-heal (SPEC section 9). Call only from the drawing task.
 struct PanelRestartResult {

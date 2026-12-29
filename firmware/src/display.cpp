@@ -220,6 +220,8 @@ void displayPresent(const Frame &f) {
   panel->flipDMABuffer();
 }
 
+const Frame &displayLastFrame() { return lastFrame; }
+
 PanelRestartResult displayRestart(bool fromHealth) {
   PanelRestartResult r;
   const uint32_t freeDma = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);

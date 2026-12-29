@@ -8,3 +8,5 @@ tools/mockups/out/
 .superpowers/
 .local-research/
 fixtures/ahl/*.html
+firmware/src/gen/webassets_gen.h
+firmware/src/gen/webassets_gen.cpp

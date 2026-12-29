@@ -14,6 +14,7 @@
 #include "model/localtime.h"
 #include "model/wifi_watch.h"
 #include "pins.h"
+#include "settings_store.h"
 
 static WiFiManager wm;
 static bool portalOpen = false;
@@ -74,7 +75,7 @@ static void startPortal() {
   wm.setConfigPortalBlocking(false);
   wm.setConfigPortalTimeout(0);        // never time out: the board has nothing else to do
   wm.setCaptivePortalEnable(true);     // phones open the setup page by themselves
-  wm.setHostname(HOSTNAME);
+  wm.setHostname(settings().name);
   wm.setTitle("Sports Board");
   std::vector<const char *> menu = {"wifi"};
   wm.setMenu(menu);
@@ -94,7 +95,7 @@ void netBegin() {
   sntp_set_time_sync_notification_cb(onNtpSync);
 
   WiFi.persistent(true);
-  WiFi.setHostname(HOSTNAME);
+  WiFi.setHostname(settings().name);   // what the router lists; a new name reaches it at the next restart
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
 

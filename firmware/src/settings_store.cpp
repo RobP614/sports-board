@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include <memory>
+#include <new>
+
 #include "console.h"
 #include "health.h"
 #include "model/brightness.h"
@@ -10,7 +13,6 @@
 #include "net.h"
 
 static const char NS[] = "cfg", KEY[] = "doc";
-static char textBuf[SETTINGS_JSON_MAX + 1];   // load and print (loop task only)
 static SettingsDoc doc;
 static BrightnessPreview preview;
 
@@ -36,14 +38,19 @@ class NvsSettingsStore : public SettingsStore {
 NvsSettingsStore store;
 }  // namespace
 
+// Room for a whole document while loading or printing it: too big for the stack, too rarely used for a static buffer.
+constexpr size_t TEXT_SIZE = SETTINGS_JSON_MAX + 1;
+static std::unique_ptr<char[]> textBuffer() { return std::unique_ptr<char[]>(new (std::nothrow) char[TEXT_SIZE]); }
+
 static void applyZone() {
   setBoardZone(settings().zone);
   netApplyTimeZone();
 }
 
 void settingsBegin() {
-  if (!store.read(textBuf, sizeof textBuf)) Con.println("settings: none saved, using the defaults");
-  else if (!doc.load(textBuf, strlen(textBuf))) Con.println("settings: the saved ones are unreadable, using the defaults");
+  const auto text = textBuffer();
+  if (!text || !store.read(text.get(), TEXT_SIZE)) Con.println("settings: none saved, using the defaults");
+  else if (!doc.load(text.get(), strlen(text.get()))) Con.println("settings: the saved ones are unreadable, using the defaults");
   applyZone();
 }
 
@@ -76,7 +83,8 @@ void settingsSafeModeEnded() { applyZone(); }
 
 void settingsPrint() {
   if (healthSafeMode()) Con.println("safe mode: the defaults are in use, not these");
-  Con.println(doc.toJson(textBuf, sizeof textBuf) ? textBuf : "settings: do not fit the buffer");
+  const auto text = textBuffer();
+  Con.println(text && doc.toJson(text.get(), TEXT_SIZE) ? text.get() : "settings: no memory to print them");
 }
 
 void brightnessPreview(int pct) { preview.set(pct, millis()); }

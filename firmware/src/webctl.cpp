@@ -4,14 +4,22 @@
 #include <ESPmDNS.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_timer.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "config.h"
 #include "console.h"
+#include "display.h"
+#include "gen/webassets_gen.h"
+#include "health.h"
+#include "model/settings_api.h"
 #include "model/web_cmd.h"
 #include "net.h"
+#include "ota.h"
+#include "settings_store.h"
 
-static constexpr size_t LOG_CHUNK = 4096;   // max console bytes per /log response
+static char replyBuf[API_REPLY_MAX];   // one API reply or one /log chunk (loop task only: one request at a time)
 
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sports Board</title><style>
@@ -56,19 +64,119 @@ setInterval(poll,1000);poll();
 static WebServer server(80);
 static bool started = false;
 static bool wasUp = false;
+static char mdnsName[sizeof Settings::name] = "";   // the name mDNS last started with
 
-static void handleRoot() { server.send_P(200, "text/html; charset=utf-8", PAGE); }
+static void handleDev() { server.send_P(200, "text/html; charset=utf-8", PAGE); }
+
+// ---------------------------------------------------------------- settings page
+static const char FALLBACK_PAGE[] PROGMEM =
+    "<!doctype html><html><head><meta name=viewport content='width=device-width'><title>Sports Board</title></head>"
+    "<body style='font-family:sans-serif;margin:2em'><h1>Sports Board</h1><p>The board is running, but this version was "
+    "built without its settings page.</p></body></html>";
+
+// Everything that is not a fixed route: the settings page's files.
+static void handleFile() {
+  const bool root = server.uri() == "/";
+  const WebAsset *a = server.method() == HTTP_GET ? webAssetFind(root ? "/index.html" : server.uri().c_str()) : nullptr;
+  if (a) {
+    server.sendHeader("Content-Encoding", "gzip");
+    server.sendHeader("Cache-Control", "no-cache");   // a new firmware's page must show up at once
+    server.send_P(200, a->mime, (const char *)a->gz, a->gzLen);
+  } else if (root && server.method() == HTTP_GET) {
+    server.send_P(200, "text/html; charset=utf-8", FALLBACK_PAGE);
+  } else {
+    server.send(404, "text/plain", "not found");
+  }
+}
+
+// ---------------------------------------------------------------- /api
+namespace {
+class BoardApi : public ApiPlatform {
+ public:
+  size_t settingsJson(char *out, size_t n) override { return ::settingsJson(out, n); }
+  ApplyResult patchSettings(const char *json, size_t len, SettingsError &err) override {
+    return settingsPatch(json, len, err);
+  }
+  ApplyResult resetSettings() override { return settingsReset(); }
+  void previewBrightness(int pct) override { brightnessPreview(pct); }
+  void requestUpdateCheck() override { otaRequestCheck(false); }
+  ApiStatus status() override {
+    strlcpy(ip_, WiFi.localIP().toString().c_str(), sizeof ip_);
+    ApiStatus s;
+    s.version = FW_VERSION;
+    s.channel = BB_CHANNEL;
+    s.name = settings().name;
+    s.ip = ip_;
+    s.rssi = WiFi.RSSI();
+    s.uptimeS = (uint32_t)(esp_timer_get_time() / 1000000);
+    s.safeMode = healthSafeMode();
+    s.updating = otaUpdating(nullptr);
+    s.time = netClockPlausible() ? (int64_t)time(nullptr) : 0;
+    return s;
+  }
+  const Frame &frame() override { return displayLastFrame(); }
+
+ private:
+  char ip_[16] = "";
+};
+
+const char *methodName(HTTPMethod m) {
+  return m == HTTP_GET ? "GET" : m == HTTP_POST ? "POST" : "other";
+}
+
+// Takes the body piece by piece into a fixed buffer. The server's own way would allocate whatever Content-Length says.
+class ApiHandler : public RequestHandler {
+ public:
+  bool canHandle(WebServer &, HTTPMethod, const String &uri) override { return uri.startsWith("/api/"); }
+  bool canRaw(WebServer &, const String &) override { return true; }
+  void raw(WebServer &srv, const String &, HTTPRaw &r) override {
+    if (r.status == RAW_START) {
+      total_ = 0;
+      startMs_ = millis();
+    } else if (r.status == RAW_WRITE) {
+      if (total_ < sizeof body_) {
+        const size_t room = sizeof body_ - total_;
+        memcpy(body_ + total_, r.buf, r.currentSize < room ? r.currentSize : room);
+      }
+      total_ += r.currentSize;
+      // A little too long is read to the end, so the 413 arrives. Far too long or endless would hold up the display.
+      if (total_ > DRAIN_MAX || millis() - startMs_ > BODY_MAX_MS) srv.client().stop();
+    } else if (r.status == RAW_ABORTED) {
+      total_ = 0;   // half a body must never be taken for the next request's
+    }
+  }
+  bool handle(WebServer &srv, HTTPMethod method, const String &uri) override {
+    const String type = srv.header("Content-Type");
+    const ApiRequest q = {methodName(method), uri.c_str(), type.c_str(), body_, total_};
+    const ApiReply a = apiHandle(api_, q, replyBuf, sizeof replyBuf);
+    total_ = 0;   // a request without a body does not pass through raw()
+    srv.sendHeader("Cache-Control", "no-store");
+    srv.send_P(a.status, a.type, replyBuf, a.len);
+    return true;
+  }
+
+ private:
+  static constexpr size_t DRAIN_MAX = 32 * 1024;
+  static constexpr uint32_t BODY_MAX_MS = 5000;
+  BoardApi api_;
+  char body_[API_BODY_MAX];
+  size_t total_ = 0;
+  uint32_t startMs_ = 0;
+};
+ApiHandler apiHandler;
+}  // namespace
+
+// ---------------------------------------------------------------- /dev
 
 static void handleLog() {
-  static char buf[LOG_CHUNK];   // loop task only
   const uint64_t since = strtoull(server.arg("since").c_str(), nullptr, 10);
   uint64_t next = 0;
   bool gap = false;
-  const size_t n = consoleRead(since, buf, sizeof buf, &next, &gap);
+  const size_t n = consoleRead(since, replyBuf, sizeof replyBuf, &next, &gap);
   server.sendHeader("X-Next", String((unsigned long long)next));
   server.sendHeader("X-Gap", gap ? "1" : "0");
   server.sendHeader("Cache-Control", "no-store");
-  server.send_P(200, "text/plain; charset=utf-8", buf, n);
+  server.send_P(200, "text/plain; charset=utf-8", replyBuf, n);
 }
 
 static void handleCmd() {
@@ -86,26 +194,33 @@ static void handleCmd() {
 }
 
 static void startMdns() {
-  if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  strlcpy(mdnsName, settings().name, sizeof mdnsName);
+  if (MDNS.begin(mdnsName)) MDNS.addService("http", "tcp", 80);
   else Con.println("web: mDNS start failed (use the IP)");
+  Con.printf("web: http://%s.local (http://%s)\n", mdnsName, WiFi.localIP().toString().c_str());
 }
 
 void webctlLoop() {
   const bool up = netConnected() && !netPortalOpen();
   if (up && !wasUp) {
     if (!started) {
-      server.on("/", HTTP_GET, handleRoot);
+      static const char *headers[] = {"Content-Type"};
+      server.collectHeaders(headers, 1);
+      server.addHandler(&apiHandler);
+      server.on("/dev", HTTP_GET, handleDev);
       server.on("/log", HTTP_GET, handleLog);
       server.on("/cmd", HTTP_POST, handleCmd);
       server.on("/favicon.ico", HTTP_GET, [] { server.send(204); });
-      server.onNotFound([] { server.send(404, "text/plain", "not found"); });
+      server.onNotFound(handleFile);
       server.begin();
       started = true;
     } else {
       MDNS.end();   // WiFi came back: re-announce on the (possibly new) address
     }
     startMdns();
-    Con.printf("web: http://%s.local (http://%s)\n", HOSTNAME, WiFi.localIP().toString().c_str());
+  } else if (up && strcmp(mdnsName, settings().name) != 0) {   // renamed, or safe mode ended: announce the new name
+    MDNS.end();
+    startMdns();
   }
   wasUp = up;
   if (started) server.handleClient();

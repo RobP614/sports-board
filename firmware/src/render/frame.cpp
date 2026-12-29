@@ -103,3 +103,12 @@ bool isLightColor(uint32_t color) {
 uint32_t oppBarColor(uint32_t bg, double dim) {
   return dimColor(bg, isLightColor(bg) ? dim * LIGHT_DIM_SCALE : dim);
 }
+
+void frameToRgb565(const Frame &f, uint8_t *out) {
+  for (int i = 0; i < FRAME_W * FRAME_H; i++) {
+    const uint8_t *p = &f.rgb[i * 3];
+    const uint16_t v = (uint16_t)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+    out[i * 2] = (uint8_t)(v & 0xFF);
+    out[i * 2 + 1] = (uint8_t)(v >> 8);
+  }
+}

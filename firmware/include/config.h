@@ -44,7 +44,6 @@ constexpr const char *RELAY_URL = RELAY_BASE "/board";
 // OTA manifest for this build's channel: {version,url,sha256} (SPEC section 4).
 constexpr const char *OTA_MANIFEST_URL = RELAY_BASE "/firmware/" BB_CHANNEL ".json";
 constexpr const char *WIFI_AP_SSID = "SPORTS-BOARD";   // captive-portal AP, open (no password)
-constexpr const char *HOSTNAME = "sports-board";
 constexpr const char *NTP_SERVER_1 = "pool.ntp.org";
 constexpr const char *NTP_SERVER_2 = "time.nist.gov";
 

@@ -47,6 +47,7 @@ void runWebCmdTests();    // test_web_cmd.cpp
 void runAhlPpTests();     // test_ahl_pp.cpp
 void runLocaltimeTests(); // test_localtime.cpp
 void runSettingsTests();  // test_settings.cpp
+void runSettingsApiTests();   // test_settings_api.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8273,5 +8274,6 @@ int main() {
   runAhlPpTests();
   runLocaltimeTests();
   runSettingsTests();
+  runSettingsApiTests();
   return UNITY_END();
 }

@@ -1,6 +1,8 @@
 #pragma once
-// LAN web control page at http://sports-board.local (port 80): buttons for the serial commands, a command box and
-// a live copy of the console. Starts once WiFi is connected and WiFiManager's portal (also port 80) is closed.
+// The board's web server at http://<name>.local (port 80). "/" is the settings page (firmware/data/, compiled into the
+// app image), /api/* its API (model/settings_api.*). /dev, not linked from it, has buttons for the serial commands, a
+// command box and a live copy of the console. Starts once WiFi is connected and WiFiManager's portal (also port 80) is
+// closed.
 // Main-loop task only.
 
 void webctlLoop();   // call every loop(); handlers run here, so commands run on the loop task like serial ones
