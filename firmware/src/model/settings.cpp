@@ -205,3 +205,16 @@ size_t SettingsDoc::toJson(char *out, size_t n) const {
   if (!out || len + 1 > n) return 0;
   return serializeJson(doc_, out, n);
 }
+
+ApplyResult settingsSave(SettingsDoc &running, const SettingsDoc &next, SettingsStore &store) {
+  static char text[SETTINGS_JSON_MAX + 1], back[SETTINGS_JSON_MAX + 1];   // off the loop task's small stack
+  if (!running.toJson(back, sizeof back) || !next.toJson(text, sizeof text)) return ApplyResult::SaveFailed;
+  if (!strcmp(text, back)) return ApplyResult::Ok;
+  if (store.write(text) && store.read(back, sizeof back) && !strcmp(text, back)) {
+    running = next;
+    return ApplyResult::Ok;
+  }
+  running.toJson(text, sizeof text);
+  if (!store.read(back, sizeof back) || strcmp(text, back)) store.write(text);
+  return ApplyResult::SaveFailed;
+}

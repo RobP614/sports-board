@@ -56,7 +56,14 @@ static void test_web_cmd_panel_restart() {
   TEST_ASSERT_FALSE(allowed("I500"));
 }
 
+// C prints the settings: read-only, so the page may send it.
+static void test_web_cmd_print_settings() {
+  TEST_ASSERT_TRUE(allowed("C"));
+  TEST_ASSERT_FALSE(allowed("C 1"));
+}
+
 void runWebCmdTests() {
+  RUN_TEST(test_web_cmd_print_settings);
   RUN_TEST(test_web_cmd_panel_restart);
   RUN_TEST(test_webcmd_allows_single_keys);
   RUN_TEST(test_webcmd_allows_line_cmds);

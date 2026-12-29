@@ -48,3 +48,15 @@ uint8_t BrightnessFader::update(uint8_t target, uint32_t nowMs) {
   }
   return cur_;
 }
+
+void BrightnessPreview::set(int pct, uint32_t nowMs) {
+  on_ = true;
+  level_ = pctToLevel(pct);
+  setMs_ = nowMs;
+}
+
+bool BrightnessPreview::active(uint32_t nowMs, uint8_t &level) const {
+  if (on_ && (uint32_t)(nowMs - setMs_) >= PREVIEW_MS) on_ = false;
+  if (on_) level = level_;
+  return on_;
+}

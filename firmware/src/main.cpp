@@ -33,6 +33,7 @@
 #include "render/cards.h"
 #include "render/frame.h"
 #include "render/screens.h"
+#include "settings_store.h"
 #include "watchdog.h"
 #include "webctl.h"
 
@@ -123,6 +124,7 @@ constexpr int PANEL_STRESS_DEFAULT = 100;
 constexpr int PANEL_STRESS_MAX = 500;   // a rebuild takes tens of ms; the task watchdog is fed every iteration anyway
 
 static int pct(uint8_t b) { return (b * 100 + 127) / 255; }
+static unsigned dayLevel() { return pctToLevel(settings().dayPct); }
 
 static const char *teamName(Team t) { return t == Team::Sabres ? "sabres" : t == Team::Amerks ? "roc" : "bills"; }
 
@@ -195,6 +197,7 @@ static void printHelp() {
   Con.println("  w          calibration: full-screen white, up to BRIGHTNESS_CAP");
   Con.println("  + / -      brightness up / down (step 8, max = cap); pauses night dimming until x");
   Con.println("  c          show the current cap");
+  Con.println("  C          print the saved settings");
   Con.println("  x          exit calibration / test screen; resume automatic day/night brightness");
   Con.println("  v          version, channel, running partition, OTA state");
   Con.println("  u          check for a firmware update now (Enter); respects the in-game guard");
@@ -214,9 +217,12 @@ static void printBanner() {
   Con.printf("firmware %s, channel %s\n", FW_VERSION, BB_CHANNEL);
   Con.printf("flash %u MB, PSRAM %u MB, free heap %u\n", (unsigned)(ESP.getFlashChipSize() / (1024 * 1024)),
                 (unsigned)(ESP.getPsramSize() / (1024 * 1024)), (unsigned)ESP.getFreeHeap());
-  Con.printf("panel %dx%d, ROTATE_180=%d, BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u (22:00-07:00 ET; day while a game that started before 21:30 is live)\n",
-                PANEL_W, PANEL_H, (int)ROTATE_180, (unsigned)BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP), (unsigned)BRIGHTNESS_DAY,
-                (unsigned)BRIGHTNESS_NIGHT);
+  const Settings &cfg = settings();
+  Con.printf("panel %dx%d, ROTATE_180=%d, BRIGHTNESS_CAP=%u (%d%%), day=%u from %02d:%02d, night=%u from %02d:%02d, %s time%s\n",
+                PANEL_W, PANEL_H, (int)ROTATE_180, (unsigned)BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP), dayLevel(),
+                cfg.dayStartMin / 60, cfg.dayStartMin % 60, (unsigned)pctToLevel(cfg.nightPct), cfg.nightStartMin / 60,
+                cfg.nightStartMin % 60, boardZone().label,
+                cfg.stayBright ? "; day while a game that started before 21:30 is live" : "");
   Con.printf("relay %s\n", RELAY_URL);
   printHelp();
 }
@@ -292,8 +298,8 @@ static void showCalibration() {
 
 static void leaveOverride() {
   if (override_ == Override::Calibration) {
-    setBrightnessCapped(BRIGHTNESS_DAY);
-    Con.printf("calibration off; brightness restored to day level %u, automatic day/night resumes\n", BRIGHTNESS_DAY);
+    setBrightnessCapped(dayLevel());
+    Con.printf("calibration off; brightness restored to day level %u, automatic day/night resumes\n", dayLevel());
   }
   fader.jumpTo(currentBrightness());   // whatever is on the panel now: auto dimming fades on from there
   manualBrightness = false;
@@ -303,8 +309,8 @@ static void leaveOverride() {
 
 static void cycleTest() {
   if (override_ == Override::Calibration) {
-    setBrightnessCapped(BRIGHTNESS_DAY);
-    fader.jumpTo(BRIGHTNESS_DAY);
+    setBrightnessCapped(dayLevel());
+    fader.jumpTo(dayLevel());
   }
   if (override_ == Override::None) override_ = Override::TestOrientation;
   else if (override_ == Override::TestOrientation) override_ = Override::TestBars;
@@ -656,8 +662,9 @@ static void handleChar(char c) {
     case '-': case '_': calStep(-(int)CAL_STEP); break;
     case 'c':
       Con.printf("BRIGHTNESS_CAP=%u (%d%%), day=%u night=%u, current=%u (%d%%)\n", BRIGHTNESS_CAP, pct(BRIGHTNESS_CAP),
-                    (unsigned)BRIGHTNESS_DAY, (unsigned)BRIGHTNESS_NIGHT, currentBrightness(), pct(currentBrightness()));
+                    dayLevel(), (unsigned)pctToLevel(settings().nightPct), currentBrightness(), pct(currentBrightness()));
       break;
+    case 'C': settingsPrint(); break;
     case 'x': leaveOverride(); break;
     case 'v': otaPrintInfo(); break;
     case 'i': forcePanelRestart(); break;
@@ -760,11 +767,19 @@ static void runDemo(uint32_t now) {
   if (done) demoGoto(demoIdx + 1);
 }
 
-// Day/night brightness target (SPEC 8.7: 22:00-07:00 ET = night, except while a game that started before 21:30 is
-// live), faded in over ~2 s.
+// Day/night brightness target (SPEC 8.7, from the settings), faded in over ~2 s. A slider being dragged on the settings
+// page comes first (on the real clock: `nowMs` is scene time during the evening); calibration and + / - beat both.
 static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
+  uint8_t level = 0;
+  const bool previewing = brightnessPreviewActive(millis(), level);
   if (override_ != Override::None || manualBrightness) return;
-  const uint8_t target = brightnessForEpoch(Settings(), epoch, liveEarly);
+  if (previewing) {
+    fader.jumpTo(level);   // at once; the fade back to the schedule starts from here
+    faderStarted = true;
+    if (level != currentBrightness()) setBrightnessCapped(level);
+    return;
+  }
+  const uint8_t target = brightnessForEpoch(settings(), epoch, liveEarly);
   if (!faderStarted) {   // first pass: no fade
     fader.begin(target);
     faderStarted = true;
@@ -920,6 +935,7 @@ void setup() {
   healthBegin();   // classify this boot's reset reason and update the crash record (RTC memory) right away
   wdtBegin();      // 30 s task watchdog; this (loop) task is subscribed, relay/OTA tasks subscribe themselves
   delay(1500);  // give the USB-CDC host a moment to attach so the banner is seen
+  settingsBegin();   // before anything that depends on the brightness, the time zone or the name
   printBanner();
   healthLogBoot();
 
@@ -927,6 +943,7 @@ void setup() {
     Con.println("ERROR: display init failed (DMA buffer allocation?)");
     while (true) delay(1000);
   }
+  setBrightnessCapped(dayLevel());   // the clock is not set yet
   screenSplash(frame);
   displayPresent(frame);
 

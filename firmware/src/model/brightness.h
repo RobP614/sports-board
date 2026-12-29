@@ -28,3 +28,17 @@ class BrightnessFader {
   uint8_t cur_ = 0, from_ = 0, to_ = 0;
   uint32_t startMs_ = 0;
 };
+
+// A brightness slider being dragged on the settings page: the panel shows that level for PREVIEW_MS after the last
+// call, then the schedule takes over again.
+class BrightnessPreview {
+ public:
+  static constexpr uint32_t PREVIEW_MS = 5000;
+  void set(int pct, uint32_t nowMs);
+  bool active(uint32_t nowMs, uint8_t &level) const;   // true: show `level`; false: `level` untouched
+
+ private:
+  mutable bool on_ = false;   // cleared once over, so millis() coming round again does not revive it
+  uint8_t level_ = 0;
+  uint32_t setMs_ = 0;
+};

@@ -298,7 +298,115 @@ static void test_settings_size_limit() {
   TEST_ASSERT_TRUE(text(o).size() > 0);
 }
 
+// ------------------------------------------------------------------ saving (settingsSave)
+namespace {
+// A store that can fail to write, or read back something else.
+struct FakeStore : SettingsStore {
+  std::string kept;
+  int writes = 0;
+  bool failWrite = false;      // refuses and keeps what it had (NVS full)
+  bool failRead = false;
+  int garbleWrites = 0;        // this many writes store something else
+  bool write(const char *json) override {
+    writes++;
+    if (failWrite) return false;
+    kept = garbleWrites > 0 ? "{\"brightness\":" : json;
+    if (garbleWrites > 0) garbleWrites--;
+    return true;
+  }
+  bool read(char *out, size_t n) override {
+    if (failRead || kept.empty() || kept.size() + 1 > n) return false;
+    memcpy(out, kept.c_str(), kept.size() + 1);
+    return true;
+  }
+};
+SettingsDoc patched(const SettingsDoc &from, const char *j) {
+  SettingsDoc d(from);
+  SettingsError e;
+  TEST_ASSERT_TRUE_MESSAGE(patch(d, j, e), j);
+  return d;
+}
+}  // namespace
+
+static void test_save_writes_then_swaps() {
+  SettingsDoc run;
+  FakeStore st;
+  TEST_ASSERT_EQUAL(ApplyResult::Ok, settingsSave(run, patched(run, "{\"brightness\":{\"day\":50}}"), st));
+  TEST_ASSERT_EQUAL(1, st.writes);
+  TEST_ASSERT_EQUAL_UINT8(50, run.get().dayPct);
+  TEST_ASSERT_EQUAL_STRING(text(run).c_str(), st.kept.c_str());
+  TEST_ASSERT_EQUAL(ApplyResult::Ok, settingsSave(run, patched(run, "{\"brightness\":{\"day\":50}}"), st));
+  TEST_ASSERT_EQUAL(1, st.writes);   // unchanged: no flash wear
+}
+
+static void test_save_write_failure_keeps_old() {
+  SettingsDoc run;
+  FakeStore st;
+  TEST_ASSERT_EQUAL(ApplyResult::Ok, settingsSave(run, patched(run, "{\"brightness\":{\"day\":50}}"), st));
+  const std::string old = st.kept;
+  st.failWrite = true;
+  TEST_ASSERT_EQUAL(ApplyResult::SaveFailed, settingsSave(run, patched(run, "{\"brightness\":{\"day\":60}}"), st));
+  TEST_ASSERT_EQUAL_UINT8(50, run.get().dayPct);
+  TEST_ASSERT_EQUAL_STRING(old.c_str(), text(run).c_str());
+  TEST_ASSERT_EQUAL_STRING(old.c_str(), st.kept.c_str());
+  st.failWrite = false;   // and it works again once the store does
+  TEST_ASSERT_EQUAL(ApplyResult::Ok, settingsSave(run, patched(run, "{\"brightness\":{\"day\":60}}"), st));
+  TEST_ASSERT_EQUAL_UINT8(60, run.get().dayPct);
+}
+
+static void test_save_read_back_mismatch_restores_old() {
+  SettingsDoc run;
+  FakeStore st;
+  TEST_ASSERT_EQUAL(ApplyResult::Ok, settingsSave(run, patched(run, "{\"brightness\":{\"day\":50}}"), st));
+  const std::string old = st.kept;
+  st.garbleWrites = 1;
+  TEST_ASSERT_EQUAL(ApplyResult::SaveFailed, settingsSave(run, patched(run, "{\"brightness\":{\"day\":60}}"), st));
+  TEST_ASSERT_EQUAL_UINT8(50, run.get().dayPct);
+  TEST_ASSERT_EQUAL_STRING(old.c_str(), st.kept.c_str());   // put back, so a restart comes up as it was
+  st.failRead = true;
+  TEST_ASSERT_EQUAL(ApplyResult::SaveFailed, settingsSave(run, patched(run, "{\"brightness\":{\"day\":60}}"), st));
+  TEST_ASSERT_EQUAL_UINT8(50, run.get().dayPct);
+  TEST_ASSERT_EQUAL_STRING(old.c_str(), st.kept.c_str());
+}
+
+// ------------------------------------------------------------------ brightness preview
+static void test_preview_window() {
+  BrightnessPreview p;
+  uint8_t level = 77;
+  TEST_ASSERT_FALSE(p.active(0, level));
+  TEST_ASSERT_EQUAL_UINT8(77, level);   // untouched when there is no preview
+  p.set(40, 1000);
+  TEST_ASSERT_TRUE(p.active(1000, level));
+  TEST_ASSERT_EQUAL_UINT8(36, level);
+  TEST_ASSERT_TRUE(p.active(1000 + 4999, level));
+  TEST_ASSERT_FALSE(p.active(1000 + 5000, level));
+  p.set(40, 10000);
+  p.set(100, 14000);                    // a second call: its level, for 5 s from then
+  TEST_ASSERT_TRUE(p.active(18999, level));
+  TEST_ASSERT_EQUAL_UINT8(90, level);
+  TEST_ASSERT_FALSE(p.active(19000, level));
+  p.set(-3, 20000);                     // clamped, never dark
+  TEST_ASSERT_TRUE(p.active(20001, level));
+  TEST_ASSERT_EQUAL_UINT8(9, level);
+}
+
+static void test_preview_millis_wrap() {
+  BrightnessPreview p;
+  uint8_t level = 0;
+  p.set(50, 0xFFFFFF00u);
+  TEST_ASSERT_TRUE(p.active(0xFFFFFFFFu, level));
+  TEST_ASSERT_TRUE(p.active(0xFFFFFF00u + 4999u, level));
+  TEST_ASSERT_FALSE(p.active(0xFFFFFF00u + 5000u, level));
+  // An old preview does not come back when millis() passes the same value 49.7 days later.
+  TEST_ASSERT_FALSE(p.active(0xFFFFFF00u + 10u, level));
+}
+
 void runSettingsTests() {
+  RUN_TEST(test_save_writes_then_swaps);
+  RUN_TEST(test_save_write_failure_keeps_old);
+  RUN_TEST(test_save_read_back_mismatch_restores_old);
+  RUN_TEST(test_preview_window);
+  RUN_TEST(test_preview_millis_wrap);
   RUN_TEST(test_pct_to_level);
   RUN_TEST(test_schedule_defaults_equal_old_rule);
   RUN_TEST(test_schedule_odd_times);

@@ -40,3 +40,18 @@ class SettingsDoc {
   JsonDocument doc_;
   Settings s_;
 };
+
+// Where the document is kept (NVS on the board, a fake in the tests). Both directions are NUL-terminated text.
+class SettingsStore {
+ public:
+  virtual ~SettingsStore() {}
+  virtual bool write(const char *json) = 0;      // false: not stored
+  virtual bool read(char *out, size_t n) = 0;    // false: nothing there, or it does not fit
+};
+
+enum class ApplyResult : uint8_t { Ok, Invalid, SaveFailed };
+
+// Stores `next`, reads it back, and only then makes it the running document. On any failure `running` is untouched and
+// the store gets the running document back if it holds anything else, so a restart comes up the same. A document equal
+// to the running one is not written. Loop task only (static buffers).
+ApplyResult settingsSave(SettingsDoc &running, const SettingsDoc &next, SettingsStore &store);
