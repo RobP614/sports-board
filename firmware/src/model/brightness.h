@@ -2,7 +2,7 @@
 // Night dimming (SPEC section 7). Portable: no Arduino headers, no clock reads.
 #include <stdint.h>
 
-#include "eastern.h"
+#include "localtime.h"
 
 // Brightness target for an Eastern wall-clock time (SPEC 8.7): BRIGHTNESS_NIGHT from 22:00 until 07:00,
 // BRIGHTNESS_DAY otherwise, and BRIGHTNESS_DAY always while `liveEarly` (PhaseTracker::liveEarly: some LIVE game

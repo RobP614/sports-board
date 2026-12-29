@@ -75,8 +75,8 @@ uint32_t otaNowCheckDelayMs(uint32_t random);
 void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, int64_t now = 0);
 
 // ---- Nightly schedule ---------------------------------------------------------------------------------
-// The check for an Eastern calendar date is due from 03:00 + jitter until 04:30, once per date.
-int otaNightKey(int64_t now);                  // YYYYMMDD in America/New_York
+// The check for a calendar date (board time) is due from 03:00 + jitter until 04:30, once per date.
+int otaNightKey(int64_t now);                  // YYYYMMDD in the board's zone
 int otaPickJitter(uint32_t random);            // 0..OTA_JITTER_MAX_S seconds
 // Due from 03:00 + jitter until OTA_WINDOW_END_MIN (04:30), once per date; after a failed attempt (network, or the
 // last /bills poll failed) it is due again OTA_RETRY_MS later. `lastFailedAttempt` is its epoch (0 = none).

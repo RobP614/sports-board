@@ -15,7 +15,7 @@ uint8_t brightnessFor(const LocalTime &t, bool liveEarly) {
 
 uint8_t brightnessForEpoch(int64_t epoch, bool liveEarly) {
   if (epoch <= 0) return capped(BRIGHTNESS_DAY);
-  return brightnessFor(toEastern(epoch), liveEarly);
+  return brightnessFor(toLocal(epoch), liveEarly);
 }
 
 void BrightnessFader::jumpTo(uint8_t value) {

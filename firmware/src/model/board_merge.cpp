@@ -1,8 +1,10 @@
 #include "board_merge.h"
 
 #include <assert.h>
+#include <string.h>
 
 #include "config.h"
+#include "localtime.h"
 
 HockeyState &hockeyOf(BoardState &b, Team t) {
   assert(t != Team::Bills);
@@ -55,4 +57,31 @@ void mergeBoard(KeptBoard &k, const BoardState &fresh, uint32_t nowMs, int64_t n
   mergeTeam(k.b.sabres, fresh.sabres, k.freshMs[(int)Team::Sabres], k.emptySinceMs[(int)Team::Sabres], nowMs, now, fresh.stale);
   mergeTeam(k.b.roc, fresh.roc, k.freshMs[(int)Team::Amerks], k.emptySinceMs[(int)Team::Amerks], nowMs, now, fresh.stale);
   k.b.billsOk = k.b.bills.valid;
+}
+
+// "H:MM AM" / "HH:MM PM", exactly.
+static bool isClockText(const char *t) {
+  const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+  int hour = 0, n = 0;
+  while (n < 2 && digit(*t)) {
+    hour = hour * 10 + (*t++ - '0');
+    n++;
+  }
+  if (n == 0 || hour < 1 || hour > 12) return false;
+  if (t[0] != ':' || t[1] < '0' || t[1] > '5' || !digit(t[2])) return false;
+  t += 3;
+  return !strcmp(t, " AM") || !strcmp(t, " PM");
+}
+
+template <size_t D, size_t T>
+static void localizeNext(int64_t start, char (&day)[D], char (&time)[T]) {
+  if (start == 0 || !isClockText(time)) return;
+  formatDay(start, day, D);
+  formatTime12(start, time, T);
+}
+
+void localizeBoard(BoardState &b) {
+  localizeNext(b.bills.nextKickoff, b.bills.nextDay, b.bills.nextTime);
+  localizeNext(b.sabres.nextStart, b.sabres.nextDay, b.sabres.nextTime);
+  localizeNext(b.roc.nextStart, b.roc.nextDay, b.roc.nextTime);
 }

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../model/eastern.h"
+#include "../model/localtime.h"
 #include "../model/team_style.h"
 #include "colors.h"
 #include "config.h"
@@ -205,7 +205,7 @@ void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker 
     return;
   }
   if (c.kind == CardKind::Clock) {
-    const LocalTime lt = toEastern(now);
+    const LocalTime lt = toLocal(now);
     hkClockCard(f, c.team, lt.hour, lt.minute);
     return;
   }

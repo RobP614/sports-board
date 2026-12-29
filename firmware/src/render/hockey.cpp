@@ -5,7 +5,7 @@
 
 #include "colors.h"
 #include "screens.h"   // HEADER_DIM, WIN_OPP_DIM, drawCountdown, drawGroup, screenOffseason
-#include "../model/eastern.h"
+#include "../model/localtime.h"
 
 namespace {
 

@@ -48,7 +48,6 @@ constexpr const char *RELAY_URL = RELAY_BASE "/board";
 constexpr const char *OTA_MANIFEST_URL = RELAY_BASE "/firmware/" BB_CHANNEL ".json";
 constexpr const char *WIFI_AP_SSID = "SPORTS-BOARD";   // captive-portal AP, open (no password)
 constexpr const char *HOSTNAME = "sports-board";
-constexpr const char *TZ_INFO = "EST5EDT,M3.2.0,M11.1.0";
 constexpr const char *NTP_SERVER_1 = "pool.ntp.org";
 constexpr const char *NTP_SERVER_2 = "time.nist.gov";
 
@@ -82,9 +81,9 @@ constexpr int FINAL_UNTIL_HOUR = 6;               // final score is shown until 
 constexpr uint32_t UNVERIFIED_PORTAL_MS = 3UL * 60 * 1000;
 
 // ---- OTA (Phase 5, SPEC section 7) ----
-constexpr int OTA_HOUR = 3;                       // nightly check from 03:00 Eastern ...
+constexpr int OTA_HOUR = 3;                       // nightly check from 03:00 board time ...
 constexpr int OTA_JITTER_MAX_S = 45 * 60;         // ... plus a random 0..45 min (esp_random)
-constexpr int OTA_WINDOW_END_MIN = 4 * 60 + 30;   // retries stop at 04:30 ET: then give up until the next night
+constexpr int OTA_WINDOW_END_MIN = 4 * 60 + 30;   // retries stop at 04:30 board time: then give up until the next night
 constexpr int OTA_KICKOFF_GUARD_S = 3 * 3600;     // no update within 3 h before kickoff (or while a game is "in")
 constexpr uint32_t OTA_RETRY_MS = 10UL * 60 * 1000;   // failed check (network, or the last /bills poll failed): retry every 10 min
 constexpr uint32_t OTA_VALIDATE_TIMEOUT_MS = 20UL * 60 * 1000;  // new image must validate within 20 min or roll back
@@ -137,7 +136,7 @@ constexpr int64_t WIN_REPLAY_EVERY_S = 15 * 60;
 // A final arriving while another game is live takes that game's peek slot for this long after the end, the same
 // window basis as the hold (SPEC 8.3; the old 3 min FRESH time, kept for the peek slot only).
 constexpr int64_t FINAL_PEEK_S = 3 * 60;
-// Night brightness exception: a live game that starts at 21:30 ET or later stays at night brightness after 22:00
+// Night brightness exception: a live game that starts at 21:30 board time or later stays at night brightness after 22:00
 // (minutes after local midnight on the start's own day). SPEC 8.7.
 constexpr int LATE_START_MIN = 21 * 60 + 30;
 

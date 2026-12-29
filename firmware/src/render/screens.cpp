@@ -5,7 +5,7 @@
 
 #include "colors.h"
 #include "config.h"
-#include "../model/eastern.h"
+#include "../model/localtime.h"
 
 void drawBall(Frame &f, int x, int y) {
   static const char *rows[4] = {".BBBB.", "BBWWBB", "BBBBBB", ".BBBB."};
@@ -322,9 +322,9 @@ NextLine nextLineAt(const BillsState &s, uint32_t phaseMs) {
 bool finalShownAt(int64_t postSince, int64_t now) {
   if (now == 0 || postSince == 0) return true;
   // The next FINAL_UNTIL_HOUR at or after postSince: the same morning for a final before 06:00, else the next day.
-  const LocalTime end = toEastern(postSince);
+  const LocalTime end = toLocal(postSince);
   const int dayOffset = end.hour < FINAL_UNTIL_HOUR ? 0 : 1;
-  const int64_t cutoff = easternToEpoch(end.year, end.month, end.day, FINAL_UNTIL_HOUR, 0, 0, dayOffset);
+  const int64_t cutoff = localToEpoch(end.year, end.month, end.day, FINAL_UNTIL_HOUR, 0, 0, dayOffset);
   return now < cutoff;
 }
 
@@ -337,7 +337,7 @@ static ScreenKind idleKind(const BillsState &s, const SelectInput &in) {
   if (now == 0) return s.nextKickoff ? ScreenKind::NextGameStatic : ScreenKind::Splash;   // no clock at all
   const int64_t kick = s.nextKickoff;
   if (kick == 0 || kick - now > (int64_t)NEXT_GAME_HORIZON_DAYS * 86400) return ScreenKind::Offseason;
-  const LocalTime ln = toEastern(now), lk = toEastern(kick);
+  const LocalTime ln = toLocal(now), lk = toLocal(kick);
   const bool kickoffToday = ln.year == lk.year && ln.month == lk.month && ln.day == lk.day;
   if (kickoffToday && ln.hour >= GAMEDAY_START_HOUR) return ScreenKind::GameDay;
   return (in.phaseMs % (ROTATE_COUNTDOWN_MS + ROTATE_CLOCK_MS)) < ROTATE_COUNTDOWN_MS ? ScreenKind::NextGame
@@ -388,7 +388,7 @@ void renderScreen(Frame &f, ScreenKind k, const BillsState &s, const SelectInput
       break;
     case ScreenKind::GameDay: screenGameDay(f, s, remaining, gameDayLineAt(in.phaseMs)); break;
     case ScreenKind::Offseason: {
-      const LocalTime t = toEastern(now);
+      const LocalTime t = toLocal(now);
       screenOffseason(f, t.hour, t.minute);
       break;
     }

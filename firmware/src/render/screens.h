@@ -96,13 +96,13 @@ struct SelectInput {
 // state in + brk (not halftime, not stale, not red zone): phaseMs % (LIVE_CLOCK_MS + LIVE_BRK_MS) < LIVE_CLOCK_MS -> Live
 // (clock line), else LiveBreak; in.downPhase is ignored then. Priority: halftime > stale > red zone > label > clock/down.
 // pre/none: game day -> GameDay; kickoff within 21 days -> NextGame (20 s) / Offseason (10 s) rotation;
-// otherwise Offseason. post: final until 06:00 Eastern the next day, then the pre/none rules.
+// otherwise Offseason. post: final until 06:00 board time the next day, then the pre/none rules.
 ScreenKind chooseScreen(const BillsState &s, const SelectInput &in);
 void renderScreen(Frame &f, ScreenKind k, const BillsState &s, const SelectInput &in);
 
 // Helpers exposed for tests.
 int64_t effectiveNow(const BillsState &s, const SelectInput &in);   // in.now, else s.ts
-// The final score stays up until the next FINAL_UNTIL_HOUR (06:00 Eastern) at or after `postSince` (the epoch the
+// The final score stays up until the next FINAL_UNTIL_HOUR (06:00 board time) at or after `postSince` (the epoch the
 // board first saw state "post"): the next day, or the same morning for a final first seen before 06:00. Unknown
 // clock or unknown postSince (0): shown. Shared by chooseScreen and PhaseTracker.
 bool finalShownAt(int64_t postSince, int64_t now);

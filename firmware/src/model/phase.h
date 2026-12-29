@@ -31,7 +31,7 @@ struct TeamView {
 //
 // Phase rules (SPEC 8.1): Bills "in" -> Live. Hockey "in" with detail -> Live, without -> AtGame. "post" -> Final
 // while finalShownAt(postSince, now), except R8 (hockey detail:false with both scores 0: no final card); then, like
-// pre/none, the next-game rules: start 0 or more than NEXT_GAME_HORIZON_DAYS away -> None; same Eastern date and
+// pre/none, the next-game rules: start 0 or more than NEXT_GAME_HORIZON_DAYS away -> None; same local date and
 // hour >= GAMEDAY_START_HOUR -> Today; else Next. With no clock (now == 0) a known next start is Next, else None.
 //
 // R4 current game start: the last next start seen while the team was pre/none, kept through "in". A board booted
@@ -43,7 +43,7 @@ class PhaseTracker {
   void update(const KeptBoard &k, int64_t now, uint32_t nowMs);
   const TeamView &view(Team t) const { return views_[(int)t]; }
   bool anyLive() const;
-  // Some LIVE, non-stale team whose start is unknown or earlier than LATE_START_MIN (Eastern, on the start's own
+  // Some LIVE, non-stale team whose start is unknown or earlier than LATE_START_MIN (board time, on the start's own
   // day). SPEC 8.7 with R4/R5: such a game keeps day brightness at night. ATGAME and a stale live view never count.
   bool liveEarly(int64_t now) const;
 

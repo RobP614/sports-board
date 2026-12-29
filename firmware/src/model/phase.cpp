@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "config.h"
-#include "eastern.h"
+#include "localtime.h"
 #include "final_hold.h"
 #include "../render/screens.h"
 
@@ -13,7 +13,7 @@ namespace {
 Phase nextPhase(int64_t start, int64_t now) {
   if (now == 0) return start ? Phase::Next : Phase::None;
   if (start == 0 || start - now > (int64_t)NEXT_GAME_HORIZON_DAYS * 86400) return Phase::None;
-  const LocalTime ln = toEastern(now), ls = toEastern(start);
+  const LocalTime ln = toLocal(now), ls = toLocal(start);
   const bool today = ln.year == ls.year && ln.month == ls.month && ln.day == ls.day;
   return (today && ln.hour >= GAMEDAY_START_HOUR) ? Phase::Today : Phase::Next;
 }
@@ -111,7 +111,7 @@ bool PhaseTracker::liveEarly(int64_t now) const {
   for (const TeamView &v : views_) {
     if (v.phase != Phase::Live || v.stale) continue;   // a stale live game does not keep day brightness (M1)
     if (v.start == 0) return true;
-    const LocalTime ls = toEastern(v.start);
+    const LocalTime ls = toLocal(v.start);
     if (ls.hour * 60 + ls.minute < LATE_START_MIN) return true;
   }
   return false;

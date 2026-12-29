@@ -14,6 +14,7 @@
 
 #include "config.h"
 #include "console.h"
+#include "model/localtime.h"
 #include "model/ota_policy.h"
 #include "model/semver.h"
 #include "net.h"
@@ -429,7 +430,7 @@ static void otaTask(void *) {
         Con.printf("ota: nightly check (03:00 + %d min)\n", jitterS / 60);
         const CheckResult r = runCheck(false, false);
         if (r == CheckResult::NetFail) {
-          lastFailedAttempt = now;   // try again in 10 min, until 04:30 ET, then give up for the night
+          lastFailedAttempt = now;   // try again in 10 min, until 04:30 local, then give up for the night
         } else {
           lastFailedAttempt = 0;
           lastDoneNight = otaNightKey(now);   // done for tonight, whatever the outcome (retry next night)
@@ -514,8 +515,8 @@ void otaPrintInfo() {
   resMs = lastResultMs;
   portEXIT_CRITICAL(&infoMux);
   Con.printf("last check: %s%s\n", res, resMs ? (String(" (") + String((millis() - resMs) / 1000) + " s ago)").c_str() : "");
-  Con.printf("schedule: nightly 03:00 ET + %d min (random this boot), last completed night %d, manifest %s\n",
-                jitterS / 60, lastDoneNight, OTA_MANIFEST_URL);
+  Con.printf("schedule: nightly 03:00 %s + %d min (random this boot), last completed night %d, manifest %s\n",
+                boardZone().label, jitterS / 60, lastDoneNight, OTA_MANIFEST_URL);
   const int32_t nowIn = (int32_t)(nextNowCheckMs - millis());
   Con.printf("update-now check: next in %d s (every %u min + jitter, after a good /board)%s\n",
              nowIn > 0 ? (int)(nowIn / 1000) : 0, (unsigned)(OTA_NOW_INTERVAL_MS / 60000),

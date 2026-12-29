@@ -5,7 +5,7 @@
 
 #include "demo.h"
 
-// Saturday 2026-12-12 (EST, UTC-5). test_evening_scene_table_and_synthetic_time checks these against easternToEpoch.
+// Saturday 2026-12-12 (EST, UTC-5). test_evening_scene_table_and_synthetic_time checks these against localToEpoch.
 static const EveningScene SCENES[] = {
     {"2pm", 1797102000, 50000},   {"635pm", 1797118500, 30000}, {"7pm", 1797120000, 15000},
     {"705pm", 1797120300, 30000}, {"720pm", 1797121200, 25000}, {"745pm", 1797122700, 30000},

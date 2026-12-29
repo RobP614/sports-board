@@ -29,3 +29,8 @@ struct KeptBoard {
 //    emptySinceMs.
 // A missing or invalid block leaves the team untouched. `now` is epoch seconds (0 = unknown).
 void mergeBoard(KeptBoard &k, const BoardState &fresh, uint32_t nowMs, int64_t now);
+
+// Rewrites each block's nextDay / nextTime from its epoch start in the board's zone (the relay writes them in Eastern).
+// The relay's text stays when the epoch is 0 or the time is not a real one ("H:MM AM/PM"), so "TBD" survives. For the
+// display loop's own copy of the board: call it after every relayGetBoard, so a zone change shows at once.
+void localizeBoard(BoardState &b);

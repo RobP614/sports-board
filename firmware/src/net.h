@@ -13,6 +13,7 @@ uint32_t netConnectedForMs();    // 0 if not connected
 bool netHasSavedCredentials();
 bool netNtpSynced();             // true once SNTP set the clock at least once
 bool netClockPlausible();        // clock is not at 1970 (NTP or relay time)
+void netApplyTimeZone();         // after setBoardZone: log lines follow the new zone
 void netSetClockFromRelay(int64_t ts);   // only used when NTP has not synced (SPEC section 7)
 void netEraseAndReboot();        // erase saved WiFi, reboot into the portal (BOOT 5 s / serial 'W')
 void netDescribe(char *out, size_t size);   // one-line WiFi/RSSI/time summary for serial 's'

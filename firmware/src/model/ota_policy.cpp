@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "config.h"
-#include "eastern.h"
+#include "localtime.h"
 #include "semver.h"
 
 static bool isHex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
@@ -111,7 +111,7 @@ const char *otaVerdictName(OtaVerdict v) {
 }
 
 int otaNightKey(int64_t now) {
-  const LocalTime t = toEastern(now);
+  const LocalTime t = toLocal(now);
   return t.year * 10000 + t.month * 100 + t.day;
 }
 
@@ -119,7 +119,7 @@ int otaPickJitter(uint32_t random) { return (int)(random % (uint32_t)(OTA_JITTER
 
 bool otaCheckDue(int64_t now, int jitterSec, int lastDoneNightKey, int64_t lastFailedAttempt) {
   if (now <= 0) return false;
-  const LocalTime t = toEastern(now);
+  const LocalTime t = toLocal(now);
   if (t.hour < OTA_HOUR || t.hour * 60 + t.minute >= OTA_WINDOW_END_MIN) return false;
   if (otaNightKey(now) == lastDoneNightKey) return false;
   const int sinceSlot = (t.hour - OTA_HOUR) * 3600 + t.minute * 60 + t.second;

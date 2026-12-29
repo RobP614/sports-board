@@ -18,7 +18,7 @@
 #include "model/brightness.h"
 #include "model/demo.h"
 #include "model/director.h"
-#include "model/eastern.h"
+#include "model/localtime.h"
 #include "model/evening.h"
 #include "model/event_player.h"
 #include "model/event_queue.h"
@@ -380,6 +380,7 @@ static void eveningEnter(int i, uint32_t realMs) {
   eveningIdx = i;
   eveningStart = realMs;
   eveningBoard(i, eveningKept);
+  localizeBoard(eveningKept.b);
   haveShown = false;
   Con.printf("evening: %s\n", eveningScene(i).name);
 }
@@ -809,6 +810,7 @@ static void drawNormal() {
     lastOnlineMs = realMs;
   } else {
     have = relayGetBoard(board, &mock);   // false (board untouched) until any block was ever valid
+    if (have) localizeBoard(board.b);      // our own copy: game days and times in the board's zone
     // Entering a mock saves the tracker and director; leaving it ("m live") restores them, so the mock's states and
     // frozen ts never leak into the real view (R7).
     if (mockSession.update(mock, tracker, director) == MockSession::Edge::Left) player.clearMock();

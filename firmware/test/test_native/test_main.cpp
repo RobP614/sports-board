@@ -18,7 +18,7 @@
 #include "model/crash_guard.h"
 #include "model/demo.h"
 #include "model/director.h"
-#include "model/eastern.h"
+#include "model/localtime.h"
 #include "model/event_player.h"
 #include "model/evening.h"
 #include "model/final_hold.h"
@@ -44,6 +44,7 @@
 void runRingLogTests();   // test_ring_log.cpp
 void runWebCmdTests();    // test_web_cmd.cpp
 void runAhlPpTests();     // test_ahl_pp.cpp
+void runLocaltimeTests(); // test_localtime.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -310,9 +311,9 @@ static void test_offseason_clock_formats() {
   BillsState s = idleMock();
   s.nextKickoff = 0;
   SelectInput in;
-  in.now = easternToEpoch(2026, 12, 3, 0, 5, 0);
+  in.now = localToEpoch(2026, 12, 3, 0, 5, 0);
   renderScreen(a, ScreenKind::Offseason, s, in);
-  in.now = easternToEpoch(2026, 12, 3, 12, 5, 0);
+  in.now = localToEpoch(2026, 12, 3, 12, 5, 0);
   renderScreen(b, ScreenKind::Offseason, s, in);
   Frame ea, eb;
   screenOffseason(ea, 0, 5);
@@ -320,7 +321,7 @@ static void test_offseason_clock_formats() {
   TEST_ASSERT_EQUAL_MEMORY(ea.rgb, a.rgb, sizeof a.rgb);
   TEST_ASSERT_EQUAL_MEMORY(eb.rgb, b.rgb, sizeof b.rgb);
   // DST: 2026-07-04 13:05 EDT shows 1:05 PM
-  in.now = easternToEpoch(2026, 7, 4, 13, 5, 0);
+  in.now = localToEpoch(2026, 7, 4, 13, 5, 0);
   renderScreen(a, ScreenKind::Offseason, s, in);
   screenOffseason(ea, 13, 5);
   TEST_ASSERT_EQUAL_MEMORY(ea.rgb, a.rgb, sizeof a.rgb);
@@ -343,7 +344,7 @@ static void test_choose_screen() {
 }
 
 static void test_eastern_time() {
-  LocalTime t = toEastern(T_KICK);   // fixture kickoff "SUN 12/6 4:25 PM"
+  LocalTime t = toLocal(T_KICK);   // fixture kickoff "SUN 12/6 4:25 PM"
   TEST_ASSERT_EQUAL(2026, t.year);
   TEST_ASSERT_EQUAL(12, t.month);
   TEST_ASSERT_EQUAL(6, t.day);
@@ -352,26 +353,26 @@ static void test_eastern_time() {
   TEST_ASSERT_EQUAL(0, t.wday);   // Sunday
   TEST_ASSERT_FALSE(t.dst);
   // spring forward: 2026-03-08 02:00 EST -> 03:00 EDT
-  t = toEastern(1772953199);
+  t = toLocal(1772953199);
   TEST_ASSERT_EQUAL(1, t.hour);
   TEST_ASSERT_FALSE(t.dst);
-  t = toEastern(1772953200);
+  t = toLocal(1772953200);
   TEST_ASSERT_EQUAL(3, t.hour);
   TEST_ASSERT_TRUE(t.dst);
   // fall back: 2026-11-01 02:00 EDT -> 01:00 EST
-  t = toEastern(1793512799);
+  t = toLocal(1793512799);
   TEST_ASSERT_EQUAL(1, t.hour);
   TEST_ASSERT_TRUE(t.dst);
-  t = toEastern(1793512800);
+  t = toLocal(1793512800);
   TEST_ASSERT_EQUAL(1, t.hour);
   TEST_ASSERT_FALSE(t.dst);
   // round trips, including a leap day and both offsets
-  TEST_ASSERT_EQUAL_INT64(T_KICK, easternToEpoch(2026, 12, 6, 16, 25, 0));
-  TEST_ASSERT_EQUAL_INT64(1783184700, easternToEpoch(2026, 7, 4, 13, 5, 0));
-  t = toEastern(easternToEpoch(2028, 2, 29, 23, 59, 59));
+  TEST_ASSERT_EQUAL_INT64(T_KICK, localToEpoch(2026, 12, 6, 16, 25, 0));
+  TEST_ASSERT_EQUAL_INT64(1783184700, localToEpoch(2026, 7, 4, 13, 5, 0));
+  t = toLocal(localToEpoch(2028, 2, 29, 23, 59, 59));
   TEST_ASSERT_EQUAL(29, t.day);
   TEST_ASSERT_EQUAL(23, t.hour);
-  TEST_ASSERT_EQUAL_INT64(easternToEpoch(2027, 1, 1, 6, 0, 0), easternToEpoch(2026, 12, 31, 6, 0, 0, 1));
+  TEST_ASSERT_EQUAL_INT64(localToEpoch(2027, 1, 1, 6, 0, 0), localToEpoch(2026, 12, 31, 6, 0, 0, 1));
   TEST_ASSERT_EQUAL(12, hour12(0));
   TEST_ASSERT_EQUAL(12, hour12(12));
   TEST_ASSERT_EQUAL(7, hour12(19));
@@ -424,9 +425,9 @@ static void test_choose_idle() {
   // kickoff yesterday and not the same date: no game-day screen
   TEST_ASSERT_NOT_EQUAL(ScreenKind::GameDay, chooseScreen(s, at(T_KICK + 86400, 0)));
   // the date comparison is local (ET), not UTC: 21:00 EST game, 20:00 EST "now" is the same ET day
-  s.nextKickoff = easternToEpoch(2026, 12, 6, 23, 30, 0);
-  TEST_ASSERT_EQUAL(ScreenKind::GameDay, chooseScreen(s, at(easternToEpoch(2026, 12, 6, 20, 0, 0), 0)));
-  TEST_ASSERT_NOT_EQUAL(ScreenKind::GameDay, chooseScreen(s, at(easternToEpoch(2026, 12, 5, 23, 0, 0), 0)));
+  s.nextKickoff = localToEpoch(2026, 12, 6, 23, 30, 0);
+  TEST_ASSERT_EQUAL(ScreenKind::GameDay, chooseScreen(s, at(localToEpoch(2026, 12, 6, 20, 0, 0), 0)));
+  TEST_ASSERT_NOT_EQUAL(ScreenKind::GameDay, chooseScreen(s, at(localToEpoch(2026, 12, 5, 23, 0, 0), 0)));
 }
 
 static void test_choose_post_and_clock_sources() {
@@ -444,14 +445,14 @@ static void test_choose_post_and_clock_sources() {
   s.nextKickoff = 0;
   TEST_ASSERT_EQUAL(ScreenKind::Offseason, chooseScreen(s, in));
   // a 1 AM finish: the final is held until the next 06:00, the same morning (I2: not ~29 h to the next day's 06:00)
-  in = at(easternToEpoch(2026, 12, 7, 5, 59, 0));
-  in.postSince = easternToEpoch(2026, 12, 7, 1, 0, 0);
+  in = at(localToEpoch(2026, 12, 7, 5, 59, 0));
+  in.postSince = localToEpoch(2026, 12, 7, 1, 0, 0);
   s = parseCase("final-loss");
   s.nextKickoff = T_NOW + 86400;
   TEST_ASSERT_EQUAL(ScreenKind::FinalLoss, chooseScreen(s, in));
-  in.now = easternToEpoch(2026, 12, 7, 6, 0, 0);
+  in.now = localToEpoch(2026, 12, 7, 6, 0, 0);
   TEST_ASSERT_NOT_EQUAL(ScreenKind::FinalLoss, chooseScreen(s, in));
-  in.now = easternToEpoch(2026, 12, 7, 22, 0, 0);
+  in.now = localToEpoch(2026, 12, 7, 22, 0, 0);
   TEST_ASSERT_NOT_EQUAL(ScreenKind::FinalLoss, chooseScreen(s, in));
   // postSince unknown: keep the final
   in.postSince = 0;
@@ -2520,7 +2521,7 @@ static void test_poll_backoff_cap_when_pending_verify() {
   TEST_ASSERT_EQUAL_UINT32(10, pollBackoffSeconds(0, true));   // defensive: fails < 1
 }
 
-static int64_t et(int y, int mo, int d, int h, int mi = 0, int s = 0) { return easternToEpoch(y, mo, d, h, mi, s); }
+static int64_t et(int y, int mo, int d, int h, int mi = 0, int s = 0) { return localToEpoch(y, mo, d, h, mi, s); }
 
 static void test_ota_schedule() {
   TEST_ASSERT_EQUAL(20261204, otaNightKey(et(2026, 12, 4, 3, 10)));
@@ -5206,8 +5207,8 @@ void test_block_empty_definitions() {
 }
 
 // ------------------------------------------------------------------ phase tracker (SPEC 8.1, R3, R4, R5, R8)
-static int64_t sat(int h, int m = 0) { return easternToEpoch(2026, 12, 12, h, m, 0); }
-static int64_t sun(int h, int m = 0) { return easternToEpoch(2026, 12, 13, h, m, 0); }
+static int64_t sat(int h, int m = 0) { return localToEpoch(2026, 12, 12, h, m, 0); }
+static int64_t sun(int h, int m = 0) { return localToEpoch(2026, 12, 13, h, m, 0); }
 
 static void setBills(KeptBoard &k, GameState st, int64_t kickoff, const char *q = "") {
   k.b.bills = BillsState();
@@ -5522,7 +5523,7 @@ static void test_brightness_live_early_keeps_day_at_night() {
   k.freshMs[(int)Team::Sabres] = 2000;
   p.update(k, sat(22, 30), 2000);
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(sat(22, 30), p.liveEarly(sat(22, 30))));
-  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessFor(toEastern(sat(22, 30)), true));
+  TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessFor(toLocal(sat(22, 30)), true));
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(et(2026, 12, 13, 0, 30), true));
   // nothing live at night: night
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(sat(22, 30), false));
@@ -7242,7 +7243,7 @@ void test_card_clock_slogans_three_teams() {
   static CardRig r;
   Frame prev[3];
   const Team teams[3] = {Team::Bills, Team::Sabres, Team::Amerks};
-  const int64_t now = easternToEpoch(2026, 12, 12, 19, 5, 0);
+  const int64_t now = localToEpoch(2026, 12, 12, 19, 5, 0);
   for (int i = 0; i < 3; i++) {
     renderCard(r.got, mkCard(CardKind::Clock, teams[i]), r.k, r.p, r.alt, now, 777);
     hkClockCard(r.want, teams[i], 19, 5);
@@ -7399,13 +7400,13 @@ void test_evening_scene_table_and_synthetic_time() {
   for (int i = 0; i < 10; i++) {
     const EveningScene &s = eveningScene(i);
     TEST_ASSERT_EQUAL_STRING(names[i], s.name);
-    TEST_ASSERT_EQUAL_INT64(easternToEpoch(2026, 12, 12, hm[i][0], hm[i][1], 0), s.clock);
+    TEST_ASSERT_EQUAL_INT64(localToEpoch(2026, 12, 12, hm[i][0], hm[i][1], 0), s.clock);
     TEST_ASSERT_EQUAL_UINT32(len[i] * 1000, s.ms);
   }
   // Ruling P2: synthetic ms = (scene clock - first clock) * 1000 + elapsed; epoch = scene clock + elapsed s.
   TEST_ASSERT_EQUAL_UINT32(0, eveningMs(0, 0));
   TEST_ASSERT_EQUAL_UINT32(8u * 3600 * 1000 + 1500, eveningMs(9, 1500));
-  TEST_ASSERT_EQUAL_INT64(easternToEpoch(2026, 12, 12, 21, 53, 2), eveningEpoch(8, 2900));
+  TEST_ASSERT_EQUAL_INT64(localToEpoch(2026, 12, 12, 21, 53, 2), eveningEpoch(8, 2900));
   // Synthetic ms only moves forward across scene boundaries (n keeps the model running).
   for (int i = 1; i < 10; i++) TEST_ASSERT_TRUE(eveningMs(i, 0) > eveningMs(i - 1, eveningScene(i - 1).ms));
   // Boards: event ids only where the table says; every valid block fresh at the stamp.
@@ -8264,5 +8265,6 @@ int main() {
   runRingLogTests();
   runWebCmdTests();
   runAhlPpTests();
+  runLocaltimeTests();
   return UNITY_END();
 }

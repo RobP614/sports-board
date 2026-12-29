@@ -11,6 +11,7 @@
 
 #include "config.h"
 #include "console.h"
+#include "model/localtime.h"
 #include "model/wifi_watch.h"
 #include "pins.h"
 
@@ -81,10 +82,15 @@ static void startPortal() {
   portalOpen = true;
 }
 
+// libc's copy of the zone, for the time in netDescribe. Screens and schedules use model/localtime.
+void netApplyTimeZone() {
+  setenv("TZ", boardZone().posix, 1);
+  tzset();
+}
+
 void netBegin() {
   pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
-  setenv("TZ", TZ_INFO, 1);
-  tzset();
+  netApplyTimeZone();
   sntp_set_time_sync_notification_cb(onNtpSync);
 
   WiFi.persistent(true);
@@ -148,7 +154,7 @@ void netLoop() {
     Con.printf("WiFi: connected to \"%s\" ip=%s rssi=%d\n", WiFi.SSID().c_str(),
                   WiFi.localIP().toString().c_str(), WiFi.RSSI());
     if (!timeConfigured) {
-      configTzTime(TZ_INFO, NTP_SERVER_1, NTP_SERVER_2);
+      configTzTime(boardZone().posix, NTP_SERVER_1, NTP_SERVER_2);
       timeConfigured = true;
     }
   } else if (!up && connectedSince) {
