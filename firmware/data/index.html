@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Sports Board</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><h1>Sports Board</h1></header>
+<div id="offline" class="banner" hidden role="alert">
+  <strong>Can't reach the board.</strong>
+  Check that it is plugged in and that this phone is on your home Wi-Fi. Trying again every few seconds.
+</div>
+<noscript><div class="banner">This page needs JavaScript turned on.</div></noscript>
+<main>
+  <section class="card preview" aria-label="Live picture">
+    <canvas id="preview" width="640" height="320" role="img" aria-label="Live picture of what the board is showing"></canvas>
+    <p id="notice" class="notice" role="status" hidden></p>
+  </section>
+
+  <!-- A "My teams" section goes here, above Brightness. -->
+
+  <section aria-labelledby="brightHead">
+    <h2 id="brightHead">Brightness</h2>
+    <p class="help">While you drag a slider, the board shows that brightness. A few seconds later it goes back to normal. 100% is as bright as the board goes.</p>
+
+    <div class="field" data-key="brightness.day">
+      <label for="day">Day brightness</label>
+      <div class="row"><input id="day" type="range" min="10" max="100" step="1" disabled><output id="dayOut" for="day" class="pct">&ndash;</output></div>
+      <p class="state" role="status"></p>
+    </div>
+    <div class="field" data-key="brightness.dayStart">
+      <label for="dayStart">Day starts at</label>
+      <input id="dayStart" type="time" disabled>
+      <p class="state" role="status"></p>
+    </div>
+    <div class="field" data-key="brightness.night">
+      <label for="night">Night brightness</label>
+      <div class="row"><input id="night" type="range" min="10" max="100" step="1" disabled><output id="nightOut" for="night" class="pct">&ndash;</output></div>
+      <p class="state" role="status"></p>
+    </div>
+    <div class="field" data-key="brightness.nightStart">
+      <label for="nightStart">Night starts at</label>
+      <input id="nightStart" type="time" disabled>
+      <p class="help">If both start times are the same, the board stays at day brightness.</p>
+      <p class="state" role="status"></p>
+    </div>
+    <div class="field" data-key="brightness.stayBright">
+      <label class="switch" for="stayBright"><span class="grow">Stay bright during games</span><input id="stayBright" type="checkbox" disabled><span class="track" aria-hidden="true"></span></label>
+      <p class="help">Keeps day brightness while a game is on, even at night. Games that start at 9:30 PM or later still dim.</p>
+      <p class="state" role="status"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="clockHead">
+    <h2 id="clockHead">Clock</h2>
+    <div class="field" data-key="clock.tz">
+      <label for="tz">Time zone</label>
+      <select id="tz" disabled></select>
+      <p class="help">Time on the board: <b id="boardTime">&ndash;</b></p>
+      <p class="state" role="status"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="aboutHead">
+    <h2 id="aboutHead">About</h2>
+    <div class="field" data-key="system.name">
+      <label for="name">Board name</label>
+      <div class="row wrap"><input id="name" type="text" maxlength="24" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" disabled><button id="nameSave" class="btn" type="button" disabled>Save name</button></div>
+      <p class="help">Used in this page's address. Letters, numbers and dashes. Give each board its own name.</p>
+      <p class="state" role="status"></p>
+      <p id="newAddr" class="newaddr" hidden>The board's new address is <a id="newAddrLink" href="#"></a></p>
+    </div>
+    <div class="field">
+      <dl id="info" class="kv"></dl>
+      <button id="update" class="btn wide" type="button" disabled>Check for update</button>
+      <p id="updateMsg" class="state" role="status"></p>
+    </div>
+    <div class="field">
+      <p class="help">Puts brightness, time zone and board name back to how they were when new. Your teams are not affected.</p>
+      <button id="reset" class="btn danger wide" type="button" disabled>Reset settings</button>
+      <div id="confirm" hidden>
+        <p><b>Are you sure?</b></p>
+        <div class="row"><button id="resetYes" class="btn danger solid grow" type="button">Yes, reset</button><button id="resetNo" class="btn grow" type="button">Cancel</button></div>
+      </div>
+      <p id="resetMsg" class="state" role="status"></p>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

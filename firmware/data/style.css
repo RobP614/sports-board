@@ -1,0 +1,54 @@
+:root{--bg:#0a0a0c;--card:#16161a;--card2:#1f1f25;--line:#34343c;--text:#f4f1ea;--dim:#b4b0a6;--amber:#ff9600;--amberd:#a85f00;--red:#ff5a4d;--green:#3ddc84;--r:14px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:19px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding-bottom:60px}
+.top{padding:14px 16px 6px;max-width:760px;margin:0 auto}
+h1{margin:0;font-size:24px;color:var(--amber);letter-spacing:.02em}
+h2{font-size:21px;margin:26px 0 8px;color:var(--amber)}
+main{max-width:760px;margin:0 auto;padding:0 12px}
+.card,.field{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.preview{margin-top:8px;padding:12px}
+#preview{display:block;width:100%;height:auto;aspect-ratio:2/1;background:#000;border-radius:8px}
+.banner{width:calc(100% - 24px);max-width:736px;margin:8px auto;padding:12px 14px;background:#4a1612;border:2px solid var(--red);border-radius:var(--r);font-size:18px}
+.notice{margin:10px 2px 0;color:var(--amber);font-size:16px}
+.field{margin:0 0 10px}
+.field.saving{border-color:var(--amberd)}
+.field.bad{border-color:var(--red)}
+.field>label{display:block;font-weight:700;margin-bottom:4px;font-size:20px}
+.field>label.switch{display:flex;margin-bottom:0}
+.help{color:var(--dim);font-size:16px;margin:4px 0 8px}
+.help b{color:var(--text)}
+.state{margin:6px 0 0;font-size:17px;font-weight:600;color:var(--dim)}
+.state:empty{display:none}
+.bad .state,.state.err{color:var(--red)}
+.state.ok{color:var(--green)}
+input[type=text],input[type=time],select{width:100%;min-width:0;min-height:52px;padding:10px 12px;background:#000;color:var(--text);border:2px solid var(--line);border-radius:10px;font:inherit;appearance:none;-webkit-appearance:none}
+input[type=time]{display:block;text-align:left}
+input::-webkit-date-and-time-value{text-align:left}
+select{background-image:linear-gradient(45deg,transparent 50%,var(--amber) 50%),linear-gradient(135deg,var(--amber) 50%,transparent 50%);background-position:calc(100% - 22px) 50%,calc(100% - 16px) 50%;background-size:6px 6px;background-repeat:no-repeat;padding-right:40px}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+input:disabled,select:disabled{opacity:.5}
+input[type=range]{flex:1;min-width:0;height:52px;accent-color:var(--amber);margin:0;touch-action:pan-y}
+.pct{font-size:28px;font-weight:700;color:var(--amber);min-width:4.2ch;text-align:right}
+.row{display:flex;gap:10px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.row.wrap input{flex:1 1 180px;width:auto}
+.grow{flex:1;min-width:0}
+.btn{min-height:54px;padding:10px 18px;border-radius:12px;border:2px solid var(--amber);background:transparent;color:var(--amber);font:inherit;font-weight:700;cursor:pointer}
+.btn.wide{width:100%}
+.btn.danger{border-color:var(--red);color:var(--red)}
+.btn.solid{background:var(--red);color:#111}
+.btn:disabled{opacity:.4;cursor:default}
+.switch{position:relative;display:flex;align-items:center;gap:14px;min-height:52px;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch .track{width:68px;height:38px;flex:none;border-radius:19px;background:#333;border:2px solid var(--line);position:relative;transition:background .15s}
+.switch .track::after{content:"";position:absolute;top:3px;left:3px;width:28px;height:28px;border-radius:50%;background:#ddd;transition:left .15s}
+.switch input:checked+.track{background:var(--amber);border-color:var(--amber)}
+.switch input:checked+.track::after{left:33px;background:#111}
+.switch input:focus-visible+.track{outline:3px solid #fff;outline-offset:2px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 12px}
+.kv dt{color:var(--dim)}.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.newaddr{margin:8px 0 0}
+.newaddr a{display:inline-block;padding:10px 0;min-height:44px;color:var(--amber);font-weight:700;overflow-wrap:anywhere}
+@media (min-width:700px){body{font-size:18px}}

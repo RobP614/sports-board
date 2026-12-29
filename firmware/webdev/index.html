@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sports Board (mock board)</title>
+<p>Loading the page with a mock board&hellip; (serve the firmware folder, then open /webdev/)</p>
+<script>
+/* Loads the real page (../data/index.html) with the mock board in front of it, so the two never drift.
+   The query string (?mock=...) stays in the address. */
+fetch('../data/index.html').then(function (r) { return r.text(); }).then(function (html) {
+  html = html.replace('href="style.css"', 'href="../data/style.css"')
+    .replace('<script src="app.js"><\/script>', '<script src="mock-api.js"><\/script><script src="../data/app.js"><\/script>');
+  document.open();
+  document.write(html);
+  document.close();
+});
+</script>

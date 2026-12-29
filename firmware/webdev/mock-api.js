@@ -1,0 +1,149 @@
+/* A mock board for trying the settings page in a browser. Loaded before app.js; it answers /api/* in memory.
+   ?mock=refuse    every settings change is refused (400)
+   ?mock=savefail  every settings change and reset fails to save (500)
+   ?mock=offline   the board stops answering after 6 s and comes back 20 s later
+   In the console, mockBoard.offline = true or false unplugs and replugs it. */
+(function () {
+'use strict';
+var mode = new URLSearchParams(location.search).get('mock');
+var board = window.mockBoard = { offline: false, log: [] };
+var t0 = Date.now();
+if (mode === 'offline') {
+  setTimeout(function () { board.offline = true; }, 6000);
+  setTimeout(function () { board.offline = false; }, 26000);
+}
+
+var ZONES = [
+  { id: 'America/New_York', label: 'Eastern' }, { id: 'America/Chicago', label: 'Central' },
+  { id: 'America/Denver', label: 'Mountain' }, { id: 'America/Phoenix', label: 'Arizona' },
+  { id: 'America/Los_Angeles', label: 'Pacific' }, { id: 'America/Anchorage', label: 'Alaska' },
+  { id: 'Pacific/Honolulu', label: 'Hawaii' }
+];
+function defaults() {
+  return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
+    clock: { tz: 'America/New_York' }, system: { name: 'sports-board' } };
+}
+var settings = defaults();
+var previewPct = 0, previewUntil = 0;
+
+function pct(v) { return Number.isInteger(v) && v >= 10 && v <= 100; }
+function time(v) { return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v); }
+var RULES = {
+  'brightness.day': [pct, 'Day brightness must be from 10 to 100.'],
+  'brightness.night': [pct, 'Night brightness must be from 10 to 100.'],
+  'brightness.dayStart': [time, 'Use a time like 7:00 AM.'],
+  'brightness.nightStart': [time, 'Use a time like 10:00 PM.'],
+  'brightness.stayBright': [function (v) { return typeof v === 'boolean'; }, 'This must be on or off.'],
+  'clock.tz': [function (v) { return ZONES.some(function (z) { return z.id === v; }); }, 'Pick a time zone from the list.'],
+  'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
+    'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.']
+};
+function patch(body) {
+  var next = JSON.parse(JSON.stringify(settings)), bad = null;
+  Object.keys(body).forEach(function (sec) {
+    var part = body[sec];
+    if (!part || typeof part !== 'object') { next[sec] = part; return; }
+    next[sec] = next[sec] || {};
+    Object.keys(part).forEach(function (k) {
+      var key = sec + '.' + k, rule = RULES[key], v = part[k];
+      if (!bad && rule && (mode === 'refuse' || !rule[0](v))) bad = { key: key, error: mode === 'refuse' ? 'The board refused this change (mock).' : rule[1] };
+      next[sec][k] = key === 'system.name' && typeof v === 'string' ? v.toLowerCase() : v;
+    });
+  });
+  if (bad) return reply(400, bad);
+  if (mode === 'savefail') return reply(500, { error: 'The board could not save that. Nothing was changed.' });
+  settings = next;
+  return reply(200, settings);
+}
+
+/* ---------- the picture: the clock card, at the brightness in use ---------- */
+/* Glyph rows as numbers, then "/width". Taken from tools/mockups/font_big.py. */
+var B8 = {" ":"0,0,0,0,0,0,0,0/3","A":"14,31,27,31,31,27,27,27/5","B":"30,31,27,30,31,27,31,30/5","E":"31,31,24,30,30,24,31,31/5","G":"15,31,24,27,27,27,31,15/5","I":"15,15,6,6,6,6,15,15/4","K":"27,27,30,28,28,30,27,27/5","L":"24,24,24,24,24,24,31,31/5","M":"99,119,127,107,99,99,99,99/7","O":"14,31,27,27,27,27,31,14/5","P":"30,31,27,31,30,24,24,24/5","R":"30,31,27,31,30,27,27,27/5","S":"15,31,24,30,15,3,31,30/5"};
+var B12 = {"0":"127,127,99,99,99,99,99,99,99,99,127,127/7","1":"24,120,120,24,24,24,24,24,24,24,126,126/7","2":"127,127,3,3,3,127,127,96,96,96,127,127/7","3":"127,127,3,3,3,127,127,3,3,3,127,127/7","4":"99,99,99,99,99,127,127,3,3,3,3,3/7","5":"127,127,96,96,96,127,127,3,3,3,127,127/7","6":"127,127,96,96,96,127,127,99,99,99,127,127/7","7":"127,127,3,3,3,3,3,3,3,3,3,3/7","8":"127,127,99,99,99,127,127,99,99,99,127,127/7","9":"127,127,99,99,99,127,127,3,3,3,127,127/7",":":"0,0,3,3,0,0,0,0,3,3,0,0/2"};
+var BLUE = [0, 72, 235], GOLD = [255, 180, 0], RED = [235, 20, 45], WHITE = [235, 235, 235], YELLOW = [255, 205, 0];
+var CARDS = [['SABRES', GOLD, BLUE, GOLD], ['BILLS', BLUE, RED, BLUE], ['AMERKS', RED, BLUE, RED]];
+
+function glyph(font, ch) { var p = font[ch].split('/'); return { rows: p[0].split(','), w: Number(p[1]) }; }
+function width(font, s) { return s.split('').reduce(function (w, c) { return w + glyph(font, c).w + 1; }, -1); }
+function minutes(hhmm) { return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)); }
+function frame() {
+  var buf = new ArrayBuffer(4096), view = new DataView(buf);
+  var parts = {};
+  new Intl.DateTimeFormat('en-US', { timeZone: settings.clock.tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date()).forEach(function (p) { parts[p.type] = Number(p.value); });
+  var now = parts.hour * 60 + parts.minute, b = settings.brightness;
+  var from = minutes(b.dayStart), to = minutes(b.nightStart);
+  var day = from === to || (from < to ? now >= from && now < to : now >= from || now < to);
+  var level = (Date.now() < previewUntil ? previewPct : day ? b.day : b.night) / 100;
+  function set(x, y, c) {
+    var r = Math.round(c[0] * level) >> 3, g = Math.round(c[1] * level) >> 2, bl = Math.round(c[2] * level) >> 3;
+    view.setUint16((y * 64 + x) * 2, r << 11 | g << 5 | bl, true);
+  }
+  function text(font, s, x, y, c) {
+    s.split('').forEach(function (ch) {
+      var g = glyph(font, ch);
+      g.rows.forEach(function (row, gy) {
+        for (var gx = 0; gx < g.w; gx++) if (row >> (g.w - 1 - gx) & 1) set(x + gx, y + gy, c);
+      });
+      x += g.w + 1;
+    });
+  }
+  var card = CARDS[Math.floor((Date.now() - t0) / 10000) % CARDS.length];
+  var x = 32 - (width(B8, 'GO ' + card[0]) >> 1);
+  text(B8, 'GO', x, 3, card[1]);
+  text(B8, card[0], x + width(B8, 'GO ') + 1, 3, card[1]);
+  for (var i = 0; i < 64; i++) { set(i, 13, card[i < 32 ? 2 : 3]); set(i, 14, card[i < 32 ? 2 : 3]); }
+  var clock = (parts.hour % 12 || 12) + ':' + String(parts.minute).padStart(2, '0');
+  var ampm = parts.hour < 12 ? 'AM' : 'PM';
+  x = 32 - ((width(B12, clock) + 3 + width(B8, ampm)) >> 1);
+  text(B12, clock, x, 18, WHITE);
+  text(B8, ampm, x + width(B12, clock) + 3, 22, YELLOW);
+  return buf;
+}
+
+/* ---------- the API ---------- */
+function reply(status, body) {
+  if (status === 204) return new Response(null, { status: status });
+  return new Response(body instanceof ArrayBuffer ? body : JSON.stringify(body), { status: status,
+    headers: { 'Content-Type': body instanceof ArrayBuffer ? 'application/octet-stream' : 'application/json' } });
+}
+function handle(method, path, opt) {
+  var body = {};
+  if (method === 'POST') {
+    if (!/^application\/json/.test((opt.headers || {})['Content-Type'] || '')) return reply(415, { error: 'Send JSON.' });
+    if ((opt.body || '').length > 3000) return reply(413, { error: 'That is too much to save.' });
+    try { body = JSON.parse(opt.body); } catch (e) { return reply(400, { error: 'That was not valid.' }); }
+  }
+  switch (method + ' ' + path) {
+    case 'GET /api/settings': return reply(200, settings);
+    case 'POST /api/settings': return patch(body);
+    case 'POST /api/settings/reset':
+      if (mode === 'savefail') return reply(500, { error: 'The board could not save that. Nothing was changed.' });
+      settings = defaults();
+      return reply(200, settings);
+    case 'POST /api/brightness-preview':
+      previewPct = Math.min(100, Math.max(10, Number(body.pct) || 10));
+      previewUntil = Date.now() + 5000;
+      return reply(204);
+    case 'POST /api/update-check': return reply(202, {});
+    case 'GET /api/status': return reply(200, { version: '0.1.0', channel: 'beta', name: settings.system.name, ip: '192.168.100.100',
+      rssi: -58, uptimeS: 93784 + Math.round((Date.now() - t0) / 1000), safeMode: false, updating: false,
+      time: Math.floor(Date.now() / 1000), zones: ZONES });
+    case 'GET /api/frame': return reply(200, frame());
+  }
+  return reply(404, { error: 'Not found.' });
+}
+var realFetch = window.fetch.bind(window);
+window.fetch = function (path, opt) {
+  if (String(path).indexOf('/api/') !== 0) return realFetch(path, opt);
+  opt = opt || {};
+  var method = opt.method || 'GET';
+  return new Promise(function (resolve, reject) {
+    setTimeout(function () {
+      if (board.offline) return reject(new TypeError('Failed to fetch'));
+      if (method === 'POST') board.log.push({ at: Date.now(), path: path, body: opt.body });
+      resolve(handle(method, path, opt));
+    }, 80);
+  });
+};
+})();
