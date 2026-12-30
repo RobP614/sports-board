@@ -69,6 +69,7 @@ async function handleBoard(url: URL, env: Env): Promise<Response> {
 
 /** The picked teams (SPEC §7.7); always 200. */
 async function handleV2Board(url: URL, env: Env): Promise<Response> {
+  if (url.searchParams.has("mock")) return handleV2Mock(url, env);
   return json(await buildV2(url.searchParams.get("teams"), Date.now(), (nowS, ids) => buildRoc(nowS, env, ids)));
 }
 
@@ -78,6 +79,13 @@ async function handleMock(url: URL, env: Env): Promise<Response> {
   const { composeMock } = await import("./mocks_board");
   const { status, body } = composeMock(url.searchParams);
   return json(body, status, "no-store"); // never touches the last-good cache
+}
+
+async function handleV2Mock(url: URL, env: Env): Promise<Response> {
+  if (env.ALLOW_MOCK !== "true") return json({ error: "mock disabled" }, 404);
+  const { composeMockV2 } = await import("./mocks_v2"); // on demand, as above
+  const { status, body } = composeMockV2(url.searchParams);
+  return json(body, status, "no-store");
 }
 
 interface FirmwareManifest {
@@ -163,7 +171,7 @@ export default {
 
     if (path === "/") {
       return json(
-        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/firmware/beta.json", "/firmware/stable.json"] },
+        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/v2/board?mock=1&teams=<ids>&cases=<cases>", "/firmware/beta.json", "/firmware/stable.json"] },
         200,
         "max-age=300",
       );

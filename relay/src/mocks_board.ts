@@ -1,5 +1,5 @@
 /** Composable GET /board?mock=1&bills=<case>&sabres=<case>&roc=<case> (dev only; see ALLOW_MOCK). */
-import { composeBoard, emptyHockey, type BoardResponse, type HockeyBlock } from "./board";
+import { composeBoard, emptyHockey, type BoardResponse, type GameIds, type HockeyBlock } from "./board";
 import { buildBills, emptyResponse } from "./map";
 import { MOCKS, MOCK_NAMES } from "./mocks";
 import { mapRoc, parseSchedule, type RocInputs } from "./ht";
@@ -40,16 +40,33 @@ function scheduleWith(id: number, gameState: string): Json {
   return sc;
 }
 
-const LIVE_NOW = s("2026-12-05T03:15:00Z"); // the board's ts stamp for mocks without a Bills case
+export const LIVE_NOW = s("2026-12-05T03:15:00Z"); // the board's ts stamp for mocks without a Bills case
 
-const SABRES: Record<string, () => HockeyBlock> = {
-  none: () => emptyHockey("nhl"),
-  pre: () => mapSabres(structuredClone(schedule) as Json, landingFut481, standings, s("2026-12-06T15:00:00Z")),
-  live: () => mapSabres(scheduleWith(2026020481, "LIVE"), landingLive, standings, s("2026-12-07T03:10:30Z")),
-  int: () => mapSabres(scheduleWith(2026020481, "LIVE"), landingInt, standings, s("2026-12-07T02:50:00Z")),
-  final_w: () => mapSabres(structuredClone(schedule) as Json, landing462, standings, s("2026-12-05T04:45:00Z")), // inside the win window
-  final_so: () => mapSabres(structuredClone(schedule) as Json, landing441, standings, s("2026-12-02T06:00:00Z")),
+export interface NhlCase {
+  nowS: number;
+  schedule: Json;
+  landing: Json;
+  standings: Json;
+}
+
+const nhlCase = (now: string, landing: Json, sched: Json = structuredClone(schedule) as Json): NhlCase => ({
+  nowS: s(now),
+  schedule: sched,
+  landing,
+  standings,
+});
+
+/** The Sabres cases as upstream inputs (null = no game); /v2 maps the same inputs for any NHL team (mocks_v2.ts). */
+export const NHL_CASES: Record<string, () => NhlCase | null> = {
+  none: () => null,
+  pre: () => nhlCase("2026-12-06T15:00:00Z", landingFut481),
+  live: () => nhlCase("2026-12-07T03:10:30Z", landingLive, scheduleWith(2026020481, "LIVE")),
+  int: () => nhlCase("2026-12-07T02:50:00Z", landingInt, scheduleWith(2026020481, "LIVE")),
+  final_w: () => nhlCase("2026-12-05T04:45:00Z", landing462), // inside the win window
+  final_so: () => nhlCase("2026-12-02T06:00:00Z", landing441),
 };
+
+const sabresBlock = (c: NhlCase | null): HockeyBlock => (c ? mapSabres(c.schedule, c.landing, c.standings, c.nowS) : emptyHockey("nhl"));
 
 const clone = (x: unknown): Json => structuredClone(x) as Json;
 
@@ -65,8 +82,8 @@ function rocRows(nowS: number, unplayed: string[] = []) {
   return parseSchedule(raw, nowS);
 }
 
-const rocBlock = (nowS: number, unplayed: string[], over: Partial<RocInputs>): HockeyBlock =>
-  mapRoc({ rows: rocRows(nowS, unplayed), clock: null, nextClock: null, summary: null, standings: clone(ahlStandings), ...over }, nowS);
+const rocBlock = (nowS: number, unplayed: string[], over: Partial<RocInputs>, ids?: GameIds): HockeyBlock =>
+  mapRoc({ rows: rocRows(nowS, unplayed), clock: null, nextClock: null, summary: null, standings: clone(ahlStandings), ...over }, nowS, ids);
 
 /** Intermission after the 1st: only the first period's goals have been scored. */
 function summaryAfterFirst(): Json {
@@ -81,51 +98,46 @@ function liveHomeClock(): Json {
   return c;
 }
 
-const ROC: Record<string, () => HockeyBlock> = {
-  none: () => emptyHockey("web"),
-  pre_away: () => {
-    const now = s("2026-12-11T12:00:00-05:00");
-    return rocBlock(now, [], { clock: clone(clock477) });
-  },
-  live_away: () => {
-    const now = s("2026-12-02T20:30:00-05:00");
-    return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424Live), summary: clone(sum424) });
-  },
-  int_away: () => {
-    const now = s("2026-12-02T19:45:00-05:00");
-    return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424Int), summary: summaryAfterFirst() });
-  },
-  final_w: () => {
-    const now = s("2026-12-02T21:50:00-05:00"); // 10 min after the end: inside the win window (WIN event)
-    return rocBlock(now, ["1029424", "1029448"], { clock: clone(clock424), summary: clone(sum424) });
-  },
-  final_so: () => {
-    const now = s("2026-11-29T22:00:00-05:00");
-    return rocBlock(now, ["1029416", "1029424", "1029448"], { clock: clone(clock416), summary: clone(sum416) });
-  },
-  final_home: () => {
-    const now = s("2026-12-05T20:30:00-05:00");
-    return rocBlock(now, [], { clock: clone(clock448), summary: clone(sum448) });
-  },
-  live_home: () => {
-    const now = s("2026-12-05T17:05:00-05:00") + 3600;
-    return rocBlock(now, [], { clock: liveHomeClock(), summary: clone(sum448) });
-  },
-  web_next: () => {
-    const now = s("2026-12-05T11:00:00-05:00"); // the capture time of the amerks.com excerpt
-    return mapRocWeb(parseAmerksGames(amerksHtml, now), now);
+export interface RocCase {
+  nowS: number;
+  /** `ids`, when given, is filled with the upstream ids (/v2). */
+  block: (ids?: GameIds) => HockeyBlock;
+}
+
+const rocCase = (now: string, unplayed: string[], over: () => Partial<RocInputs>): RocCase => {
+  const nowS = s(now);
+  return { nowS, block: (ids) => rocBlock(nowS, unplayed, over(), ids) };
+};
+
+export const ROC_CASES: Record<string, RocCase> = {
+  none: { nowS: 0, block: () => emptyHockey("web") },
+  pre_away: rocCase("2026-12-11T12:00:00-05:00", [], () => ({ clock: clone(clock477) })),
+  live_away: rocCase("2026-12-02T20:30:00-05:00", ["1029424", "1029448"], () => ({ clock: clone(clock424Live), summary: clone(sum424) })),
+  int_away: rocCase("2026-12-02T19:45:00-05:00", ["1029424", "1029448"], () => ({ clock: clone(clock424Int), summary: summaryAfterFirst() })),
+  // 10 min after the end: inside the win window (WIN event)
+  final_w: rocCase("2026-12-02T21:50:00-05:00", ["1029424", "1029448"], () => ({ clock: clone(clock424), summary: clone(sum424) })),
+  final_so: rocCase("2026-11-29T22:00:00-05:00", ["1029416", "1029424", "1029448"], () => ({ clock: clone(clock416), summary: clone(sum416) })),
+  final_home: rocCase("2026-12-05T20:30:00-05:00", [], () => ({ clock: clone(clock448), summary: clone(sum448) })),
+  live_home: rocCase("2026-12-05T18:05:00-05:00", [], () => ({ clock: liveHomeClock(), summary: clone(sum448) })),
+  // the capture time of the amerks.com excerpt
+  web_next: {
+    nowS: s("2026-12-05T11:00:00-05:00"),
+    block: (ids) => {
+      const now = s("2026-12-05T11:00:00-05:00");
+      return mapRocWeb(parseAmerksGames(amerksHtml, now), now, ids);
+    },
   },
 };
 
-const BILLS_NONE = "none";
+export const BILLS_NONE = "none";
 
 export const VALID = {
   bills: [BILLS_NONE, ...MOCK_NAMES],
-  sabres: Object.keys(SABRES),
-  roc: Object.keys(ROC),
+  sabres: Object.keys(NHL_CASES),
+  roc: Object.keys(ROC_CASES),
 };
 
-const pick = <T>(table: Record<string, T>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
+export const pick = <T>(table: Record<string, T>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
 
 /** Never throws for bad input: returns status 400 with the valid names. */
 export function composeMock(params: URLSearchParams): { status: number; body: unknown } {
@@ -134,8 +146,8 @@ export function composeMock(params: URLSearchParams): { status: number; body: un
   const rocName = params.get("roc") ?? "none";
 
   const billsCase = billsName === BILLS_NONE ? undefined : pick(MOCKS, billsName);
-  const sabres = pick(SABRES, sabresName);
-  const roc = pick(ROC, rocName);
+  const sabres = pick(NHL_CASES, sabresName);
+  const roc = pick(ROC_CASES, rocName);
   if ((billsName !== BILLS_NONE && !billsCase) || !sabres || !roc) {
     return { status: 400, body: { error: "unknown mock case", valid: VALID } };
   }
@@ -143,6 +155,6 @@ export function composeMock(params: URLSearchParams): { status: number; body: un
   // Time base: the Bills case's own clock when given, else the live-game instant.
   const nowMs = billsCase ? Date.parse(billsCase.now) : LIVE_NOW * 1000;
   const bills = billsCase ? buildBills(billsCase, nowMs) : { ...emptyResponse(nowMs), poll: 60 };
-  const board: BoardResponse = composeBoard({ bills, sabres: sabres(), roc: roc() }, nowMs);
+  const board: BoardResponse = composeBoard({ bills, sabres: sabresBlock(sabres()), roc: roc.block() }, nowMs);
   return { status: 200, body: board };
 }

@@ -66,7 +66,7 @@ export interface V2Board {
 export type RocBuilder = (nowS: number, ids: GameIds) => Promise<HockeyBlock>;
 
 /** The NFL and AHL sources serve one team each; a catalog entry without a source is not served. */
-const hasSource = (t: CatalogTeam): boolean => t.league === "nhl" || t.id === "nfl.buf" || t.id === "ahl.roc";
+export const hasSource = (t: CatalogTeam): boolean => t.league === "nhl" || t.id === "nfl.buf" || t.id === "ahl.roc";
 
 /** Comma-separated ids: lower-cased, unknown and repeated ones dropped, order kept, the first MAX_TEAMS. */
 export function pickTeams(raw: string | null): CatalogTeam[] {
@@ -80,7 +80,7 @@ export function pickTeams(raw: string | null): CatalogTeam[] {
   return out;
 }
 
-const hockeyTeam = (id: string, league: "nhl" | "ahl", block: HockeyBlock, ids: GameIds): V2Team => {
+export const hockeyTeam = (id: string, league: "nhl" | "ahl", block: HockeyBlock, ids: GameIds): V2Team => {
   const { next, ...rest } = block;
   return {
     id,
@@ -95,7 +95,7 @@ const hockeyTeam = (id: string, league: "nhl" | "ahl", block: HockeyBlock, ids: 
   };
 };
 
-const nflTeam = (id: string, game: BillsGame): V2Team => {
+export const nflTeam = (id: string, game: BillsGame): V2Team => {
   const { v: _v, ts: _ts, buf, poss, brk, next, ...rest } = game.bills;
   return {
     id,
