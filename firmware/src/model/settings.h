@@ -4,10 +4,10 @@
 //
 //   {"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},
 //    "clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},
-//    "page":{"theme":"black-orange"},"weather":{"show":true},
+//    "page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},
 //    "place":{"zip":"10001","name":"New York, NY","lat":40.71,"lon":-74.01},"teams":{"list":[{"id":"nhl.chi","on":true}]}}
 //
-// "place" (the weather's ZIP code) changes only as a whole, all four keys at once; zip "" = none.
+// "place" (the ZIP code of the weather, sun and moon) changes only as a whole, all four keys at once; zip "" = none.
 //
 // teams.list is the picked teams in priority order, at most MAX_TEAMS. An id this version does not know (saved by a newer
 // one, before a rollback) stays in the document in its place and is never shown.
@@ -22,7 +22,7 @@ struct TeamPick {
   bool on = true;
 };
 
-// Where the weather is for: a 5-digit US ZIP code, the town the settings page found for it, and where that is, in
+// Where the weather, sun and moon are for: a 5-digit US ZIP code, the town the settings page found for it, and where that is, in
 // hundredths of a degree. zip "" = no place, and then the rest is empty too. Never printed to the board's log.
 struct Place {
   char zip[6] = "";
@@ -38,6 +38,7 @@ struct Settings {
   char name[25] = "sports-board";                      // http://<name>.local
   char theme[25] = "black-orange";                     // the settings page's colors; the page knows the list
   bool weatherShow = true;                             // weather.show: the weather cards between games
+  bool skyShow = true;                                 // sky.show: the sun and moon card between games
   Place place;
   TeamPick teams[MAX_TEAMS];                           // the saved list's teams this version knows, in its order
   uint8_t teamCount = 0;

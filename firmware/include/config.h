@@ -146,8 +146,10 @@ constexpr uint32_t IDLE_ATGAME_MS = 8000;    // 8.2 #3: ATGAME card (game in pro
 constexpr uint32_t IDLE_NEXT_MS = 12000;     // 8.2 #4: NEXT cards, soonest first
 constexpr uint32_t IDLE_WEATHER_MS = 8000;   // 8.2: weather now, and the next 3 days, between the NEXT cards and the clock
 constexpr uint32_t WX_PAGE_MS = 4000;        // each of a weather card's two pages
-constexpr uint32_t IDLE_CLOCK_MS = 10000;    // 8.2 #5: clock card (slogan advances one team per cycle)
-constexpr uint32_t CLOCK_ONLY_MS = 60000;    // 8.2 #5: the clock card when it is the only card
+constexpr uint32_t IDLE_SKY_MS = 8000;       // 8.2: sun and moon, after the weather cards
+constexpr uint32_t SKY_PAGE_MS = 4000;       // each of its two pages: sun, then moon
+constexpr uint32_t IDLE_CLOCK_MS = 10000;    // 8.2 #8: clock card (slogan advances one team per cycle)
+constexpr uint32_t CLOCK_ONLY_MS = 60000;    // 8.2 #8: the clock card when it is the only card
 constexpr int64_t PREGAME_FOCUS_S = 1800;    // 8.2 pre-game focus: inside 30 min before a start, only game-day cards
 
 // Live playlist (SPEC 8.3): featured game F + peeks; dwell per card.

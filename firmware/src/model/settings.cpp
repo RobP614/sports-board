@@ -50,6 +50,7 @@ const Row ROWS[] = {
     {"system", "name", Type::Name, 0, 0, nullptr, nullptr, nullptr, &Settings::name, MSG_NAME},
     {"page", "theme", Type::Name, 0, 0, nullptr, nullptr, nullptr, &Settings::theme, MSG_THEME},
     {"weather", "show", Type::Flag, 0, 0, nullptr, nullptr, &Settings::weatherShow, nullptr, MSG_FLAG},
+    {"sky", "show", Type::Flag, 0, 0, nullptr, nullptr, &Settings::skyShow, nullptr, MSG_FLAG},
 };
 
 // A JSON string without embedded NULs, else nullptr.

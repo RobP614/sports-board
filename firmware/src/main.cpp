@@ -28,6 +28,7 @@
 #include "model/panel_reinit.h"
 #include "model/phase.h"
 #include "model/relay_url.h"
+#include "model/sky.h"
 #include "model/unfeatured_restart.h"
 #include "model/upgrade.h"
 #include "net.h"
@@ -117,6 +118,7 @@ static constexpr uint64_t BILLS_FEATURED = teamBit(Team::Bills);   // demo steps
 // facts. One millis clock (`ms` in drawNormal) drives all of them, the event queue and the card renderer.
 static KeptBoard board;        // the loop's copy of the relay's kept board (static: off the stack)
 static LocalWx wx;             // and of its weather
+static SkyKeeper sky;          // sun and moon for the saved place, worked out in this task
 static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
@@ -171,6 +173,7 @@ static const char *cardKindName(CardKind k) {
     case CardKind::Clock: return "clock";
     case CardKind::Weather: return "weather";
     case CardKind::Forecast: return "forecast";
+    case CardKind::Sky: return "sky";
     default: return "none";
   }
 }
@@ -313,6 +316,9 @@ static void printStatus() {
   char weatherLine[100];
   relayWeatherStatus(weatherLine, sizeof weatherLine, netClockPlausible() ? (int64_t)time(nullptr) : 0);
   Con.printf("%s\n", weatherLine);
+  char skyLine[64];
+  skyStatusLine(skyLine, sizeof skyLine, sky, netClockPlausible() ? (int64_t)time(nullptr) : 0);
+  Con.printf("%s\n", skyLine);
   char net[200];
   netDescribe(net, sizeof net);
   Con.printf("%s\n", net);
@@ -861,10 +867,12 @@ static void logEvent(Team t, const char *type, const char *id, EventDecision d) 
 // event queue still holds of a team that left, even while no board can be shown. Everything else follows the teams of the
 // board it is given.
 static TeamList picked;
-// The weather's settings, once per loop pass: the relay task drops and refetches by itself when they change.
+// The weather's and the sun and moon's settings, once per loop pass: the relay task drops and refetches, and the sun is
+// worked out again, by themselves when they change.
 static void syncWeather() {
   const Settings &cfg = settings();   // safe mode: no place
   relaySetWeather(cfg.place, cfg.weatherShow);
+  sky.set(cfg.place, cfg.skyShow);
 }
 static void syncTeams() {
   Team t[MAX_TEAMS];
@@ -937,13 +945,16 @@ static void drawNormal() {
   const KeptBoard &kb = eveningOn ? eveningKept : board;
   curBoard = &kb;
 
-  // Phases, then the director (the held-final dwell is read from the tracker's latest update). The weather cards are
-  // only for the real board (no mock, no evening) and only while the weather is fresh.
+  // Phases, then the director (the held-final dwell is read from the tracker's latest update). The weather and sky cards
+  // are only for the real board (no mock, no evening), the weather ones only while the weather is fresh.
   tracker.update(kb, now, ms);
   relayGetWeather(wx);
   IdleExtras extras;
   extras.weather = !mock && wxFresh(wx, now);
   extras.forecast = extras.weather && wx.days > 0;
+  // Nothing is worked out for a mock or a live game, when the card cannot show.
+  const SkyView *skyView = !mock && !tracker.anyLive() ? &sky.view(now) : nullptr;
+  extras.sky = skyView && skyView->have;
   const Card card = director.tick(tracker, kb.b.list(), now, ms, extras);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
     // A held card restarting (same card) is not logged and resets nothing.
@@ -1012,7 +1023,7 @@ static void drawNormal() {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     renderCard(frame, drawn, kb, tracker, alt, now, ms, slotClock.startMs());
   } else {
-    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs(), &wx);
+    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs(), &wx, skyView);
   }
   presentIfChanged();
 }

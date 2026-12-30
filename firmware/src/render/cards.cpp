@@ -1,5 +1,6 @@
 #include "cards.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -219,6 +220,65 @@ void forecast(Frame &f, const LocalWx &w, int page) {
   }
 }
 
+// ---------------------------------------------------------------- sun and moon (tools/mockups/weather.py, 1:1)
+constexpr int SKY_VALUE_R = 62, MOON_X = 3, MOON_Y = 12, MOON_D = 18;
+
+// A row of the sun page: the label, and the time at the right. A time that would touch the label loses its space and M
+// ("10:46 PM" -> "10:46P").
+void sunRow(Frame &f, const char *label, uint32_t color, const char *value, int y) {
+  drawText(f, label, 1, y, color);
+  char time[12];
+  snprintf(time, sizeof time, "%s", value);
+  char *space = strchr(time, ' ');
+  if (space && SKY_VALUE_R + 1 - textWidth(time) < 1 + textWidth(label) + 1) {
+    space[0] = space[1];
+    space[1] = 0;
+  }
+  drawTextRight(f, time, SKY_VALUE_R, y, COLOR_WHITE);
+}
+
+// The moon's disc, lit on the right while it grows (as seen from the north), the unlit part dark grey. Under 4 % nothing
+// is lit, over 97 % everything; a crescent is never thinner than 2 px. Single precision: the chip has that in hardware.
+void moonDisc(Frame &f, int x, int y, int d, int pct, bool waxing) {
+  const float r = d / 2.0f;
+  const float k = 1.0f - 2.0f * (pct / 100.0f);
+  for (int j = 0; j < d; j++) {
+    const float yy = j + 0.5f - r;
+    const float hw = sqrtf(fmaxf(0.0f, r * r - yy * yy));
+    const float edge = fminf(k * hw, hw - 2.0f);
+    for (int i = 0; i < d; i++) {
+      const float xx = i + 0.5f - r;
+      if (fabsf(xx) > hw + 0.15f) continue;
+      const bool lit = pct > 3 && (pct > 97 || (waxing ? xx : -xx) > edge);
+      f.set(x + i, y + j, lit ? COLOR_MOON : COLOR_DGRAY);
+    }
+  }
+}
+
+// Page 1 the sun, page 2 the moon.
+void skyCard(Frame &f, const SkyView &v, int page) {
+  f.clear();
+  f.rect(0, 0, FRAME_W - 1, 9, COLOR_NAVY);
+  if (page == 0) {
+    drawTextCentered(f, "SUN", 1, COLOR_YELLOW);
+    sunRow(f, "RISE", COLOR_YELLOW, v.rise, 12);
+    sunRow(f, "SET", COLOR_AMBER, v.set, 23);
+    return;
+  }
+  drawTextCentered(f, "MOON", 1, COLOR_MOON);
+  moonDisc(f, MOON_X, MOON_Y, MOON_D, v.moonPct, v.waxing);
+  if (v.moonPct == 0 || v.moonPct >= 100) {   // one word beside the disc
+    const char *word = v.moonPct ? "FULL" : "NEW";
+    drawText(f, word, 24 + (39 - textWidth(word)) / 2, 17, COLOR_WHITE);
+    return;
+  }
+  char pct[8];
+  snprintf(pct, sizeof pct, "%u%%", (unsigned)v.moonPct);
+  drawText(f, pct, 26 + (36 - textWidth(pct)) / 2, 12, COLOR_WHITE);
+  const char *word = v.waxing ? "WAXING" : "WANING";
+  drawText(f, word, 24 + (39 - textWidth(word)) / 2, 23, COLOR_GRAY);
+}
+
 void hockeyNext(Frame &f, Team t, const HockeyState &s, int64_t now, uint32_t ms, bool today) {
   HkNextLine steps[3];
   int n = 0;
@@ -298,7 +358,12 @@ WxIcon wmoKind(int code, bool day) {
 }
 
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms, uint32_t slotStartMs, const LocalWx *wx) {
+                uint32_t ms, uint32_t slotStartMs, const LocalWx *wx, const SkyView *sky) {
+  if (c.kind == CardKind::Sky) {
+    if (!sky || !sky->have) f.clear();
+    else skyCard(f, *sky, (uint32_t)(ms - slotStartMs) / SKY_PAGE_MS % 2);
+    return;
+  }
   if (c.kind == CardKind::Weather || c.kind == CardKind::Forecast) {
     const int page = (uint32_t)(ms - slotStartMs) / WX_PAGE_MS % 2;
     if (!wx || !wx->have) f.clear();

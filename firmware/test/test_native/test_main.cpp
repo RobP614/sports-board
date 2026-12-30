@@ -58,6 +58,7 @@ void runTeamSettingsTests();   // test_team_settings.cpp
 void runUpgradeTests();   // test_upgrade.cpp
 void runLongUptimeTests();   // test_long_uptime.cpp
 void runWeatherTests();   // test_weather.cpp
+void runSkyTests();   // test_sky.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8449,5 +8450,6 @@ int main() {
   runUpgradeTests();
   runLongUptimeTests();
   runWeatherTests();
+  runSkyTests();
   return UNITY_END();
 }

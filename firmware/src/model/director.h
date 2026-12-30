@@ -5,15 +5,17 @@
 
 #include "phase.h"
 
-// The longest playlist: one card per team, the two weather cards and the clock.
-constexpr int MAX_CARDS = MAX_TEAMS + 3;
+// The longest playlist: one card per team, the two weather cards, sun and moon, and the clock.
+constexpr int MAX_CARDS = MAX_TEAMS + 4;
 
-enum class CardKind : uint8_t { None, Live, Peek, Final, Today, AtGame, Next, Clock, Weather, Forecast };
+enum class CardKind : uint8_t { None, Live, Peek, Final, Today, AtGame, Next, Clock, Weather, Forecast, Sky };
 
-// Idle cards that are not a team's: what there is to show now (fresh weather, and not a mock).
+// Idle cards that are not a team's: what there is to show now (fresh weather or a place for the sun and moon, and not a
+// mock).
 struct IdleExtras {
   bool weather = false;    // the weather now
   bool forecast = false;   // the next days
+  bool sky = false;        // sun and moon
 };
 
 // Two cards are the same card when kind and team are equal (dwell does not count).
@@ -26,8 +28,8 @@ inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && 
 
 // Idle playlist, SPEC 8.2, into out[]; returns the count (always >= 1).
 // Normal order: Finals (phase Final only) newest postSince first, IDLE_FINAL_MS; Today soonest first, IDLE_TODAY_MS;
-// AtGame, IDLE_ATGAME_MS; Next soonest first, IDLE_NEXT_MS; Weather and Forecast as `x` says (Team::None),
-// IDLE_WEATHER_MS; the Clock card (team = clockTeam), IDLE_CLOCK_MS, or
+// AtGame, IDLE_ATGAME_MS; Next soonest first, IDLE_NEXT_MS; Weather, Forecast and Sky as `x` says (Team::None),
+// IDLE_WEATHER_MS and IDLE_SKY_MS; the Clock card (team = clockTeam), IDLE_CLOCK_MS, or
 // CLOCK_ONLY_MS when it is the only card. Ties keep the list order (p.teams()). Live teams get no idle card. No teams at
 // all: the clock card with Team::None.
 // Special cases, checked in this order:
@@ -58,8 +60,8 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
                       Card out[MAX_CARDS]);
 
 // Does the card still fit its team's phase? Live/Peek need Live, Final needs Final, Today needs Today, AtGame needs
-// AtGame, Next needs Next, Clock needs its team in the list (Team::None: an empty list), None never. Weather and
-// Forecast need `x` to offer them and no team to be LIVE: a game going live takes them off the screen at once.
+// AtGame, Next needs Next, Clock needs its team in the list (Team::None: an empty list), None never. Weather, Forecast
+// and Sky need `x` to offer them and no team to be LIVE: a game going live takes them off the screen at once.
 bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x = {});
 
 class Director {

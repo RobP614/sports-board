@@ -254,12 +254,20 @@ icon is left out if it would touch). Page 2 (4 s): rain icon (snow on a snow day
 No chance known for any day: one page. Pages are timed from the card's slot start, so page 1 comes first. Icons:
 `firmware/tools/gen_icons.py`; mockups `tools/mockups/weather.py`.
 
+**Sun and moon** (`sun*`, `moon*`; idle only, 8.2): one card, two pages of 4 s, the sun first, both under a NAVY header
+bar. Page 1: `SUN` in YELLOW; `RISE` (YELLOW) and `SET` (AMBER) at the left, the times in WHITE at the right (`7:46 AM`;
+one that would touch its label is shortened to `10:46P`), `--` when there is no such event that day. Today's times; after
+today's sunset, tomorrow's. Page 2: `MOON` in the moon color; an 18 px disc (lit side as seen from the north, unlit part
+DGRAY), the lit percentage in WHITE and `WAXING` / `WANING` in GRAY. At 100 % one word, `FULL`, and at 0 % `NEW`.
+Mockups `tools/mockups/weather.py`.
+
 **Address** (`sys_address*`): title bar `SETUP AT`, then the board's IP in YELLOW split after its second dot (`192.168.` at y12,
 the rest at y22); `NO WIFI` (y17) without an address. When it shows: 9.
 
 ## 6. Colors
 Bills palette unchanged: BLUE 0,72,235 · RED 235,20,45 · WHITE 235,235,235 · YELLOW 255,205,0 · AMBER 255,130,0 · GRAY 150,150,150 ·
-DGRAY 45,45,45 · GREEN 0,200,60 · BROWN 190,85,15 · TEAL 0,170,200 (forecast lows). New: **SGOLD 255,180,0**, **SNAVY 0,45,200**. Opponent bars from the relay's
+DGRAY 45,45,45 · GREEN 0,200,60 · BROWN 190,85,15 · TEAL 0,170,200 (forecast lows) · NAVY 10,30,90 and MOON
+230,230,200 (sun and moon). New: **SGOLD 255,180,0**, **SNAVY 0,45,200**. Opponent bars from the relay's
 static tables (LED-tuned hex); header bars drawn at 35%; abbreviations full-brightness white. No logos.
 
 ## 7. Relay contract — `GET /board`
@@ -534,13 +542,15 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
 | 5 | Weather now | 8 s | 5.5; only with a place set, `weather.show` on and weather at most 2 h old |
 | 6 | Next 3 days | 8 s | as 5, when the reply has days |
-| 7 | Clock card | 10 s | slogan goes through the picked teams in order, one per cycle; if it is the only card, every 60 s. No teams: the `clock_none` card, always |
+| 7 | Sun and moon | 8 s | 5.5; only with a place set, `sky.show` on and a known clock |
+| 8 | Clock card | 10 s | slogan goes through the picked teams in order, one per cycle; if it is the only card, every 60 s. No teams: the `clock_none` card, always |
 - Equal times keep the list's order.
 - A team with a `FINAL` card shows no next card until 06:00.
-- Weather cards show between games only: never while a team is `LIVE`, in a held final, in the pre-game focus, during
-  mocks, the scripted evening or demo. A game going live, or the weather turning too old, ends the card at once.
+- Weather and sun and moon cards show between games only: never while a team is `LIVE`, in a held final, in the pre-game
+  focus, during mocks, the scripted evening or demo. A game going live, the card's switch going off, or the weather turning
+  too old ends the card at once.
 - **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each).
-- Typical quiet in-season day (without weather, which adds 16 s): 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
+- Typical quiet in-season day (without weather, which adds 16 s, or sun and moon, 8 s): 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
 - Deliberate departures from the Bills board, forced by sharing the screen: Bills next card 12 s (not 20 s); Bills GAME DAY shares the rotation until 30 min before kickoff.
 
 ### 8.3 Live playlist — featured + peeks
@@ -674,7 +684,7 @@ Default settings, Eastern time.
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
   defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
   change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the
@@ -692,7 +702,8 @@ Default settings, Eastern time.
   carries all four keys, else it is refused (400, `key` = `place.zip`, `Enter a 5-digit ZIP code.`). `zip` is `""` (no
   place; the other three are then stored as their defaults) or 5 digits; `name` 1-40 printable ASCII characters; `lat`
   -90..90 and `lon` -180..180, kept to 2 decimals. A damaged saved `place` loads as none. Reset removes it; safe mode
-  has none. `weather.show` (default on) switches the weather cards.
+  has none. `weather.show` (default on) switches the weather cards, `sky.show` (default on, also for a document saved
+  without it) the sun and moon card; either works without the other.
 - **Weather** (`model/local_wx.*`): the poll task asks the relay `GET /v2/local?lat=..&lon=..` right after a good score
   poll, and between polls when it comes due (score polls can be hours apart); never in place of a score poll. Only with a
   place, `weather.show` on, no mock and no live team. Due at once for a new place or when switched on, else after the
@@ -701,6 +712,13 @@ Default settings, Eastern time.
   drops the kept weather at once. `wx: null`, a reply without `t` or `code`, or weather older than 2 h shows nothing
   (it needs a clock). The board never looks a ZIP up, and its log never holds the ZIP, the town or the coordinates.
   Serial / web `s` adds one line, such as `weather: 28F code=73 age=120s next=780s`, or why there is none.
+- **Sun and moon** (`model/astro.*`, `model/sky.*`): worked out on the board for the saved place, on the display loop; the
+  relay is not asked. The chip has no double-precision hardware, so sunrise and sunset (today's and tomorrow's together)
+  are worked out only when the local day, the place or the time zone changes, and the moon at most once a minute; neither
+  without a place, with `sky.show` off, with no clock, during a mock or with a team live. The local day runs from midnight
+  to midnight in the board's zone (23 or 25 h on the daylight-saving days); times are shown to the nearest minute. Tested
+  against U.S. Naval Observatory tables (sunrise and sunset within 90 s, moon phases within 15 min). Serial / web `s` adds
+  `sky: on moon=62%`, or why there is none. Sunrise and sunset times give the place away: they are never logged.
 - **Amerks unlock:** NVS `bb`/`ahl`, outside the settings, so Reset keeps it. Set by the upgrade below or by the USB-only
   serial command `Y` (which also locks again; a saved Amerks entry stays and is still followed). The AHL feed is for the
   owner's household only (§4): a board to be given away is fully erased before its last flash.
@@ -725,7 +743,7 @@ Default settings, Eastern time.
   **My teams** (add, order, switch off, remove), stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
   board name, version / address / signal / uptime, page colors, check for update, reset to defaults (which also removes the teams
   and the ZIP code). **Weather and sky** (between Brightness and Clock): `ZIP code` box with `Save`, the town found,
-  `Remove`, the switch `Weather` (off limits without a ZIP: `Enter your ZIP code first.`) and the linked credit
+  `Remove`, the switches `Weather` and `Sun and moon` (off limits without a ZIP: `Enter your ZIP code first.`) and the linked credit
   `Weather data by Open-Meteo.com`. The page looks the ZIP up at the relay (`GET <relay>/v2/place?zip=`) and saves the whole
   place in one change; an answer that arrives after the box was edited is dropped. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).

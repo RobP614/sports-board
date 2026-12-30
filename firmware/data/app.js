@@ -42,7 +42,7 @@ var S = { settings: null, status: null, timeOffset: 0 };
 var FIELDS = {
   'brightness.day': 'day', 'brightness.night': 'night', 'brightness.dayStart': 'dayStart',
   'brightness.nightStart': 'nightStart', 'brightness.stayBright': 'stayBright', 'clock.tz': 'tz', 'system.name': 'name',
-  'page.theme': 'theme', 'place': 'zip', 'weather.show': 'weatherShow'
+  'page.theme': 'theme', 'place': 'zip', 'weather.show': 'weatherShow', 'sky.show': 'skyShow'
 };
 var editing = {}, pending = {};   // a control being changed or saved is not overwritten by a refresh
 
@@ -339,8 +339,10 @@ function showSky() {
   setText(town, none ? '' : S.settings.place.name);   // the relay's words: text, never HTML
   town.hidden = none;
   $('zipRemove').hidden = none;
-  $('weatherShow').disabled = none;   // nothing to switch without a ZIP code
-  setText($('weatherHelp'), none ? 'Enter your ZIP code first.' : 'Shows the weather between games.');
+  $('weatherShow').disabled = $('skyShow').disabled = none;   // nothing to switch without a ZIP code
+  var first = 'Enter your ZIP code first.';
+  setText($('weatherHelp'), none ? first : 'Shows the weather between games.');
+  setText($('skyHelp'), none ? first : 'Shows sunrise, sunset and the moon between games.');
 }
 $('zip').addEventListener('input', function () {
   lookup++;
@@ -377,6 +379,7 @@ $('zipRemove').addEventListener('click', function () {
   save('place', NO_PLACE);
 });
 $('weatherShow').addEventListener('change', function () { save('weather.show', this.checked); });
+$('skyShow').addEventListener('change', function () { save('sky.show', this.checked); });
 
 /* ---------- my teams ---------- */
 var MAX_TEAMS = 6;

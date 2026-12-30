@@ -88,6 +88,7 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
   n = append(out, n, it, collect(p, Phase::Next, byStart, all, it), CardKind::Next, IDLE_NEXT_MS);
   if (x.weather) out[n++] = {CardKind::Weather, Team::None, IDLE_WEATHER_MS};
   if (x.forecast) out[n++] = {CardKind::Forecast, Team::None, IDLE_WEATHER_MS};
+  if (x.sky) out[n++] = {CardKind::Sky, Team::None, IDLE_SKY_MS};
   out[n].kind = CardKind::Clock;
   out[n].team = clockTeam;
   out[n].dwellMs = n == 0 ? CLOCK_ONLY_MS : IDLE_CLOCK_MS;
@@ -188,6 +189,7 @@ bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x) {
     case CardKind::Clock: return p.teams().n ? p.teams().has(c.team) : c.team == Team::None;
     case CardKind::Weather: return x.weather && !p.anyLive();
     case CardKind::Forecast: return x.forecast && !p.anyLive();
+    case CardKind::Sky: return x.sky && !p.anyLive();
     case CardKind::None: break;
   }
   return false;

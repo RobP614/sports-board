@@ -10,6 +10,7 @@
 #include "../model/event_queue.h"
 #include "../model/local_wx.h"
 #include "../model/phase.h"
+#include "../model/sky.h"
 #include "frame.h"
 
 // Two short-lived hockey status-line facts, tracked per team from the kept data and the last finished animation.
@@ -67,6 +68,7 @@ WxIcon wmoKind(int code, bool day);
 // Draws card `c`. `now` = epoch seconds (0 = unknown), `ms` = global millis. The status-line and final-line alternations
 // use `ms`, so a held card that restarts every second keeps alternating; the intermission cycle and the post-game hold's
 // final / GAME table alternation run from `slotStartMs` (SlotClock::startMs(); 0 = measure from ms 0), and so do the
-// two pages of the weather cards, which draw `wx` (nullptr or nothing in it: a blank frame).
+// two pages of the weather cards, which draw `wx`, and of the sun and moon card, which draws `sky` (nullptr or nothing in
+// it: a blank frame).
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms, uint32_t slotStartMs = 0, const LocalWx *wx = nullptr);
+                uint32_t ms, uint32_t slotStartMs = 0, const LocalWx *wx = nullptr, const SkyView *sky = nullptr);

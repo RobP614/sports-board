@@ -1,14 +1,17 @@
-"""Weather cards (SPEC 5.5): weather now and the next 3 days, between games.
+"""Weather and sky cards (SPEC 5.5): weather now, the next 3 days, and sun and moon, between games.
 Raw 64x32 frames go to assets/mockups/raw/ (10x previews to led/). The icons are the source of the firmware's table
 (firmware/tools/gen_icons.py) and firmware/tools/gen_expected.py checks the board against these frames.
 Ported from the sister project's weather screens, with this board's fonts and colors.
 Run: python3 -B tools/mockups/weather.py && python3 -B tools/mockups/check_bold.py
 """
-from render import Canvas, ctext, group, rtext, tw, save_still, WHT, GRY, YEL
+import math
+
+from render import Canvas, ctext, group, rtext, tw, save_still, AMB, DGRY, WHT, GRY, YEL
 from font_big import B8, B12, B16
 
 TEAL = (0, 170, 200)
 MOON = (230, 230, 200)
+NAVY = (10, 30, 90)      # header bar of the sun and moon pages
 
 # ---- 14x10 pictograms, every lit shape >= 2 px. Y sun, W cloud, G grey cloud, T rain, M moon. ----
 ICOL = {'Y': YEL, 'W': WHT, 'G': GRY, 'T': TEAL, 'M': MOON}
@@ -179,6 +182,59 @@ def chances(days):
     return cv
 
 
+# ---- sun and moon ----
+SKY_VALUE_R = 62
+MOON_X, MOON_Y, MOON_D = 3, 12, 18
+
+
+def sun(rise, set_):
+    """Navy bar SUN, then RISE and SET with the time at the right; a time that would touch its label loses the space and
+    the M ("10:46 PM" -> "10:46P")."""
+    cv = Canvas()
+    cv.rect(0, 0, 63, 9, NAVY)
+    ctext(cv, "SUN", 1, YEL)
+    for y, label, color, value in ((12, "RISE", YEL, rise), (23, "SET", AMB, set_)):
+        cv.text(label, 1, y, color)
+        if SKY_VALUE_R + 1 - tw(value) < 1 + tw(label) + 1:
+            value = value.replace(" AM", "A").replace(" PM", "P")
+        rtext(cv, value, SKY_VALUE_R, y, WHT)
+    return cv
+
+
+def moon_disc(cv, x, y, d, pct, waxing):
+    """d x d, lit on the right while it grows (as seen from the north), the unlit part dark grey. Under 4 % nothing is
+    lit, over 97 % everything; a crescent is never thinner than 2 px."""
+    r = d / 2
+    k = 1 - 2 * (pct / 100)
+    for j in range(d):
+        yy = j + 0.5 - r
+        hw = math.sqrt(max(0.0, r * r - yy * yy))
+        edge = min(k * hw, hw - 2)
+        for i in range(d):
+            xx = i + 0.5 - r
+            if abs(xx) > hw + 0.15:
+                continue
+            lit = pct > 3 and (pct > 97 or (xx if waxing else -xx) > edge)
+            cv.set(x + i, y + j, MOON if lit else DGRY)
+
+
+def moon(pct, waxing=True):
+    """Navy bar MOON, the disc, the percentage and WAXING / WANING; at 100 % and 0 % one word, FULL or NEW."""
+    cv = Canvas()
+    cv.rect(0, 0, 63, 9, NAVY)
+    ctext(cv, "MOON", 1, MOON)
+    moon_disc(cv, MOON_X, MOON_Y, MOON_D, pct, waxing)
+    if pct in (0, 100):
+        word = "FULL" if pct else "NEW"
+        cv.text(word, 24 + (39 - tw(word)) // 2, 17, WHT)
+        return cv
+    s = f"{pct}%"
+    cv.text(s, 26 + (36 - tw(s)) // 2, 12, WHT)
+    word = "WAXING" if waxing else "WANING"
+    cv.text(word, 24 + (39 - tw(word)) // 2, 23, GRY)
+    return cv
+
+
 # The frames the firmware is held to (firmware/tools/gen_expected.py lists the same names).
 WEEK = [("THU", 31, 22, 'snow', 70), ("FRI", 36, 27, 'cloudy', 20), ("SAT", 41, 30, 'rain', 80)]
 COLD = [("SUN", -2, -12, 'snow', 100), ("MON", None, 5, 'clear', None), ("WED", 101, 78, 'thunder', 5)]
@@ -200,10 +256,19 @@ def stills():
         ("forecast_cold", forecast(COLD)),
         ("forecast_cold_p2", chances(COLD)),
         ("forecast_one", forecast(WEEK[:1])),
+        ("sun", sun("7:46 AM", "4:49 PM")),
+        ("sun_wide", sun("11:02 AM", "10:46 PM")),
+        ("sun_none", sun("--", "--")),
+        ("moon_crescent", moon(5)),
+        ("moon_quarter", moon(50)),
+        ("moon_waning", moon(62, False)),
+        ("moon_gibbous", moon(97)),
+        ("moon_full", moon(100)),
+        ("moon_new", moon(0)),
     ]
 
 
 if __name__ == "__main__":
     for name, cv in stills():
         save_still(name, cv)
-    print("wrote", len(stills()), "weather frames")
+    print("wrote", len(stills()), "weather and sky frames")
