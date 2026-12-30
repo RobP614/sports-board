@@ -54,6 +54,7 @@ void runSettingsApiTests();   // test_settings_api.cpp
 void runCatalogTests();   // test_catalog.cpp
 void runBrightnessHoldTests();   // test_brightness_hold.cpp
 void runTeamTests();   // test_teams.cpp
+void runLongUptimeTests();   // test_long_uptime.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8441,5 +8442,6 @@ int main() {
   runCatalogTests();
   runBrightnessHoldTests();
   runTeamTests();
+  runLongUptimeTests();
   return UNITY_END();
 }

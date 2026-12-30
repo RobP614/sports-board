@@ -27,8 +27,8 @@ inline WifiAction wifiWatchStep(WifiWatch &w, bool up, bool allowed, uint32_t no
     w.lastRetry = t;
     return WifiAction::None;
   }
-  if ((uint32_t)(nowMs - w.downSince) >= WIFI_RESTART_AFTER_MS) return WifiAction::Restart;
-  if ((uint32_t)(nowMs - w.lastRetry) >= WIFI_RETRY_MS) {
+  if ((uint32_t)(t - w.downSince) >= WIFI_RESTART_AFTER_MS) return WifiAction::Restart;
+  if ((uint32_t)(t - w.lastRetry) >= WIFI_RETRY_MS) {
     w.lastRetry = t;
     return WifiAction::Retry;
   }

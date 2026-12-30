@@ -176,6 +176,12 @@ void AltTracker::update(const KeptBoard &k, const EventEnd &e, uint32_t nowMs) {
     tr.prevOpp = s.oppScore;
   }
   ahlPp_.step(*ahl, nowMs);
+  for (const Team t : teams) {   // over is over: the stamps come round again after 49 days
+    Track *tr = t_.find(t);
+    if (!tr) continue;
+    if (!oppGoal(t, nowMs)) tr->goalOn = false;
+    if (!scorer(t, nowMs)) tr->scorerOn = false;
+  }
   Track *scored = e.valid && e.anim == AnimId::HockeyGoal ? t_.find(e.team) : nullptr;
   if (scored) {
     scored->scorerOn = true;

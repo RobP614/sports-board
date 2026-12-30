@@ -28,6 +28,7 @@
 
 #include "board_merge.h"
 #include "config.h"
+#include "due.h"
 #include "event_player.h"
 #include "team_map.h"
 
@@ -57,6 +58,9 @@ struct EventEnd {
 
 // Unfeatured Bills touchdown / PAT / 2PT tail (8.4: "tail 5 s").
 constexpr uint16_t TD_TAIL_UNFEATURED_MS = 5000;
+
+// lastEnd() is forgotten after this: nothing uses it for longer, and its time would come round again after 49 days.
+constexpr uint32_t EVENT_END_KEEP_MS = 10UL * 60 * 1000;
 
 constexpr int EVENT_MEMORY = 8;   // ids remembered per team
 // After a change of source with a lower score, how long the new source may be behind the old one.

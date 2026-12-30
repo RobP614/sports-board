@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "due.h"
 
 int64_t finalHoldS(bool win) { return win ? FINAL_HOLD_WIN_S : FINAL_HOLD_LOSS_S; }
 
@@ -15,7 +16,7 @@ uint32_t finalWindowLeftMs(int64_t endTs, int64_t now, uint32_t seenAtMs, uint32
   }
   if (seenAtMs == 0) return 0;
   const uint32_t windowMs = (uint32_t)(windowS * 1000);
-  const uint32_t age = (uint32_t)(nowMs - seenAtMs);
+  const uint32_t age = elapsedMs(nowMs, seenAtMs);
   return age < windowMs ? windowMs - age : 0;
 }
 

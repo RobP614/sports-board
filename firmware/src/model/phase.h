@@ -61,6 +61,7 @@ class PhaseTracker {
     GameState prev = GameState::None;   // state at the previous update with a valid block
     int64_t curStart = 0;               // R4
     int64_t postSince = 0;
+    uint32_t staleFrom = 0;             // the freshMs that was found too old (0 = none)
     uint32_t seenEndMs = 0;             // nowMs of the seen non-post -> post change (0 = none): the hold fallback
   };
   TeamList teams_;

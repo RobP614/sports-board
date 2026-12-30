@@ -354,6 +354,7 @@ void EventQueue::startNext(uint64_t featuredMask, uint32_t nowMs) {
 }
 
 void EventQueue::update(uint64_t featuredMask, uint32_t nowMs) {
+  if (lastEnd_.valid && elapsedMs(nowMs, lastEnd_.endMs) > EVENT_END_KEEP_MS) lastEnd_ = EventEnd();
   if (!active()) {   // events only wait behind an animation, unless keepOnly stopped it
     startNext(featuredMask, nowMs);
     return;

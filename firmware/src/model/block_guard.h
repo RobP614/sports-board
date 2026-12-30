@@ -4,6 +4,8 @@
 // loop task. Slots hold a 32-bit start time (0 = not blocked); aligned 32-bit access is atomic on the ESP32.
 #include <stdint.h>
 
+#include "due.h"
+
 class BlockGuard {
  public:
   static constexpr int SLOTS = 4;
@@ -17,7 +19,7 @@ class BlockGuard {
   int overdue(uint32_t nowMs, uint32_t maxMs) const {
     for (int i = 0; i < SLOTS; i++) {
       const uint32_t s = since_[i];
-      if (s && (uint32_t)(nowMs - s) > maxMs) return i;
+      if (s && elapsedMs(nowMs, s) > maxMs) return i;   // the other task may have entered just after `nowMs`
     }
     return -1;
   }

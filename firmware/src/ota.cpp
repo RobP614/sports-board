@@ -14,6 +14,7 @@
 
 #include "config.h"
 #include "console.h"
+#include "model/due.h"
 #include "model/localtime.h"
 #include "model/ota_policy.h"
 #include "model/semver.h"
@@ -32,7 +33,7 @@ static RollbackGate gate;
 static int jitterS = 0;                 // this boot's random 0..45 min after 03:00
 static int lastDoneNight = 0;           // YYYYMMDD of the last night whose check completed
 static int64_t lastFailedAttempt = 0;   // epoch of the last failed check tonight (retry gate), 0 = none
-static uint32_t nextNowCheckMs = 0;     // millis() of the next update-now check (every 5 min + jitter)
+static Due nextNowCheck;                // the next update-now check (every 5 min + jitter)
 static OtaAttempts nowDlFails;          // RAM only: update-now downloads that failed this boot, per version
 static volatile bool checkRequested = false;
 static volatile bool checkForce = false;
@@ -53,7 +54,8 @@ static void setResult(const char *fmt, ...) {
   va_end(ap);
   portENTER_CRITICAL(&infoMux);
   memcpy(lastResult, tmp, sizeof lastResult);
-  lastResultMs = millis() ? millis() : 1;
+  const uint32_t now = millis();
+  lastResultMs = now ? now : 1;
   portEXIT_CRITICAL(&infoMux);
   Con.printf("ota: %s\n", tmp);
 }
@@ -442,10 +444,10 @@ static void otaTask(void *) {
     // Owner's update-now switch: every 5 min + jitter, any time of day, but only once the latest /board poll was good
     // (and not while a ?mock= fixture is shown: that skips the forced poll, so it could never install anyway).
     // Runs on this task only, so never during a download (downloads run here too) and never on the render loop.
-    if ((int32_t)(millis() - nextNowCheckMs) >= 0 && !updating) {
+    if (nextNowCheck.due(millis()) && !updating) {
       const RelayStatus rs = relayStatus();
       if (rs.lastOk && !rs.mock) {
-        nextNowCheckMs = millis() + otaNowCheckDelayMs(esp_random());
+        nextNowCheck.after(millis(), otaNowCheckDelayMs(esp_random()));
         runCheck(false, false, true);
       }
     }
@@ -456,7 +458,7 @@ static void otaTask(void *) {
 void otaBegin() {
   jitterS = otaPickJitter(esp_random());
   lastDoneNight = nvsGetNight();
-  nextNowCheckMs = millis() + otaNowCheckDelayMs(esp_random());
+  nextNowCheck.after(millis(), otaNowCheckDelayMs(esp_random()));
 
   const esp_partition_t *run = esp_ota_get_running_partition();
   esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
@@ -517,8 +519,7 @@ void otaPrintInfo() {
   Con.printf("last check: %s%s\n", res, resMs ? (String(" (") + String((millis() - resMs) / 1000) + " s ago)").c_str() : "");
   Con.printf("schedule: nightly 03:00 %s + %d min (random this boot), last completed night %d, manifest %s\n",
                 boardZone().label, jitterS / 60, lastDoneNight, OTA_MANIFEST_URL);
-  const int32_t nowIn = (int32_t)(nextNowCheckMs - millis());
   Con.printf("update-now check: next in %d s (every %u min + jitter, after a good /board)%s\n",
-             nowIn > 0 ? (int)(nowIn / 1000) : 0, (unsigned)(OTA_NOW_INTERVAL_MS / 60000),
+             (int)(nextNowCheck.leftMs(millis()) / 1000), (unsigned)(OTA_NOW_INTERVAL_MS / 60000),
              nowDlFails.count ? (String(", failed downloads: ") + nowDlFails.version + " x" + String(nowDlFails.count)).c_str() : "");
 }
