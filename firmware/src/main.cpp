@@ -28,6 +28,7 @@
 #include "model/phase.h"
 #include "model/relay_url.h"
 #include "model/unfeatured_restart.h"
+#include "model/upgrade.h"
 #include "net.h"
 #include "ota.h"
 #include "pins.h"
@@ -85,30 +86,25 @@ static bool drawAddress(bool blocked) {
   return true;
 }
 
-// Last played event id per team in NVS (namespace "bb"), so a reboot never replays the same event. Only the three original
-// teams have a key so far; for any other team nothing is loaded or saved (its first block after a boot only records).
-static const char *evidKey(Team t) {
-  return t == Team::Bills ? "evid" : t == Team::Sabres ? "evid_s" : t == Team::Amerks ? "evid_r" : nullptr;
-}
+// Last played event id per team in NVS (namespace "evt", key = team id), so a reboot never replays the same event.
 class NvsEventIdStore : public TeamEventIdStore {
  public:
   void load(Team t, char *out, size_t n) override {
     out[0] = 0;
-    const char *key = evidKey(t);
-    if (!key) return;
+    if (!isTeam(t)) return;
+    const char *key = catalog(t).id;
     Preferences p;
-    p.begin("bb", false);   // read-write: opening a missing namespace read-only logs an error
+    p.begin(EVENT_ID_NS, false);   // read-write: opening a missing namespace read-only logs an error
     const String v = p.isKey(key) ? p.getString(key, "") : String();   // isKey: a missing key logs NOT_FOUND
     p.end();
     strncpy(out, v.c_str(), n - 1);
     out[n - 1] = 0;
   }
   void save(Team t, const char *id) override {
-    const char *key = evidKey(t);
-    if (!key) return;
+    if (!isTeam(t)) return;
     Preferences p;
-    p.begin("bb", false);
-    p.putString(key, id);
+    p.begin(EVENT_ID_NS, false);
+    p.putString(catalog(t).id, id);
     p.end();
   }
 };
@@ -227,6 +223,7 @@ static void printHelp() {
   Con.println("             E again (or the last scene ending) = back to live data and automatic brightness");
   Con.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
   Con.println("  W          erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s)");
+  Con.println("  Y          offer the Rochester Americans on the settings page; Y again = stop (USB only)");
   Con.println("  t          hardware test screens: orientation -> color bars -> off");
   Con.println("  w          calibration: full-screen white, up to BRIGHTNESS_CAP");
   Con.println("  + / -      brightness up / down (step 8, max = cap); pauses night dimming until x");
@@ -685,6 +682,7 @@ static void handleChar(char c) {
       else startDemo();
       break;
     case 'W': netEraseAndReboot(); break;
+    case 'Y': settingsToggleAhl(); break;
     case 't': cycleTest(); break;
     case 'w':
       if (override_ != Override::Calibration) {

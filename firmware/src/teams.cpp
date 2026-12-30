@@ -1,8 +1,9 @@
 #include "teams.h"
 
+#include "settings_store.h"
+
 int activeTeams(Team out[MAX_TEAMS]) {
-  static const Team FIXED[] = {Team::Amerks, Team::Bills, Team::Sabres};
   int n = 0;
-  for (Team t : FIXED) out[n++] = t;
+  for (Team t : settings().active) out[n++] = t;
   return n;
 }

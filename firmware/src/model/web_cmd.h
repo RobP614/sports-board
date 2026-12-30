@@ -1,6 +1,7 @@
 #pragma once
-// Which command lines the web page (POST /cmd) may run. The same commands as serial, except W (erase WiFi) and the
-// dev fault injectors P/H/J (K, the stolen-OE panel fault, is allowed: the health check fixes it in ~2 s). Portable (no Arduino), unit-tested natively.
+// Which command lines the web page (POST /cmd) may run. The same commands as serial, except W (erase WiFi), Y (unlock
+// the Amerks) and the dev fault injectors P/H/J (K, the stolen-OE panel fault, is allowed: the health check fixes it in
+// ~2 s). Portable (no Arduino), unit-tested natively.
 #include <stddef.h>
 
 constexpr size_t WEB_CMD_MAX = 127;   // pollSerial's line buffer is 128 bytes with the NUL

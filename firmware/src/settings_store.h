@@ -1,13 +1,19 @@
 #pragma once
-// The owner's settings on the board: NVS (namespace "cfg", key "doc") around model/settings.*. Loop task only.
+// The owner's settings on the board: NVS (namespace "cfg", key "doc") around model/settings.*, the Amerks unlock (namespace
+// "bb", key "ahl", not a setting: a reset keeps it) and the upgrade from the fixed team list (model/upgrade.*).
+// Loop task only.
 #include <stddef.h>
 #include <stdint.h>
 
 #include "model/brightness.h"
 #include "model/settings.h"
 
-void settingsBegin();                       // setup(), after healthBegin and before displayBegin: load, apply the zone
-const Settings &settings();                 // what the board runs on: the compiled defaults while in safe mode
+// setup(), after healthBegin and before displayBegin and the event queue: load, upgrade, apply the zone.
+void settingsBegin();
+// What the board runs on: the compiled defaults while in safe mode, except for the teams, which stay the saved ones.
+const Settings &settings();
+bool settingsAhlUnlocked();                 // the Amerks may be added to the team list
+void settingsToggleAhl();                   // serial `Y`
 // The saved document (also in safe mode), NUL-terminated. Returns its length, 0 if `n` is too small.
 size_t settingsJson(char *out, size_t n);
 // Validate, save, then apply. On Invalid `err` names the setting; on SaveFailed the old settings stay in use.

@@ -112,6 +112,7 @@ class BoardApi : public ApiPlatform {
     s.rssi = WiFi.RSSI();
     s.uptimeS = (uint32_t)(esp_timer_get_time() / 1000000);
     s.safeMode = healthSafeMode();
+    s.ahl = settingsAhlUnlocked();
     s.updating = otaUpdating(nullptr);
     s.time = netClockPlausible() ? (int64_t)time(nullptr) : 0;
     return s;
@@ -186,7 +187,7 @@ static void handleCmd() {
   if (!webCmdAllowed(c.c_str(), c.length())) {
     const char *why = c.length() == 0              ? "empty command (form field c)"
                       : c.length() > WEB_CMD_MAX   ? "too long (max 127 characters)"
-                                                   : "not allowed from the web (unknown, or W/P/H/J, which are USB only)";
+                                                   : "not allowed from the web (unknown, or W/Y/P/H/J, which are USB only)";
     server.send(400, "text/plain", why);
     return;
   }

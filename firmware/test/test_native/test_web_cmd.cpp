@@ -62,7 +62,14 @@ static void test_web_cmd_print_settings() {
   TEST_ASSERT_FALSE(allowed("C 1"));
 }
 
+// Y unlocks the Amerks: USB only.
+static void test_web_cmd_amerks_unlock_is_usb_only() {
+  TEST_ASSERT_FALSE(allowed("Y"));
+  TEST_ASSERT_FALSE(allowed("Y 1"));
+}
+
 void runWebCmdTests() {
+  RUN_TEST(test_web_cmd_amerks_unlock_is_usb_only);
   RUN_TEST(test_web_cmd_print_settings);
   RUN_TEST(test_web_cmd_panel_restart);
   RUN_TEST(test_webcmd_allows_single_keys);
