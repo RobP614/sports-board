@@ -431,7 +431,9 @@ is unchanged and stays until no board uses it.
 
 **Team catalog.** `catalog/teams.json` is the only place a team is described: all 32 NHL teams (`nhl.<NHL code>`),
 `nfl.buf` and `ahl.roc`. `tools/catalog/gen_catalog.py` validates it and writes `relay/src/gen/catalog.ts` (ids, league,
-abbreviation, upstream codes; checked in, never edited).
+abbreviation, upstream codes), the board's table `firmware/src/gen/catalog_gen.{h,cpp}` (names, lettering, colors) and
+the settings page's list `firmware/data/teams.json` (all checked in, never edited). `goSwap: true` (the Amerks only) draws
+the clock card's "GO" in color `b` and the name in `a`.
 
 **Query.** `teams` is a comma-separated id list: lower-cased, unknown and repeated ids dropped, the first 6 kept, order
 kept. Missing, empty or all unknown: 200 with `teams: []` and `poll: 900`, no upstream call. Always 200.

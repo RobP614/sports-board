@@ -32,5 +32,5 @@
  {"id":"nhl.wsh","league":"nhl","name":"Washington Capitals","abbr":"WSH","short":"CAPS","bar":"CF0A2C","text":"EBEBEB","a":"EB142D","b":"0048EB","stripes":["EB142D","EBEBEB","0048EB"],"pipe":[[28,"0048EB"]],"nhl":"WSH","espn":"WSH"},
  {"id":"nhl.wpg","league":"nhl","name":"Winnipeg Jets","abbr":"WPG","short":"JETS","bar":"143C78","text":"A0C8F0","a":"3C8CFF","b":"EBEBEB","stripes":["3C8CFF","EBEBEB"],"pipe":[[28,"A0C8F0"]],"nhl":"WPG","espn":"WPG"},
  {"id":"nfl.buf","league":"nfl","name":"Buffalo Bills","abbr":"BUF","short":"BILLS","bar":"0048EB","text":"EBEBEB","a":"EB142D","b":"0048EB","stripes":["0048EB","EB142D"],"espn":"BUF","espnId":"2"},
- {"id":"ahl.roc","league":"ahl","name":"Rochester Americans","abbr":"ROC","short":"AMERKS","bar":"EB142D","text":"EBEBEB","a":"EB142D","b":"EBEBEB","stripes":["EB142D","EBEBEB","0048EB"],"pipe":[[25,"EBEBEB"],[28,"0048EB"]],"ht":"323"}
+ {"id":"ahl.roc","league":"ahl","name":"Rochester Americans","abbr":"ROC","short":"AMERKS","bar":"EB142D","text":"EBEBEB","a":"EB142D","b":"EBEBEB","stripes":["EB142D","EBEBEB","0048EB"],"pipe":[[25,"EBEBEB"],[28,"0048EB"]],"ht":"323","goSwap":true}
 ]

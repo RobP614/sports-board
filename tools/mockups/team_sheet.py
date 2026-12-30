@@ -66,17 +66,14 @@ def next_card(t, opp, opp_bg, days, line):
 
 
 def clock(e, t):
-    """Sabres and Amerks: their hand-made cards. Every other team: GO in colour a, the name in colour b, and a
-    divider split evenly into the stripe colours."""
+    """GO in colour a and the name in colour b (the other way round with goSwap), and a divider split evenly into the
+    stripe colours."""
     if e["id"] == "nfl.buf":
         return R.offseason()
-    if e["id"] == "nhl.buf":
-        return H.clock_card(H.SGOLD, "SABRES", R.BLUE, [(0, 31, R.BLUE), (32, 63, H.SGOLD)])
-    if e["id"] == "ahl.roc":
-        return H.clock_card(R.WHT, "AMERKS", R.RED, [(0, 20, R.RED), (21, 42, R.WHT), (43, 63, R.BLUE)])
+    go, name = (t["b"], t["a"]) if e.get("goSwap") else (t["a"], t["b"])
     n = len(t["stripes"])
     edges = [round(i * R.W / n) for i in range(n + 1)]
-    return H.clock_card(t["a"], t["word"], t["b"], [(edges[i], edges[i + 1] - 1, c) for i, c in enumerate(t["stripes"])])
+    return H.clock_card(go, t["word"], name, [(edges[i], edges[i + 1] - 1, c) for i, c in enumerate(t["stripes"])])
 
 
 def screens(e):

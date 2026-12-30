@@ -30,7 +30,9 @@ Set `ALLOW_MOCK = "false"` in `wrangler.toml` `[vars]` to disable the mock endpo
 change a team, from the repo root:
 1. Edit `catalog/teams.json` (hex uppercase without `#`; the fields are the ones the neighboring entries have).
 2. `python3 tools/catalog/gen_catalog.py` checks the entry (and names the team and the rule it breaks) and rewrites
-   `relay/src/gen/catalog.ts`. `python3 -m unittest discover -s tools/catalog` tests the generator.
+   `relay/src/gen/catalog.ts` and the board's copies (`firmware/src/gen/catalog_gen.*`, `firmware/data/teams.json`).
+   `python3 -m unittest discover -s tools/catalog` tests the generator. After a change to a hockey team's lettering or
+   colors, also `python3 firmware/tools/gen_anims.py` (needs Pillow).
 3. `python3 -B tools/mockups/team_sheet.py` redraws the color sheet in `assets/mockups/teams/`; look at it.
 4. In `relay/`: `npm test` and `npm run typecheck`. The relay serves the change after the next deploy.
 
