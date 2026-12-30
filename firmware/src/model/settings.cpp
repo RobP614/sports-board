@@ -28,6 +28,13 @@ const char MSG_TIME[] = "Enter the time as HH:MM, from 00:00 to 23:59.";
 const char MSG_FLAG[] = "This setting can only be on or off.";
 const char MSG_ZONE[] = "Pick a time zone from the list.";
 const char MSG_NAME[] = "Use 1 to 24 letters, numbers and dashes. A dash cannot be first or last.";
+const char MSG_READ[] = "The board could not read that change.";
+// The page's mock (firmware/webdev/mock-api.js) has the same texts.
+const char MSG_MANY[] = "The board can follow up to 6 teams.";
+const char MSG_TWICE[] = "That team is on the list twice.";
+const char MSG_UNKNOWN[] = "The board does not know that team.";
+const char MSG_LOCKED[] = "The Rochester Americans are not offered on this board.";
+static_assert(MAX_TEAMS == 6, "MSG_MANY names the number");
 
 const Row ROWS[] = {
     {"brightness", "day", Type::Percent, 10, 100, &Settings::dayPct, nullptr, nullptr, MSG_PCT},
@@ -133,6 +140,73 @@ void merge(JsonObject dst, JsonObjectConst src) {
   }
 }
 
+// ------------------------------------------------------------------ teams.list
+bool listHas(JsonArrayConst list, const char *id) {
+  for (JsonVariantConst e : list) {
+    const char *other = cleanString(e["id"]);
+    if (other && !strcmp(other, id)) return true;
+  }
+  return false;
+}
+
+// One entry in its stored form: {"id","on"} and whatever else it holds. A missing or bad "on" is on.
+void addEntry(JsonArray out, JsonObjectConst in) {
+  JsonObject e = out.add<JsonObject>();
+  e["id"] = in["id"];
+  e["on"] = in["on"].is<bool>() ? in["on"].as<bool>() : true;
+  for (JsonPairConst kv : in)
+    if (strcmp(kv.key().c_str(), "id") && strcmp(kv.key().c_str(), "on")) e[kv.key()] = kv.value();
+}
+
+// Rewrites teams.list from `from` in the stored form: entries without a usable id, repeats and everything past MAX_TEAMS
+// are dropped. Ids this version does not know stay.
+void storeTeams(JsonDocument &doc, JsonVariantConst from) {
+  JsonDocument copy;   // `from` may be the list being rewritten
+  copy.set(from);
+  JsonArray out = sectionOf(doc, "teams")["list"].to<JsonArray>();
+  for (JsonVariantConst v : copy.as<JsonArrayConst>()) {
+    const char *id = cleanString(v["id"]);
+    if (!id || !id[0] || strlen(id) > TEAM_ID_MAX) continue;
+    if (out.size() < MAX_TEAMS && !listHas(out, id)) addEntry(out, v.as<JsonObjectConst>());
+  }
+}
+
+// The stored list's known teams into `s`.
+void readTeams(JsonArrayConst list, Settings &s) {
+  s.teamCount = 0;
+  s.active = TeamList();
+  for (JsonVariantConst e : list) {
+    const char *id = cleanString(e["id"]);
+    const Team t = id ? teamById(id) : Team::None;
+    if (!isTeam(t) || s.teamCount >= MAX_TEAMS) continue;
+    const bool on = e["on"].as<bool>();
+    s.teams[s.teamCount++] = {t, on};
+    if (on) s.active.add(t);
+  }
+}
+
+// Why a new list is refused; nullptr if it is fine. An id that is saved already is always accepted: a newer version's team
+// (after a rollback) and the Amerks on a locked board must not stop every other change to the list.
+const char *teamsRefusal(JsonVariantConst list, JsonArrayConst saved, bool mayAddAhl) {
+  if (!list.is<JsonArrayConst>()) return MSG_READ;
+  if (list.size() > MAX_TEAMS) return MSG_MANY;
+  const char *seen[MAX_TEAMS];
+  int n = 0;
+  for (JsonVariantConst e : list.as<JsonArrayConst>()) {
+    const char *id = e.is<JsonObjectConst>() ? cleanString(e["id"]) : nullptr;
+    const JsonVariantConst on = e["on"];
+    if (!id || !id[0] || (!on.isUnbound() && !on.is<bool>())) return MSG_READ;
+    for (int i = 0; i < n; i++)
+      if (!strcmp(seen[i], id)) return MSG_TWICE;
+    seen[n++] = id;
+    if (listHas(saved, id)) continue;
+    const Team t = teamById(id);
+    if (!isTeam(t)) return MSG_UNKNOWN;
+    if (isLeague(t, League::Ahl) && !mayAddAhl) return MSG_LOCKED;
+  }
+  return nullptr;
+}
+
 void setError(SettingsError &e, const char *section, const char *key, const char *msg) {
   snprintf(e.key, sizeof e.key, "%s%s%s", section, key[0] ? "." : "", key);
   snprintf(e.msg, sizeof e.msg, "%s", msg);
@@ -140,11 +214,49 @@ void setError(SettingsError &e, const char *section, const char *key, const char
 
 }  // namespace
 
+Settings safeModeSettings(const Settings &saved) {
+  Settings s;
+  for (int i = 0; i < saved.teamCount; i++) s.teams[i] = saved.teams[i];
+  s.teamCount = saved.teamCount;
+  s.active = saved.active;
+  return s;
+}
+
 void SettingsDoc::reset() {
   doc_.clear();
   doc_["v"] = VERSION;
   s_ = Settings();
   for (const Row &r : ROWS) writeRow(r, s_, sectionOf(doc_, r.section));
+  storeTeams(doc_, JsonVariantConst());
+}
+
+void SettingsDoc::adopt(JsonDocument &in, const Settings &s) {
+  if (in.overflowed() || measureJson(in) > SETTINGS_JSON_MAX) {   // keep what this version knows, drop the rest
+    reset();
+    for (const Row &r : ROWS) writeRow(r, s, sectionOf(doc_, r.section));
+    JsonArray out = doc_["teams"]["list"];
+    for (JsonVariantConst e : in["teams"]["list"].as<JsonArrayConst>()) {
+      JsonObject o = out.add<JsonObject>();
+      o["id"] = e["id"];
+      o["on"] = e["on"];
+    }
+  } else {
+    doc_ = std::move(in);
+  }
+  s_ = s;
+}
+
+void SettingsDoc::setTeams(const TeamList &list) {
+  JsonDocument next(doc_);
+  JsonArray out = sectionOf(next, "teams")["list"].to<JsonArray>();
+  for (Team t : list) {
+    JsonObject e = out.add<JsonObject>();
+    e["id"] = catalog(t).id;
+    e["on"] = true;
+  }
+  Settings s = s_;
+  readTeams(out, s);
+  adopt(next, s);
 }
 
 bool SettingsDoc::load(const char *json, size_t len) {
@@ -159,21 +271,17 @@ bool SettingsDoc::load(const char *json, size_t len) {
     readRow(r, in[r.section][r.key], s);   // a missing or bad value leaves the default
     writeRow(r, s, sectionOf(in, r.section));
   }
-  if (in.overflowed() || measureJson(in) > SETTINGS_JSON_MAX) {   // keep what this version knows, drop the rest
-    reset();
-    for (const Row &r : ROWS) writeRow(r, s, sectionOf(doc_, r.section));
-  } else {
-    doc_ = std::move(in);
-  }
-  s_ = s;
+  storeTeams(in, in["teams"]["list"]);
+  readTeams(in["teams"]["list"], s);
+  adopt(in, s);
   return true;
 }
 
-bool SettingsDoc::patch(const char *json, size_t len, SettingsError &err) {
+bool SettingsDoc::patch(const char *json, size_t len, SettingsError &err, bool mayAddAhl) {
   setError(err, "", "", "");
   JsonDocument in;
   if (!json || deserializeJson(in, json, len) || !in.is<JsonObject>()) {
-    setError(err, "", "", "The board could not read that change.");
+    setError(err, "", "", MSG_READ);
     return false;
   }
   in["v"] = doc_["v"];
@@ -182,7 +290,7 @@ bool SettingsDoc::patch(const char *json, size_t len, SettingsError &err) {
   Settings s;
   for (const Row &r : ROWS) {
     if (!next[r.section].is<JsonObject>()) {
-      setError(err, r.section, "", "The board could not read that change.");
+      setError(err, r.section, "", MSG_READ);
       return false;
     }
     if (!readRow(r, next[r.section][r.key], s)) {
@@ -191,6 +299,17 @@ bool SettingsDoc::patch(const char *json, size_t len, SettingsError &err) {
     }
     writeRow(r, s, next[r.section]);   // the stored form (a lowered name)
   }
+  // Only a patch that names the list is held to its rules; otherwise the saved one stays as it is.
+  const JsonVariantConst teams = in["teams"];
+  if (!teams.isUnbound() && (!teams.is<JsonObjectConst>() || !teams["list"].isUnbound())) {
+    const char *why = teamsRefusal(next["teams"]["list"], doc_["teams"]["list"].as<JsonArrayConst>(), mayAddAhl);
+    if (why) {
+      setError(err, "teams", "list", why);
+      return false;
+    }
+    storeTeams(next, next["teams"]["list"]);
+  }
+  readTeams(next["teams"]["list"], s);
   if (next.overflowed() || measureJson(next) > SETTINGS_JSON_MAX) {
     setError(err, "", "", "The board has no room for that change.");
     return false;

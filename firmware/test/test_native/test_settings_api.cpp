@@ -26,7 +26,7 @@ struct FakePlatform : ApiPlatform {
   size_t settingsJson(char *out, size_t n) override { return doc.toJson(out, n); }
   ApplyResult patchSettings(const char *json, size_t len, SettingsError &err) override {
     SettingsDoc next(doc);
-    if (!next.patch(json, len, err)) return ApplyResult::Invalid;
+    if (!next.patch(json, len, err, st.ahl)) return ApplyResult::Invalid;
     if (failSave) return ApplyResult::SaveFailed;
     doc = next;
     return ApplyResult::Ok;
@@ -168,6 +168,7 @@ static void test_api_status() {
   p.st.safeMode = true;
   p.st.updating = true;
   p.st.time = 1796605200;
+  p.st.ahl = true;
   const Reply r = call(p, "GET", "/api/status", "", "");
   TEST_ASSERT_EQUAL(200, r.status);
   JsonDocument d = parse(r);
@@ -180,6 +181,7 @@ static void test_api_status() {
   TEST_ASSERT_TRUE(d["safeMode"].is<bool>() && d["safeMode"].as<bool>());
   TEST_ASSERT_TRUE(d["updating"].is<bool>() && d["updating"].as<bool>());
   TEST_ASSERT_EQUAL_INT64(1796605200, d["time"].as<int64_t>());
+  TEST_ASSERT_TRUE(d["ahl"].is<bool>() && d["ahl"].as<bool>());
   size_t n = 0;
   const ZoneInfo *z = zones(n);
   TEST_ASSERT_EQUAL_UINT(n, d["zones"].size());
@@ -356,7 +358,28 @@ static void test_api_status_size() {
   TEST_ASSERT_EQUAL_INT64(9999999999LL, parse(r)["brightness"]["until"].as<int64_t>());
 }
 
+// The team list through the API: the Amerks unlock comes from the board, and the status says whether it is there.
+static void test_api_teams() {
+  FakePlatform p;
+  JsonDocument off = parse(call(p, "GET", "/api/status", "", ""));
+  TEST_ASSERT_TRUE(off["ahl"].is<bool>() && !off["ahl"].as<bool>());
+  const char *roc = "{\"teams\":{\"list\":[{\"id\":\"ahl.roc\",\"on\":true}]}}";
+  const Reply no = call(p, "POST", "/api/settings", roc);
+  assertError(no, 400, "teams.list");
+  TEST_ASSERT_EQUAL_STRING("The Rochester Americans are not offered on this board.", parse(no)["error"]);
+  p.st.ahl = true;
+  const Reply yes = call(p, "POST", "/api/settings", roc);
+  TEST_ASSERT_EQUAL(200, yes.status);
+  TEST_ASSERT_EQUAL_STRING("ahl.roc", parse(yes)["teams"]["list"][0]["id"]);
+  p.st.ahl = false;
+  TEST_ASSERT_EQUAL(200, call(p, "POST", "/api/settings", roc).status);   // saved already
+  const Reply reset = call(p, "POST", "/api/settings/reset", "{}");
+  TEST_ASSERT_EQUAL(0, parse(reset)["teams"]["list"].size());
+  assertError(call(p, "POST", "/api/settings", roc), 400, "teams.list");
+}
+
 void runSettingsApiTests() {
+  RUN_TEST(test_api_teams);
   RUN_TEST(test_api_brightness_hold);
   RUN_TEST(test_api_brightness_hold_bad_requests);
   RUN_TEST(test_api_brightness_hold_without_a_clock);

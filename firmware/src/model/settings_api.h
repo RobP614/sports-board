@@ -9,7 +9,7 @@
 //   POST /api/brightness-hold     {"use":"day"|"night"|"schedule"}: 200 the brightness object | 400 | 409 clock unknown
 //   POST /api/update-check        202
 //   GET  /api/status              version, channel, name, ip, rssi, uptimeS, safeMode, updating, time, zones,
-//                                 brightness
+//                                 brightness, ahl (the Amerks may be added to the team list)
 //   GET  /api/frame               4096 bytes: 64x32 RGB565, little-endian, the last frame shown
 //
 // The brightness object: {"use":"day"|"night","pct":90,"why":"schedule"|"game"|"hold"|"manual","until":0}
@@ -29,6 +29,7 @@ struct ApiStatus {
   int rssi = 0;
   uint32_t uptimeS = 0;
   bool safeMode = false, updating = false;
+  bool ahl = false;   // the Amerks are offered (unlocked on this board)
   int64_t time = 0;   // epoch, 0 = clock not set yet
 };
 

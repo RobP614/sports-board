@@ -13,7 +13,7 @@
 
 static const char DEFAULT_DOC[] =
     "{\"v\":1,\"brightness\":{\"day\":90,\"night\":33,\"dayStart\":\"07:00\",\"nightStart\":\"22:00\",\"stayBright\":true},"
-    "\"clock\":{\"tz\":\"America/New_York\"},\"system\":{\"name\":\"sports-board\"}}";
+    "\"clock\":{\"tz\":\"America/New_York\"},\"system\":{\"name\":\"sports-board\"},\"teams\":{\"list\":[]}}";
 
 static bool load(SettingsDoc &d, const char *j) { return d.load(j, strlen(j)); }
 static bool patch(SettingsDoc &d, const char *j, SettingsError &e) { return d.patch(j, strlen(j), e); }
@@ -265,11 +265,11 @@ static void test_settings_patch_bad_changes_nothing() {
 static void test_settings_unknown_keys_kept() {
   SettingsDoc d;
   SettingsError e;
-  TEST_ASSERT_TRUE(load(d, "{\"v\":2,\"teams\":[{\"id\":\"nhl.chi\",\"on\":true}],\"brightness\":{\"day\":60,\"curve\":3}}"));
+  TEST_ASSERT_TRUE(load(d, "{\"v\":2,\"teams\":{\"list\":[{\"id\":\"nhl.chi\",\"on\":true}]},\"brightness\":{\"day\":60,\"curve\":3}}"));
   TEST_ASSERT_TRUE(patch(d, "{\"brightness\":{\"day\":70},\"weather\":{\"zip\":\"14201\"}}", e));
   TEST_ASSERT_TRUE(patch(d, "{\"weather\":{\"alerts\":true}}", e));
   const std::string t = text(d);
-  for (const char *want : {"\"v\":2", "\"teams\":[{\"id\":\"nhl.chi\",\"on\":true}]", "\"curve\":3", "\"day\":70",
+  for (const char *want : {"\"v\":2", "\"teams\":{\"list\":[{\"id\":\"nhl.chi\",\"on\":true}]}", "\"curve\":3", "\"day\":70",
                            "\"weather\":{\"zip\":\"14201\",\"alerts\":true}"})
     TEST_ASSERT_TRUE_MESSAGE(t.find(want) != std::string::npos, want);
   SettingsDoc again;

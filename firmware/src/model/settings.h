@@ -3,10 +3,21 @@
 // side is src/settings_store.*. Keys this version does not know are kept, so a rollback or an update loses nothing.
 //
 //   {"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},
-//    "clock":{"tz":"America/New_York"},"system":{"name":"sports-board"}}
+//    "clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},
+//    "teams":{"list":[{"id":"nhl.chi","on":true}]}}
+//
+// teams.list is the picked teams in priority order, at most MAX_TEAMS. An id this version does not know (saved by a newer
+// one, before a rollback) stays in the document in its place and is never shown.
 #include <ArduinoJson.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "team_map.h"
+
+struct TeamPick {
+  Team team = Team::None;
+  bool on = true;
+};
 
 struct Settings {
   uint8_t dayPct = 90, nightPct = 33;                  // 10..100, percent of BRIGHTNESS_CAP
@@ -14,7 +25,13 @@ struct Settings {
   bool stayBright = true;                              // day level while an early-starting game is live
   uint8_t zone = 0;                                    // index into zones()
   char name[25] = "sports-board";                      // http://<name>.local
+  TeamPick teams[MAX_TEAMS];                           // the saved list's teams this version knows, in its order
+  uint8_t teamCount = 0;
+  TeamList active;                                     // those of them that are switched on
 };
+
+// What the board runs on in safe mode: the compiled defaults, but it keeps following the saved teams.
+Settings safeModeSettings(const Settings &saved);
 
 struct SettingsError {
   char key[32];   // "brightness.day"; "" when no single setting is to blame
@@ -22,6 +39,7 @@ struct SettingsError {
 };
 
 constexpr size_t SETTINGS_JSON_MAX = 3000;   // characters, without the terminator. The NVS string limit is 4000.
+constexpr size_t TEAM_ID_MAX = 15;           // the longest team id kept: it is also an NVS key (model/upgrade.h)
 
 class SettingsDoc {
  public:
@@ -29,14 +47,20 @@ class SettingsDoc {
   // Replaces everything. false: not a JSON object, the defaults are in use. A missing or bad key gets its own default.
   bool load(const char *json, size_t len);
   // Deep merge of a partial document. Any bad key, or a result over SETTINGS_JSON_MAX: false, `err` says why, nothing
-  // changes. "v" is ignored: the version is the board's own.
-  bool patch(const char *json, size_t len, SettingsError &err);
+  // changes. "v" is ignored: the version is the board's own. A teams.list replaces the whole list; `mayAddAhl` = an AHL
+  // team that is not saved yet may be put on it.
+  bool patch(const char *json, size_t len, SettingsError &err, bool mayAddAhl = false);
+  // Replaces the team list with these, all on (the upgrade).
+  void setTeams(const TeamList &list);
   void reset();
   // The whole document, NUL-terminated. Returns its length, 0 if `n` is too small.
   size_t toJson(char *out, size_t n) const;
   const Settings &get() const { return s_; }
 
  private:
+  // Makes `in` the document. One over SETTINGS_JSON_MAX is cut down to what this version knows.
+  void adopt(JsonDocument &in, const Settings &s);
+
   JsonDocument doc_;
   Settings s_;
 };
