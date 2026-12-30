@@ -8,6 +8,7 @@ import { fetchSabresEspn } from "./espn_nhl";
 import { fetchRoc } from "./ht";
 import { fetchRocWeb } from "./web_roc";
 import { buildV2 } from "./v2";
+import { handleLocal, handlePlace } from "./local";
 
 type Env = Cloudflare.Env;
 
@@ -154,7 +155,7 @@ async function handleFirmware(channel: "beta" | "stable", env: Env): Promise<Res
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { ...CORS, "access-control-allow-methods": "GET, HEAD, OPTIONS" } });
     }
@@ -165,13 +166,15 @@ export default {
 
     if (path === "/board") return handleBoard(url, env);
     if (path === "/v2/board") return handleV2Board(url, env);
+    if (path === "/v2/place") return handlePlace(url, ctx);
+    if (path === "/v2/local") return handleLocal(url, ctx);
 
     const fw = /^\/firmware\/(beta|stable)\.json$/.exec(path);
     if (fw) return handleFirmware(fw[1] as "beta" | "stable", env);
 
     if (path === "/") {
       return json(
-        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/v2/board?mock=1&teams=<ids>&cases=<cases>", "/firmware/beta.json", "/firmware/stable.json"] },
+        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/v2/board?mock=1&teams=<ids>&cases=<cases>", "/v2/place?zip=<zip>", "/v2/local?lat=<lat>&lon=<lon>", "/firmware/beta.json", "/firmware/stable.json"] },
         200,
         "max-age=300",
       );
