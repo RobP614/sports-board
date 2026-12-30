@@ -276,7 +276,7 @@ var catalog = null, byId = Object.create(null), catalogBusy = false, catalogFail
 var ops = [];         // team changes tapped but not saved yet, oldest first
 var opsDropped = 0;   // goes up when a save fails: the changes tapped on top of it are not sent
 var said = null;      // the line about the last change: {text, kind, id, index, undo, list}
-var adding = false;   // the "Add a team" form is open
+var adding = false;   // the owner has opened or used the "Add a team" form (an empty list shows it anyway)
 var teamRows = Object.create(null);   // by team id, kept so that a row keeps the focus when it moves
 
 function loadCatalog() {
@@ -511,14 +511,14 @@ function leaguesLeft(list) {
 }
 function showAdd(list) {
   var empty = !list.length, full = list.length >= MAX_TEAMS;
-  if (empty) adding = true;
   if (full) adding = false;
+  var open = adding || empty;
   $('noTeams').hidden = !empty;
   $('teamsFull').hidden = !full;
-  $('addOpen').hidden = full || adding;
-  $('addForm').hidden = !adding;
+  $('addOpen').hidden = full || open;
+  $('addForm').hidden = !open;
   $('addCancel').hidden = empty;
-  if (!adding) return;
+  if (!open) return;
   var leagues = leaguesLeft(list), one = leagues.length === 1, picked = byId[$('addPick').value];
   $('addLeagueRow').hidden = one;
   if (!one) {
@@ -531,6 +531,8 @@ function showAdd(list) {
   $('addGo').disabled = !$('addPick').value;
 }
 function clearPicks() { $('addLeague').value = ''; $('addPick').value = ''; }
+// A form the owner is using stays open, even if it first showed only because the list was empty.
+['focusin', 'change'].forEach(function (ev) { $('addForm').addEventListener(ev, function () { adding = true; }); });
 $('addOpen').addEventListener('click', function () {
   adding = true;
   clearPicks();
