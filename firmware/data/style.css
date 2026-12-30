@@ -53,4 +53,21 @@ input[type=range]{flex:1;min-width:0;height:52px;accent-color:var(--amber);margi
 .kv dt{color:var(--dim)}.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .newaddr{margin:8px 0 0}
 .newaddr a{display:inline-block;padding:10px 0;min-height:44px;color:var(--amber);font-weight:700;overflow-wrap:anywhere}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.teams{list-style:none;margin:0;padding:0}
+.team{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin:0 0 10px}
+.team.saving{border-color:var(--amberd)}
+.teamHead{display:flex;gap:10px;align-items:baseline}
+.pos{color:var(--amber);font-weight:700;min-width:1ch}
+.tname{flex:1;min-width:0;font-size:20px;font-weight:700;overflow-wrap:break-word}
+.team.off .tname{color:var(--dim)}
+.league{color:var(--dim);font-size:15px}
+.teamCtl{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:8px}
+.teamCtl .switch{margin-right:auto;gap:8px}
+.onoff{color:var(--dim);font-size:16px;min-width:3ch}
+.btn.icon{flex:none;width:52px;min-height:48px;padding:0}
+.teamNote{display:flex;gap:10px;align-items:center;margin:0 2px 10px}
+.teamNote .state{flex:1;min-width:0;margin:0}
+.pick{margin-bottom:10px}
+.pick label{display:block;font-weight:700;margin-bottom:4px}
 @media (min-width:700px){body{font-size:18px}}

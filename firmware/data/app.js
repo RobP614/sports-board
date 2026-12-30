@@ -73,6 +73,7 @@ function render() {
   $('reset').disabled = false;
   showTime();
   showBrightness();
+  renderTeams();
 }
 
 /* ---------- brightness in use, and "Use this now" ---------- */
@@ -268,6 +269,289 @@ function showAddress(name) {
   $('newAddr').hidden = false;
 }
 
+/* ---------- my teams ---------- */
+var MAX_TEAMS = 6;
+var LEAGUES = [['nfl', 'NFL'], ['nhl', 'NHL'], ['ahl', 'AHL']];
+var catalog = null, byId = Object.create(null), catalogBusy = false, catalogFailed = false;
+var ops = [];         // team changes tapped but not saved yet, oldest first
+var opsDropped = 0;   // goes up when a save fails: the changes tapped on top of it are not sent
+var said = null;      // the line about the last change: {text, kind, id, index, undo, list}
+var adding = false;   // the "Add a team" form is open
+var teamRows = Object.create(null);   // by team id, kept so that a row keeps the focus when it moves
+
+function loadCatalog() {
+  if (catalog || catalogBusy) return;
+  catalogBusy = true;
+  function failed() { catalogBusy = false; catalogFailed = true; renderTeams(); }
+  api('GET', '/teams.json').then(function (r) {
+    if (!r.ok || !Array.isArray(r.data)) return failed();
+    catalogBusy = false;
+    catalog = r.data;
+    catalog.forEach(function (t) { byId[t.id] = t; });
+    renderTeams();
+  }, failed);
+}
+function savedList() {
+  var t = S.settings && S.settings.teams;
+  return t && Array.isArray(t.list) ? t.list : [];
+}
+function place(list, id) {
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return i;
+  return -1;
+}
+// One tap, as a change to whatever the list is when it is saved, so another phone's change is not undone.
+function applyOp(list, op) {
+  var out = list.slice(), i = place(out, op.id), j, moved;
+  if (op.kind === 'add') {
+    if (i < 0) out.splice(Math.min(op.index, out.length), 0, { id: op.id, on: op.on });
+  } else if (i >= 0) {
+    if (op.kind === 'remove') out.splice(i, 1);
+    else if (op.kind === 'on') out[i] = { id: op.id, on: op.on };
+    else {
+      j = i + op.step;
+      if (j >= 0 && j < out.length) { moved = out[i]; out[i] = out[j]; out[j] = moved; }
+    }
+  }
+  return out;
+}
+function viewList() { return ops.reduce(applyOp, savedList()); }   // what the page shows
+function listKey(list) { return list.map(function (e) { return e.id + (e.on ? '+' : '-'); }).join(' '); }
+
+// The line goes under the row of team `id`, or else where row number `index` was.
+function tell(line) {
+  said = { text: line.text, kind: line.kind || '', id: line.id, index: line.index, undo: line.undo, list: listKey(viewList()) };
+  if (said.text !== 'Saving…') $('teamSay').textContent = said.text;
+}
+// Saves one change through the queue: reads the newest list, changes it and sends all of it back.
+// `saved` gives the line for when it worked; `now` is the line to show meanwhile.
+function changeTeams(op, saved, now) {
+  var mine = opsDropped;
+  function notSaved(why) {
+    opsDropped++;
+    ops = [];   // back to the last list the board confirmed
+    tell({ text: 'Not saved. ' + why, kind: 'err', id: op.id, index: op.index });
+    render();
+  }
+  ops.push(op);
+  $('teamSay').textContent = '';
+  tell(now || { text: 'Saving…', id: op.id, index: op.index });
+  renderTeams();
+  queued(function () {
+    if (mine !== opsDropped) return;
+    return api('GET', '/api/settings').then(function (r) {
+      if (!r.ok || !r.data) return r;
+      S.settings = r.data;
+      return api('POST', '/api/settings', { teams: { list: applyOp(savedList(), op) } });
+    }).then(function (r) {
+      setReach(true);
+      if (!r.ok || !r.data) return notSaved((r.data && r.data.error) || 'The board did not accept that.');
+      S.settings = r.data;
+      ops.shift();
+      if (!ops.length) tell(saved());
+      render();
+    }, function () {
+      notSaved('The board did not answer.');
+      setReach(false, true);
+    });
+  });
+}
+
+function make(tag, cls, text) {
+  var el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text) el.textContent = text;
+  return el;
+}
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+function iconButton(cls, sign, label, act) {
+  var b = make('button', 'btn icon ' + cls, sign);
+  b.type = 'button';
+  b.setAttribute('aria-label', label);
+  b.addEventListener('click', act);
+  return b;
+}
+function moveTeam(id, step) {
+  var name = byId[id].name;
+  changeTeams({ kind: 'move', id: id, step: step }, function () {
+    var i = place(viewList(), id);
+    return { text: i < 0 ? 'Saved' : name + ' is now number ' + (i + 1) + '.', kind: 'ok', id: id };
+  });
+}
+function removeTeam(id) {
+  var list = viewList(), i = place(list, id), team = byId[id];
+  if (i < 0) return;
+  var line = {
+    text: team ? 'Removed ' + team.name + '.' : 'Removed the team this version does not know.',
+    kind: 'ok', index: i,
+    undo: team ? { id: id, on: list[i].on, index: i } : null   // the board would refuse an unknown team put back
+  };
+  changeTeams({ kind: 'remove', id: id, index: i }, function () { return line; }, line);
+  if (line.undo) undoButton.focus();
+  else if (!$('addOpen').hidden) $('addOpen').focus();
+}
+function makeRow(id) {
+  var team = byId[id], name = team ? team.name : 'A team this version does not know';
+  var row = { li: make('li', 'team') }, head = make('div', 'teamHead'), ctl = make('div', 'teamCtl');
+  row.pos = make('span', 'pos');
+  row.pos.setAttribute('aria-hidden', 'true');   // the list itself already counts
+  head.appendChild(row.pos);
+  head.appendChild(make('span', 'tname', name));
+  if (team) head.appendChild(make('span', 'league', team.league.toUpperCase()));
+  if (team) {
+    var label = make('label', 'switch'), track = make('span', 'track');
+    row.sw = make('input');
+    row.sw.type = 'checkbox';
+    row.sw.setAttribute('aria-label', 'Show ' + name);
+    row.sw.addEventListener('change', function () {
+      var on = this.checked;
+      changeTeams({ kind: 'on', id: id, on: on }, function () {
+        return { text: on ? name + ' is on.' : name + ' is off. The board will not show it.', kind: 'ok', id: id };
+      });
+    });
+    track.setAttribute('aria-hidden', 'true');
+    row.onoff = make('span', 'onoff');
+    row.onoff.setAttribute('aria-hidden', 'true');
+    label.appendChild(row.sw);
+    label.appendChild(track);
+    label.appendChild(row.onoff);
+    row.up = iconButton('up', '\u25B2', 'Move ' + name + ' up', function () { moveTeam(id, -1); });
+    row.down = iconButton('down', '\u25BC', 'Move ' + name + ' down', function () { moveTeam(id, 1); });
+    ctl.appendChild(label);
+    ctl.appendChild(row.up);
+    ctl.appendChild(row.down);
+  }
+  row.remove = iconButton('rm', '\u2715', 'Remove ' + (team ? name : 'a team this version does not know'), function () { removeTeam(id); });
+  ctl.appendChild(row.remove);
+  row.li.appendChild(head);
+  row.li.appendChild(ctl);
+  return row;
+}
+
+var noteRow = make('li', 'teamNote'), noteText = make('span', 'state'), undoButton = make('button', 'btn', 'Undo');
+noteRow.setAttribute('role', 'presentation');
+undoButton.type = 'button';
+noteRow.appendChild(noteText);
+noteRow.appendChild(undoButton);
+undoButton.addEventListener('click', function () {
+  var u = said && said.undo;
+  if (!u) return;
+  var name = byId[u.id].name;
+  adding = false;
+  changeTeams({ kind: 'add', id: u.id, on: u.on, index: u.index }, function () {
+    return { text: name + ' is back.', kind: 'ok', id: u.id };
+  });
+  if (teamRows[u.id]) teamRows[u.id].remove.focus();
+});
+
+function renderTeams() {
+  var ready = !!(catalog && S.settings);
+  $('teamsLoad').hidden = ready;
+  $('teamsBody').hidden = !ready;
+  if (!ready) {
+    if (catalogFailed && !catalog) setText($('teamsLoad'), 'The team list did not load. Trying again every few seconds.');
+    return;
+  }
+  var list = viewList(), box = $('teamList'), focused = document.activeElement;
+  if (!box.contains(focused)) focused = null;
+  if (said && said.list !== listKey(list)) said = null;   // another phone changed the list since
+
+  var nodes = list.map(function (e, i) {
+    var row = teamRows[e.id] || (teamRows[e.id] = makeRow(e.id));
+    setText(row.pos, String(i + 1));
+    if (row.sw) {
+      row.sw.checked = !!e.on;
+      setText(row.onoff, e.on ? 'On' : 'Off');
+      row.up.disabled = i === 0;
+      row.down.disabled = i === list.length - 1;
+    }
+    var cls = 'team' + (row.sw && !e.on ? ' off' : '') + (ops.some(function (op) { return op.id === e.id; }) ? ' saving' : '');
+    if (row.li.className !== cls) row.li.className = cls;
+    return row.li;
+  });
+  if (said) {
+    setText(noteText, said.text);
+    noteText.className = 'state' + (said.kind ? ' ' + said.kind : '');
+    undoButton.hidden = !said.undo || list.length >= MAX_TEAMS || place(list, said.undo.id) >= 0;
+    var at = place(list, said.id);
+    nodes.splice(at >= 0 ? at + 1 : Math.min(said.index >= 0 ? said.index : list.length, list.length), 0, noteRow);
+  }
+  nodes.forEach(function (n, i) { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
+  while (box.children.length > nodes.length) box.removeChild(box.lastChild);
+  // Moving a row, or turning its button off, loses the focus: give it back.
+  if (focused && box.contains(focused)) {
+    var p = focused.parentNode;
+    if (focused.disabled) focused = p.querySelector('.up:not(:disabled), .down:not(:disabled)') || p.querySelector('input');
+    if (focused && document.activeElement !== focused) focused.focus();
+  }
+
+  var known = list.filter(function (e) { return byId[e.id]; });
+  $('allOff').hidden = !known.length || known.some(function (e) { return e.on; });
+  showAdd(list);
+}
+
+/* add a team */
+// Rebuilt only when the choices change, so an open list is left alone.
+function setOptions(select, prompt, items) {
+  var key = items.map(function (it) { return it.id; }).join(' ');
+  if (select.getAttribute('data-key') === key) return;
+  var was = select.value;
+  select.textContent = '';
+  select.add(new Option(prompt, ''));
+  items.forEach(function (it) { select.add(new Option(it.name, it.id)); });
+  select.value = items.some(function (it) { return it.id === was; }) ? was : '';
+  select.setAttribute('data-key', key);
+}
+function leaguesLeft(list) {
+  var ahl = !!(S.status && S.status.ahl);
+  return LEAGUES.map(function (l) {
+    var teams = catalog.filter(function (t) { return t.league === l[0] && place(list, t.id) < 0 && (l[0] !== 'ahl' || ahl); });
+    teams.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    return { id: l[0], name: l[1], teams: teams };
+  }).filter(function (l) { return l.teams.length; });
+}
+function showAdd(list) {
+  var empty = !list.length, full = list.length >= MAX_TEAMS;
+  if (empty) adding = true;
+  if (full) adding = false;
+  $('noTeams').hidden = !empty;
+  $('teamsFull').hidden = !full;
+  $('addOpen').hidden = full || adding;
+  $('addForm').hidden = !adding;
+  $('addCancel').hidden = empty;
+  if (!adding) return;
+  var leagues = leaguesLeft(list), one = leagues.length === 1, picked = byId[$('addPick').value];
+  $('addLeagueRow').hidden = one;
+  if (!one) {
+    setOptions($('addLeague'), 'Choose a league', leagues);
+    if (!$('addLeague').value && picked) $('addLeague').value = picked.league;
+  }
+  var league = one ? leagues[0] : leagues.filter(function (l) { return l.id === $('addLeague').value; })[0];
+  setOptions($('addPick'), 'Choose a team', league ? league.teams : []);
+  $('addPick').disabled = !league;
+  $('addGo').disabled = !$('addPick').value;
+}
+function clearPicks() { $('addLeague').value = ''; $('addPick').value = ''; }
+$('addOpen').addEventListener('click', function () {
+  adding = true;
+  clearPicks();
+  renderTeams();
+  $($('addLeagueRow').hidden ? 'addPick' : 'addLeague').focus();
+});
+$('addCancel').addEventListener('click', function () { adding = false; renderTeams(); $('addOpen').focus(); });
+$('addLeague').addEventListener('change', function () { $('addPick').value = ''; renderTeams(); });
+$('addPick').addEventListener('change', function () { $('addGo').disabled = !this.value; });
+$('addGo').addEventListener('click', function () {
+  var id = $('addPick').value;
+  if (!id) return;
+  adding = false;
+  clearPicks();
+  changeTeams({ kind: 'add', id: id, on: true, index: MAX_TEAMS }, function () {
+    return { text: 'Added. Its next game shows on the board in a few seconds.', kind: 'ok', id: id };
+  });
+  if (!$('addOpen').hidden) $('addOpen').focus();
+  else if (teamRows[id]) teamRows[id].sw.focus();
+});
+
 /* ---------- update and reset ---------- */
 function note(id, text, kind) { $(id).textContent = text; $(id).className = 'state' + (kind ? ' ' + kind : ''); }
 var updateCooling = false;   // one check at a time
@@ -300,9 +584,13 @@ $('resetYes').addEventListener('click', function () {
     S.settings = r.data;
     editing = {};
     Object.keys(FIELDS).forEach(function (k) { say(k, ''); });
+    said = null;
+    adding = false;
+    clearPicks();
+    $('teamSay').textContent = '';
     render();
     if (renamed) showAddress(r.data.system.name);
-    note('resetMsg', 'Settings are back to how they were when new.', 'ok');
+    note('resetMsg', 'Settings are back to how they were when new, and the teams are removed.', 'ok');
   }, function () {
     note('resetMsg', 'The board did not answer, so it may not have reset.', 'err');
     setReach(false, true);
@@ -360,6 +648,7 @@ function refresh() {
     S.settings = r.data;
     refreshing = false;
     setReach(true);
+    loadCatalog();
     render();
   }).catch(function () { refreshing = false; setReach(false); });
 }
@@ -394,6 +683,7 @@ setInterval(framePoll, 1000);
 setInterval(function () { if (!document.hidden) refresh(); }, 5000);
 setInterval(showTime, 1000);
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { refresh(); framePoll(); } });
+loadCatalog();
 refresh();
 framePoll();
 })();

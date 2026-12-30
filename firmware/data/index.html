@@ -21,7 +21,24 @@
     <p id="notice" class="notice" role="status" hidden></p>
   </section>
 
-  <!-- A "My teams" section goes here, above Brightness. -->
+  <section aria-labelledby="teamsHead">
+    <h2 id="teamsHead">My teams</h2>
+    <p class="help">The board shows these teams. When more than one is playing, the one highest on the list gets the most time.</p>
+    <p id="teamsLoad" class="help">Loading your teams&hellip;</p>
+    <div id="teamsBody" hidden>
+      <p id="noTeams" class="now" hidden>No teams yet</p>
+      <p id="allOff" class="now" role="status" hidden>All teams are off. The board shows only the clock.</p>
+      <ol id="teamList" class="teams" role="list"></ol>
+      <p id="teamSay" class="sr" role="status"></p>
+      <button id="addOpen" class="btn wide" type="button" hidden>+ Add a team</button>
+      <div id="addForm" class="field" hidden>
+        <div id="addLeagueRow" class="pick"><label for="addLeague">League</label><select id="addLeague"></select></div>
+        <div class="pick"><label for="addPick">Team</label><select id="addPick"></select></div>
+        <div class="row"><button id="addGo" class="btn grow" type="button" disabled>Add</button><button id="addCancel" class="btn grow" type="button">Cancel</button></div>
+      </div>
+      <p id="teamsFull" class="help" hidden>The board can follow up to 6 teams.</p>
+    </div>
+  </section>
 
   <section aria-labelledby="brightHead">
     <h2 id="brightHead">Brightness</h2>
@@ -83,10 +100,10 @@
       <p id="updateMsg" class="state" role="status"></p>
     </div>
     <div class="field">
-      <p class="help">Puts brightness, time zone and board name back to how they were when new. Your teams are not affected.</p>
+      <p class="help">Puts brightness, time zone and board name back to how they were when new, and removes all your teams.</p>
       <button id="reset" class="btn danger wide" type="button" disabled>Reset settings</button>
       <div id="confirm" hidden>
-        <p><b>Are you sure?</b></p>
+        <p><b>Are you sure? This also removes all your teams.</b></p>
         <div class="row"><button id="resetYes" class="btn danger solid grow" type="button">Yes, reset</button><button id="resetNo" class="btn grow" type="button">Cancel</button></div>
       </div>
       <p id="resetMsg" class="state" role="status"></p>
