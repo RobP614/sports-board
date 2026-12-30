@@ -127,3 +127,16 @@ type V2Team = ({ id: string; league: "nhl" | "ahl" } & V2Hockey) | ({ id: string
 - [ ] `docs/SPEC.md`: add 7.7 `/v2/board` and the catalog; `relay/README.md`: the endpoint and how to add or change a team. Commit.
 
 **Then stop.** The owner sees the color sheet and approves the relay deploy.
+
+## Outcome and notes for step 3 (firmware)
+
+Team names and colors approved by the owner 2026-12-29 as on the color sheet.
+
+- **Disallowed goal replays an old one (existing bug, also on `/board`).** `EventQueue::feedTeam` compares an event only with the
+  team's last id. When a team's second goal is taken back, the relay's event falls back to the first goal's id and the board
+  celebrates it again. Remember several recent ids per team. Real case: 2026020631, CHI goal 304 disallowed (as a first goal).
+- Compare two picked teams in one game by `gid`; the ids differ when one is on the ESPN fallback (SPEC 7.7).
+- The Amerks clock card has GO in `b` and the name in `a`, opposite to the others; the catalog has no field for that.
+- The next-game header needs a wider team bar for abbreviations over 17 px, and has no pipe stripes.
+- The firmware needs a v2 mock and its own generated catalog table.
+- The Bills' next opponent can come through gray (`969696`) when ESPN's schedule gives no color, as on `/board`.
