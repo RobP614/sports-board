@@ -5,6 +5,7 @@
 #include "config.h"
 #include "localtime.h"
 #include "final_hold.h"
+#include "same_game.h"
 #include "../render/screens.h"
 
 namespace {
@@ -20,38 +21,48 @@ Phase nextPhase(int64_t start, int64_t now) {
 
 }  // namespace
 
-void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
-  for (int i = 0; i < 3; i++) {
-    const Team t = (Team)i;
-    TeamView &v = views_[i];
-    Track &tr = track_[i];
-    v = TeamView();
+const TeamView &PhaseTracker::view(Team t) const {
+  static const TeamView none;
+  const TeamView *v = views_.find(t);
+  return v ? *v : none;
+}
 
-    bool valid, live = false, atGame = false, brk = false, noFinalCard = false, win = false;
-    GameState st;
-    int64_t next, endTs = 0;
-    if (t == Team::Bills) {
-      const BillsState &b = k.b.bills;
-      valid = b.valid;
-      st = b.state;
-      next = b.nextKickoff;
-      live = st == GameState::In;
+void PhaseTracker::keepOnly(const Team *list, int n) {
+  track_.keepOnly(list, n);
+  views_.keepOnly(list, n);
+  const TeamList want(list, n), was = teams_;
+  teams_ = TeamList();
+  for (Team t : was)
+    if (want.has(t)) teams_.add(t);
+}
+
+void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
+  teams_ = k.b.list();
+  track_.keepOnly(teams_.t, teams_.n);
+  views_.keepOnly(teams_.t, teams_.n);
+  for (int i = 0; i < k.b.n; i++) {
+    const TeamBlock &blk = k.b.blocks[i];
+    TeamView &v = views_.get(blk.team);
+    Track &tr = track_.get(blk.team);
+    v = TeamView();
+    if (!blk.valid()) continue;   // view stays invalid / None; tracking untouched
+
+    const GameState st = blk.state();
+    const bool live = blk.live(), atGame = st == GameState::In && !live;
+    int64_t next = blk.nextStart(), endTs;
+    bool brk, win, noFinalCard = false;
+    if (blk.isNfl()) {
+      const BillsState &b = blk.nfl;
       brk = live && !strcmp(b.q, "HALF");
       win = b.bufScore > b.oppScore;
       endTs = b.endTs;
     } else {
-      const HockeyState &h = hockeyOf(k.b, t);
-      valid = h.valid;
-      st = h.state;
-      next = h.hasNext ? h.nextStart : 0;
-      live = st == GameState::In && h.detail;
-      atGame = st == GameState::In && !h.detail;
+      const HockeyState &h = blk.hk;
       brk = live && h.brk;
       noFinalCard = st == GameState::Post && !h.detail && h.usScore == 0 && h.oppScore == 0;   // R8
       win = h.usScore > h.oppScore;
       endTs = h.endTs;
     }
-    if (!valid) continue;   // view stays invalid / None; tracking untouched
 
     // Transitions against the previous update.
     if (st == GameState::Post) {
@@ -74,14 +85,16 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
     tr.prev = st;
 
     v.valid = true;
+    const SharedGames shared = sharedGames(k.b, i);   // games a higher team already shows
+    if (shared.next) next = 0;
     // The final's 06:00 cutoff runs from when the game ENDED (relay endTs) when known, so a reboot or OTA during the
     // final's day does not restart it (beta.12 2026-12-14: a Monday-night OTA kept Sunday's final up until Tuesday 06:00).
     // Without endTs (older relay): when this boot first saw "post".
     v.postSince = (st == GameState::Post && endTs > 0) ? endTs : tr.postSince;
-    if (live || atGame) {
+    if ((live || atGame) && !shared.current) {
       v.phase = live ? Phase::Live : Phase::AtGame;
       v.brk = brk;
-      v.start = tr.curStart;
+      v.start = blk.start > 0 ? blk.start : tr.curStart;
       if (live) {
         const uint32_t f = k.freshMs[i];
         v.stale = f == 0 || (uint32_t)(nowMs - f) > LIVE_STALE_MS;
@@ -89,7 +102,7 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
       continue;
     }
     v.start = next;
-    if (st == GameState::Post && !noFinalCard && finalShownAt(v.postSince, now)) {
+    if (st == GameState::Post && !shared.current && !noFinalCard && finalShownAt(v.postSince, now)) {
       v.phase = Phase::Final;
       v.holdLeftMs = finalWindowLeftMs(endTs, now, tr.seenEndMs, nowMs, finalHoldS(win));
       v.held = v.holdLeftMs > 0;
@@ -101,14 +114,15 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
 }
 
 bool PhaseTracker::anyLive() const {
-  for (const TeamView &v : views_)
-    if (v.phase == Phase::Live) return true;
+  for (Team t : teams_)
+    if (view(t).phase == Phase::Live) return true;
   return false;
 }
 
 bool PhaseTracker::liveEarly(int64_t now) const {
   (void)now;   // the rule depends only on each live game's start
-  for (const TeamView &v : views_) {
+  for (Team t : teams_) {
+    const TeamView &v = view(t);
     if (v.phase != Phase::Live || v.stale) continue;   // a stale live game does not keep day brightness (M1)
     if (v.start == 0) return true;
     const LocalTime ls = toLocal(v.start);

@@ -5,29 +5,33 @@
 
 #include "phase.h"
 
+// The longest playlist: one card per team and the clock.
+constexpr int MAX_CARDS = MAX_TEAMS + 1;
+
 enum class CardKind : uint8_t { None, Live, Peek, Final, Today, AtGame, Next, Clock };
 
 // Two cards are the same card when kind and team are equal (dwell does not count).
 struct Card {
   CardKind kind = CardKind::None;
-  Team team = Team::Bills;
+  Team team = Team::None;   // Clock with Team::None: the card of a board without teams
   uint32_t dwellMs = 0;
 };
 inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && a.team == b.team; }
 
-// Idle playlist, SPEC 8.2, into out[] (at most 8); returns the count (always >= 1).
+// Idle playlist, SPEC 8.2, into out[]; returns the count (always >= 1).
 // Normal order: Finals (phase Final only) newest postSince first, IDLE_FINAL_MS; Today soonest first, IDLE_TODAY_MS;
 // AtGame, IDLE_ATGAME_MS; Next soonest first, IDLE_NEXT_MS; the Clock card (team = clockTeam), IDLE_CLOCK_MS, or
-// CLOCK_ONLY_MS when it is the only card. Ties keep Team order (Bills, Sabres, Amerks). Live teams get no idle card.
+// CLOCK_ONLY_MS when it is the only card. Ties keep the list order (p.teams()). Live teams get no idle card. No teams at
+// all: the clock card with Team::None.
 // Special cases, checked in this order:
 //   1. A held final (8.5) with nothing live: that Final card alone, dwell = its holdLeftMs (newest postSince if several;
 //      when it ends the next held one, if any, holds for what it has left).
 //   2. Pre-game focus: any Today team whose start is ahead by at most PREGAME_FOCUS_S (needs a clock): only those
 //      teams' Today cards, soonest first, IDLE_TODAY_MS each.
-int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[8]);
+int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[MAX_CARDS]);
 
-// Live playlist, SPEC 8.3 / 8.5 / 8.6, into out[] (at most 8); returns the count, 0 when no team is LIVE.
-// `order` = the relay's team order (a missing or repeated team is filled in Team order).
+// Live playlist, SPEC 8.3 / 8.5 / 8.6, into out[]; returns the count, 0 when no team is LIVE.
+// `order` = the picked teams in display priority.
 //   F (featured, written to `featured`): the first team in `order` that is LIVE and in play (not brk, not stale);
 //   if none is in play, the first LIVE team in `order`. Stale counts as a break (8.1).
 //   Participants: LIVE teams, then teams whose final is in its peek window (view.peek, FINAL_PEEK_S after the end) -
@@ -40,13 +44,14 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
 //   2 participants:            [Live F LIVE2_F_MS, Peek LIVE2_PEEK_MS or peek-window Final LIVE2_PEEK_MS].
 //   3 participants:            [Live F LIVE3_F_MS, second LIVE3_SECOND_MS, third LIVE3_THIRD_MS], second and third in
 //                              `order` with Final cards last; a peek-window Final card is always LIVE2_PEEK_MS (8 s).
+//   4 to 6 participants:       [Live F LIVE4_F_MS, every other one LIVE4_OTHER_MS], in the same order.
 // The Director advances othersCursor once per cycle (at the wrap of a break list). nowMs is unused (the peek
 // window comes from the tracker); kept for the interface.
-int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs, int &othersCursor, Team &featured,
-                      Card out[8]);
+int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t nowMs, int &othersCursor, Team &featured,
+                      Card out[MAX_CARDS]);
 
 // Does the card still fit its team's phase? Live/Peek need Live, Final needs Final, Today needs Today, AtGame needs
-// AtGame, Next needs Next, Clock always fits, None never.
+// AtGame, Next needs Next, Clock needs its team in the list (Team::None: an empty list), None never.
 bool cardFits(const Card &c, const PhaseTracker &p);
 
 class Director {
@@ -58,7 +63,7 @@ class Director {
   //      for what is left at the first boundary with nothing live).
   //   2. At a boundary the playlist is rebuilt for the mode: live if p.anyLive(), idle otherwise.
   //   3. The next card is the one after the card just shown in the new list; index 0 if not found or on wrap.
-  //   4. Idle mode: wrapping to index 0 advances clockTeam Bills -> Sabres -> Amerks -> Bills; when the clock card
+  //   4. Idle mode: wrapping to index 0 advances clockTeam to the next team in the list; when the clock card
   //      is the only card, every new clock card advances it.
   //   5. restartAtFeatured(): the next tick is a boundary starting at index 0.
   //   6. The mode changes only at a boundary (so at once if the current card no longer fits).
@@ -67,7 +72,7 @@ class Director {
   //   8. Live mode: F comes from buildLivePlaylist and changes only at a boundary; clockTeam never advances. After a
   //      live hold card (LIVE_HOLD_MS) the rebuilt list starts at index 0 (not a wrap). In a break list
   //      [F, other], wrapping from the other card back to F advances the other-card cursor (one other per cycle).
-  const Card &tick(const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs);
+  const Card &tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs);
   void restartAtFeatured() { restart_ = true; }
   bool liveMode() const { return live_; }
   // Live mode: the featured game F (buildLivePlaylist). Idle mode: the team of the card on screen (clockTeam for
@@ -75,23 +80,23 @@ class Director {
   Team featured() const { return featured_; }
   // Live mode: t == featured(). Idle mode: the team whose card is on screen; the clock card features no team.
   bool isFeatured(Team t) const;
-  Team clockTeam() const { return clockTeam_; }
+  Team clockTeam() const { return clockTeam_; }   // starts at the first team in the list
   uint32_t cardStartMs() const { return cardStartMs_; }
 
  private:
   // The one mode seam: live -> buildLivePlaylist (idle as a fallback if it finds no LIVE team), else idle.
-  int buildPlaylist(bool live, const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs,
-                    Card out[8]);
+  int buildPlaylist(bool live, const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs,
+                    Card out[MAX_CARDS]);
 
   Card cur_;
-  Card list_[8];
+  Card list_[MAX_CARDS];
   int n_ = 0;
   uint32_t cardStartMs_ = 0;
   bool started_ = false;
   bool restart_ = false;
   bool holding_ = false;   // the card on screen is a held final (the list was that Final card alone)
   bool live_ = false;
-  Team featured_ = Team::Bills;
-  Team clockTeam_ = Team::Bills;
+  Team featured_ = Team::None;
+  Team clockTeam_ = Team::None;
   int othersCursor_ = 0;   // live break list: which other team card is shown this cycle
 };

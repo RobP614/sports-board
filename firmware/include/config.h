@@ -40,7 +40,6 @@ constexpr uint8_t CAL_MAX   = BRIGHTNESS_CAP;
 
 // ---- Network / relay (Phase 3) ----
 #define RELAY_BASE "https://sports-board-relay.robp614.workers.dev"
-constexpr const char *RELAY_URL = RELAY_BASE "/board";
 // OTA manifest for this build's channel: {version,url,sha256} (SPEC section 4).
 constexpr const char *OTA_MANIFEST_URL = RELAY_BASE "/firmware/" BB_CHANNEL ".json";
 constexpr const char *WIFI_AP_SSID = "SPORTS-BOARD";   // captive-portal AP, open (no password)
@@ -158,6 +157,8 @@ constexpr uint32_t LIVE2_PEEK_MS = 8000;        // 8.3 two live games: the other
 constexpr uint32_t LIVE3_F_MS = 16000;          // 8.3 three live games: F 16 s
 constexpr uint32_t LIVE3_SECOND_MS = 10000;     // 8.3 three live games: second 10 s
 constexpr uint32_t LIVE3_THIRD_MS = 8000;       // 8.3 three live games: third 8 s
+constexpr uint32_t LIVE4_F_MS = 16000;          // 8.3 four to six live games: F 16 s
+constexpr uint32_t LIVE4_OTHER_MS = 8000;       // 8.3 four to six live games: every other one 8 s
 
 // Hockey card timing (SPEC 5.2-5.4, 8.4, 8.5). The status-line and final-line alternations run on the global millis:
 // the director restarts a lone in-play game's 1 s hold card every second. The intermission cycle and the held final's

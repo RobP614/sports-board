@@ -13,6 +13,7 @@
 #include "model/ota_policy.h"
 #include "model/phase.h"
 #include "render/screens.h"
+#include "test_boards.h"
 
 namespace {
 
@@ -159,12 +160,12 @@ static void test_zone_format_day_time() {
 // ------------------------------------------------------------------ localizeBoard
 static BoardState boardWithNext(int64_t epoch, const char *day, const char *time) {
   BoardState b;
-  b.bills.valid = b.sabres.valid = b.roc.valid = true;
-  b.bills.nextKickoff = b.sabres.nextStart = b.roc.nextStart = epoch;
-  b.sabres.hasNext = b.roc.hasNext = true;
-  snprintf(b.bills.nextDay, sizeof b.bills.nextDay, "%s", day);
-  snprintf(b.bills.nextTime, sizeof b.bills.nextTime, "%s", time);
-  for (HockeyState *h : {&b.sabres, &b.roc}) {
+  BILLS(b).valid = SABRES(b).valid = AMERKS(b).valid = true;
+  BILLS(b).nextKickoff = SABRES(b).nextStart = AMERKS(b).nextStart = epoch;
+  SABRES(b).hasNext = AMERKS(b).hasNext = true;
+  snprintf(BILLS(b).nextDay, sizeof BILLS(b).nextDay, "%s", day);
+  snprintf(BILLS(b).nextTime, sizeof BILLS(b).nextTime, "%s", time);
+  for (HockeyState *h : {&SABRES(b), &AMERKS(b)}) {
     snprintf(h->nextDay, sizeof h->nextDay, "%s", day);
     snprintf(h->nextTime, sizeof h->nextTime, "%s", time);
   }
@@ -172,9 +173,9 @@ static BoardState boardWithNext(int64_t epoch, const char *day, const char *time
 }
 
 static void assertNext(const BoardState &b, const char *day, const char *time) {
-  TEST_ASSERT_EQUAL_STRING(day, b.bills.nextDay);
-  TEST_ASSERT_EQUAL_STRING(time, b.bills.nextTime);
-  for (const HockeyState *h : {&b.sabres, &b.roc}) {
+  TEST_ASSERT_EQUAL_STRING(day, BILLS(b).nextDay);
+  TEST_ASSERT_EQUAL_STRING(time, BILLS(b).nextTime);
+  for (const HockeyState *h : {&SABRES(b), &AMERKS(b)}) {
     TEST_ASSERT_EQUAL_STRING(day, h->nextDay);
     TEST_ASSERT_EQUAL_STRING(time, h->nextTime);
   }
@@ -206,12 +207,12 @@ static void test_localize_board_keeps_placeholders() {
 }
 
 static void assertUnchanged(const BoardState &a, const BoardState &b, const char *name) {
-  TEST_ASSERT_EQUAL_STRING_MESSAGE(a.bills.nextDay, b.bills.nextDay, name);
-  TEST_ASSERT_EQUAL_STRING_MESSAGE(a.bills.nextTime, b.bills.nextTime, name);
-  TEST_ASSERT_EQUAL_STRING_MESSAGE(a.sabres.nextDay, b.sabres.nextDay, name);
-  TEST_ASSERT_EQUAL_STRING_MESSAGE(a.sabres.nextTime, b.sabres.nextTime, name);
-  TEST_ASSERT_EQUAL_STRING_MESSAGE(a.roc.nextDay, b.roc.nextDay, name);
-  TEST_ASSERT_EQUAL_STRING_MESSAGE(a.roc.nextTime, b.roc.nextTime, name);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(BILLS(a).nextDay, BILLS(b).nextDay, name);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(BILLS(a).nextTime, BILLS(b).nextTime, name);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(SABRES(a).nextDay, SABRES(b).nextDay, name);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(SABRES(a).nextTime, SABRES(b).nextTime, name);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(AMERKS(a).nextDay, AMERKS(b).nextDay, name);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(AMERKS(a).nextTime, AMERKS(b).nextTime, name);
 }
 
 // In Eastern the board's own text is exactly the relay's, on every fixture (and on the scripted evening).
@@ -224,15 +225,15 @@ static void test_localize_board_eastern_is_identity() {
     BoardState b = a;
     localizeBoard(b);
     assertUnchanged(a, b, BOARD_CASES[i].name);
-    rewritten += (a.bills.nextKickoff != 0) + a.sabres.hasNext + a.roc.hasNext;
+    rewritten += (BILLS(a).nextKickoff != 0) + SABRES(a).hasNext + AMERKS(a).hasNext;
   }
   for (int i = 0; i < RELAY_CASE_COUNT; i++) {
     BoardState a;
-    if (!parseBills(RELAY_CASES[i].json, strlen(RELAY_CASES[i].json), a.bills)) continue;
+    if (!parseBills(RELAY_CASES[i].json, strlen(RELAY_CASES[i].json), BILLS(a))) continue;
     BoardState b = a;
     localizeBoard(b);
     assertUnchanged(a, b, RELAY_CASES[i].name);
-    rewritten += a.bills.nextKickoff != 0;
+    rewritten += BILLS(a).nextKickoff != 0;
   }
   for (int i = 0; i < eveningSceneCount(); i++) {
     static KeptBoard k;
@@ -248,12 +249,12 @@ static void test_localize_board_eastern_is_identity() {
 static Phase sabresPhase(int64_t start, int64_t now) {
   static KeptBoard k;
   k = KeptBoard();
-  k.b.sabres.valid = true;
-  k.b.sabres.state = GameState::Pre;
-  k.b.sabres.detail = true;
-  k.b.sabres.hasNext = true;
-  k.b.sabres.nextStart = start;
-  k.freshMs[(int)Team::Sabres] = 1;
+  SABRES(k.b).valid = true;
+  SABRES(k.b).state = GameState::Pre;
+  SABRES(k.b).detail = true;
+  SABRES(k.b).hasNext = true;
+  SABRES(k.b).nextStart = start;
+  freshOf(k, Team::Sabres) = 1;
   PhaseTracker p;
   p.update(k, now, 1000);
   return p.view(Team::Sabres).phase;
@@ -317,16 +318,16 @@ static void test_zone_late_start_rule_local() {
   static KeptBoard k;
   for (const bool late : {false, true}) {
     k = KeptBoard();
-    k.b.sabres.valid = true;
-    k.b.sabres.state = GameState::Pre;
-    k.b.sabres.detail = true;
-    k.b.sabres.hasNext = true;
+    SABRES(k.b).valid = true;
+    SABRES(k.b).state = GameState::Pre;
+    SABRES(k.b).detail = true;
+    SABRES(k.b).hasNext = true;
     const int64_t start = late ? local(2026, 12, 6, 21, 30) : local(2026, 12, 6, 19, 0);
-    k.b.sabres.nextStart = start;
+    SABRES(k.b).nextStart = start;
     PhaseTracker p;
-    k.freshMs[(int)Team::Sabres] = 1;
+    freshOf(k, Team::Sabres) = 1;
     p.update(k, start - 60, 1000);
-    k.b.sabres.state = GameState::In;
+    SABRES(k.b).state = GameState::In;
     p.update(k, start + 60, 2000);
     TEST_ASSERT_EQUAL(!late, p.liveEarly(start + 60));
   }

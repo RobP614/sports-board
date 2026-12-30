@@ -20,9 +20,10 @@ bool parseBillsObject(JsonObjectConst root, BillsState &out) {
   else if (!strcmp(st, "none")) s.state = GameState::None;
   else return false;
 
-  s.bufScore = root["buf"]["score"] | 0;
-  s.bufTo = clampTo(root["buf"]["to"] | 0);
-  copyStr(s.bufRec, sizeof s.bufRec, root["buf"]["rec"] | "");
+  JsonObjectConst us = root["us"].is<JsonObjectConst>() ? root["us"] : root["buf"];
+  s.bufScore = us["score"] | 0;
+  s.bufTo = clampTo(us["to"] | 0);
+  copyStr(s.bufRec, sizeof s.bufRec, us["rec"] | "");
 
   copyStr(s.oppAbbr, sizeof s.oppAbbr, root["opp"]["abbr"] | "");
   copyStr(s.oppName, sizeof s.oppName, root["opp"]["name"] | "");
@@ -35,7 +36,7 @@ bool parseBillsObject(JsonObjectConst root, BillsState &out) {
   copyStr(s.q, sizeof s.q, root["q"] | "");
   copyStr(s.clock, sizeof s.clock, root["clock"] | "");
   const char *p = root["poss"] | "";
-  s.poss = !strcmp(p, "BUF") ? Poss::Buf : (!strcmp(p, "OPP") ? Poss::Opp : Poss::None);
+  s.poss = !strcmp(p, "US") || !strcmp(p, "BUF") ? Poss::Buf : (!strcmp(p, "OPP") ? Poss::Opp : Poss::None);
   copyStr(s.dd, sizeof s.dd, root["dd"] | "");
   copyStr(s.spot, sizeof s.spot, root["spot"] | "");
   s.redzone = root["redzone"] | false;
@@ -52,7 +53,7 @@ bool parseBillsObject(JsonObjectConst root, BillsState &out) {
   copyStr(s.nextTv, sizeof s.nextTv, root["next"]["tv"] | "");
   copyStr(s.nextAbbr, sizeof s.nextAbbr, root["next"]["abbr"] | "");
   s.nextBg = parseHex(root["next"]["bg"] | (const char *)nullptr, s.nextBg);
-  s.nextKickoff = root["next"]["kickoff"] | (int64_t)0;
+  s.nextKickoff = root["next"]["start"] | (root["next"]["kickoff"] | (int64_t)0);
 
   s.poll = clampPollSeconds(root["poll"] | s.poll);
   s.ts = root["ts"] | (int64_t)0;
@@ -79,56 +80,6 @@ bool parseBoard(const char *json, size_t len, BillsState &out) {
   if (root["ts"].is<int64_t>()) s.ts = root["ts"].as<int64_t>();
   if (root["poll"].is<int>()) s.poll = clampPollSeconds(root["poll"].as<int>());
   out = s;
-  return true;
-}
-
-bool parseBoardAll(const char *json, size_t len, BoardState &out) {
-  JsonDocument doc;
-  if (!json || deserializeJson(doc, json, len)) return false;
-  JsonObjectConst root = doc.as<JsonObjectConst>();
-  if (root.isNull()) return false;
-
-  BoardState b;
-  if (root["ts"].is<int64_t>()) b.ts = root["ts"].as<int64_t>();
-  if (root["poll"].is<int>()) b.poll = clampPollSeconds(root["poll"].as<int>());
-
-  b.stale = root["stale"] | false;
-  {
-    const Team def[3] = {Team::Amerks, Team::Bills, Team::Sabres};
-    bool seen[3] = {false, false, false};
-    int n = 0;
-    JsonArrayConst ord = root["order"].as<JsonArrayConst>();
-    for (JsonVariantConst v : ord) {
-      const char *k = v.as<const char *>();
-      if (!k) continue;
-      int t = !strcmp(k, "bills") ? (int)Team::Bills
-            : !strcmp(k, "sabres") ? (int)Team::Sabres
-            : !strcmp(k, "roc") ? (int)Team::Amerks : -1;
-      if (t < 0 || seen[t] || n >= 3) continue;
-      seen[t] = true;
-      b.order[n++] = (Team)t;
-    }
-    for (int i = 0; i < 3 && n < 3; i++)
-      if (!seen[(int)def[i]]) b.order[n++] = def[i];
-  }
-
-  bool any = false;
-  if (root["bills"].is<JsonObjectConst>()) {
-    BillsState bs;
-    if (parseBillsObject(root["bills"].as<JsonObjectConst>(), bs)) {
-      // Same envelope rule as parseBoard: top-level ts/poll win when present.
-      if (root["ts"].is<int64_t>()) bs.ts = b.ts;
-      if (root["poll"].is<int>()) bs.poll = b.poll;
-      b.bills = bs;
-      b.billsOk = true;
-      any = true;
-    }
-  }
-  if (root["sabres"].is<JsonObjectConst>() && parseHockeyObject(root["sabres"].as<JsonObjectConst>(), b.sabres))
-    any = true;
-  if (root["roc"].is<JsonObjectConst>() && parseHockeyObject(root["roc"].as<JsonObjectConst>(), b.roc)) any = true;
-  if (!any) return false;
-  out = b;
   return true;
 }
 
@@ -167,7 +118,7 @@ void downLineText(const char *dd, char *out, size_t outSize, int maxWidth) {
 BillsBreak parseBreak(const char *v) {
   if (!v) return BillsBreak::None;
   if (!strcmp(v, "tv")) return BillsBreak::Tv;
-  if (!strcmp(v, "to_buf")) return BillsBreak::ToBuf;
+  if (!strcmp(v, "to_us") || !strcmp(v, "to_buf")) return BillsBreak::ToBuf;
   if (!strcmp(v, "to_opp")) return BillsBreak::ToOpp;
   if (!strcmp(v, "2min")) return BillsBreak::TwoMin;
   if (!strcmp(v, "end1")) return BillsBreak::End1;

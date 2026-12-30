@@ -4,4 +4,4 @@
 #include "catalog_gen.h"
 
 // The goal or win animation of a hockey team; nullptr for a team of another league and for Team::None.
-const Anim *hockeyAnim(cat::Team t, bool win);
+const Anim *hockeyAnim(Team t, bool win);

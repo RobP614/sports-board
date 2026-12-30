@@ -1,11 +1,16 @@
 #pragma once
-// Relay URL builders for GET /board (pure and String-free, so they are native-testable).
+// Relay URL builders for GET /v2/board (pure and String-free, so they are native-testable). Output is always
+// NUL-terminated and truncated to n (n == 0 writes nothing).
 #include <stddef.h>
 
-// base + "/board", or base + "/board?mock=1&bills=" + mockName when mockName is non-null and non-empty.
-// Output is always NUL-terminated and truncated to n (n == 0 writes nothing).
-void boardUrl(char *buf, size_t n, const char *base, const char *mockName);
-// base + "/board?mock=1&bills=list": the relay answers 400 with the valid mock case names.
+#include "team_map.h"
+
+// Room for a mock request with six teams and the longest case names, after a base of up to 100 characters.
+constexpr size_t BOARD_URL_MAX = 400;
+
+// base + "/v2/board?teams=nhl.chi,nfl.buf" (an empty list: "...?teams=").
+void boardUrl(char *buf, size_t n, const char *base, const TeamList &teams);
+// base + a mock request with the case "list", which does not exist: the relay answers 400 with the valid case names.
 void boardListUrl(char *buf, size_t n, const char *base);
-// base + "/board?mock=1&" + query (query from mockQueryParse, e.g. "bills=td&sabres=none&roc=none").
+// base + "/v2/board?mock=1&" + query (query from mockQueryParse, e.g. "teams=nfl.buf&cases=td").
 void boardMockUrl(char *buf, size_t n, const char *base, const char *query);

@@ -26,6 +26,7 @@
 #include "model/mock_session.h"
 #include "model/panel_reinit.h"
 #include "model/phase.h"
+#include "model/relay_url.h"
 #include "model/unfeatured_restart.h"
 #include "net.h"
 #include "ota.h"
@@ -35,6 +36,7 @@
 #include "render/frame.h"
 #include "render/screens.h"
 #include "settings_store.h"
+#include "teams.h"
 #include "watchdog.h"
 #include "webctl.h"
 
@@ -83,34 +85,40 @@ static bool drawAddress(bool blocked) {
   return true;
 }
 
-// Last played event id per team in NVS (namespace "bb"; keys "evid" Bills (unchanged, so the saved id survives the
-// flash), "evid_s" Sabres, "evid_r" Amerks), so a reboot never replays the same event.
-static const char *evidKey(Team t) { return t == Team::Sabres ? "evid_s" : t == Team::Amerks ? "evid_r" : "evid"; }
+// Last played event id per team in NVS (namespace "bb"), so a reboot never replays the same event. Only the three original
+// teams have a key so far; for any other team nothing is loaded or saved (its first block after a boot only records).
+static const char *evidKey(Team t) {
+  return t == Team::Bills ? "evid" : t == Team::Sabres ? "evid_s" : t == Team::Amerks ? "evid_r" : nullptr;
+}
 class NvsEventIdStore : public TeamEventIdStore {
  public:
   void load(Team t, char *out, size_t n) override {
+    out[0] = 0;
+    const char *key = evidKey(t);
+    if (!key) return;
     Preferences p;
     p.begin("bb", false);   // read-write: opening a missing namespace read-only logs an error
-    const char *key = evidKey(t);
     const String v = p.isKey(key) ? p.getString(key, "") : String();   // isKey: a missing key logs NOT_FOUND
     p.end();
     strncpy(out, v.c_str(), n - 1);
     out[n - 1] = 0;
   }
   void save(Team t, const char *id) override {
+    const char *key = evidKey(t);
+    if (!key) return;
     Preferences p;
     p.begin("bb", false);
-    p.putString(evidKey(t), id);
+    p.putString(key, id);
     p.end();
   }
 };
 static NvsEventIdStore evStore;
 static EventQueue player(&evStore);
-static constexpr uint8_t BILLS_FEATURED = 1 << (int)Team::Bills;   // demo steps are Bills-featured
+static constexpr uint64_t BILLS_FEATURED = teamBit(Team::Bills);   // demo steps are Bills-featured
 
 // The Director (SPEC 8): per-team phases from the kept board, which card is on screen, and the hockey status-line
 // facts. One millis clock (`ms` in drawNormal) drives all of them, the event queue and the card renderer.
-static KeptBoard board;        // the loop's copy of the relay's kept board (static: three blocks, off the stack)
+static KeptBoard board;        // the loop's copy of the relay's kept board (static: off the stack)
 static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
@@ -152,7 +160,7 @@ constexpr int PANEL_STRESS_MAX = 500;   // a rebuild takes tens of ms; the task 
 static int pct(uint8_t b) { return (b * 100 + 127) / 255; }
 static unsigned dayLevel() { return pctToLevel(settings().dayPct); }
 
-static const char *teamName(Team t) { return t == Team::Sabres ? "sabres" : t == Team::Amerks ? "roc" : "bills"; }
+static const char *teamName(Team t) { return isTeam(t) ? catalog(t).id : "-"; }
 
 static const char *cardKindName(CardKind k) {
   switch (k) {
@@ -209,9 +217,9 @@ static void printHelp() {
   Con.println("  s          status: one line per team, current card, featured team, mode, WiFi, last poll");
   Con.println("  S          soak stats: uptime, reset reason, min heap, max loop gap, polls, safe mode, stack headroom");
   Con.println("  r          poll the relay now");
-  Con.println("  m <name>   show a relay mock board: a Bills case, or team=case tokens that compose,");
-  Con.println("             e.g. m roc=live_away sabres=live (teams: bills sabres roc);");
-  Con.println("             m list = the three case tables, m live = back to real data");
+  Con.println("  m <id>=<case> ...  show a relay mock board with these teams (up to 6), whatever is picked,");
+  Con.println("             e.g. m ahl.roc=live_away nhl.chi=live; m <case> = the Bills alone;");
+  Con.println("             m list = the cases per league, m live = back to real data");
   Con.println("  a <type>   play an animation now: td | pat | 2pt | fg | safety | int | fumble | take | win");
   Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
@@ -249,21 +257,21 @@ static void printBanner() {
                 cfg.dayStartMin / 60, cfg.dayStartMin % 60, (unsigned)pctToLevel(cfg.nightPct), cfg.nightStartMin / 60,
                 cfg.nightStartMin % 60, boardZone().label,
                 cfg.stayBright ? "; day while a game that started before 21:30 is live" : "");
-  Con.printf("relay %s\n", RELAY_URL);
+  Con.printf("relay %s\n", RELAY_BASE);
   printHelp();
 }
 
-// One status line per team: "bills pre next=SUN 12/6 4:25 PM", "sabres in 2ND 8:42 2-1 fresh=12s", "roc none".
-static void printTeamLine(Team t, uint32_t nowMs) {
+// One status line per team: "nfl.buf pre next=SUN 12/6 4:25 PM", "nhl.buf in 2ND 8:42 2-1 fresh=12s".
+static void printTeamLine(const KeptBoard &k, int i, uint32_t nowMs) {
+  const TeamBlock &tb = k.b.blocks[i];
+  const Team t = tb.team;
   const TeamView &v = tracker.view(t);
   char line[120];
   int n;
-  const bool bills = t == Team::Bills;
-  const KeptBoard &k = *curBoard;   // the evening's scene board while E runs (the tracker is the evening's too)
-  const BillsState &b = k.b.bills;
-  const HockeyState *h = bills ? nullptr : &hockeyOf(k.b, t);
-  const bool valid = bills ? b.valid : h->valid;
-  if (!valid) {
+  const bool bills = tb.isNfl();
+  const BillsState &b = billsOf(k.b);
+  const HockeyState *h = bills ? nullptr : &tb.hk;
+  if (!tb.valid()) {
     Con.printf("%s (no data)\n", teamName(t));
     return;
   }
@@ -275,7 +283,7 @@ static void printTeamLine(Team t, uint32_t nowMs) {
       n += snprintf(line + n, sizeof line - n, " %s %s", bills ? b.q : h->per, bills ? b.clock : h->clock);
     if (!bills && h->brk) n += snprintf(line + n, sizeof line - n, " INT");
     n += snprintf(line + n, sizeof line - n, " %d-%d", us, opp);
-    const uint32_t f = k.freshMs[(int)t];
+    const uint32_t f = k.freshMs[i];
     if (f) n += snprintf(line + n, sizeof line - n, " fresh=%us", (unsigned)((nowMs - f) / 1000));
     else n += snprintf(line + n, sizeof line - n, " fresh=never");
   } else if (bills ? b.nextKickoff != 0 : h->hasNext) {
@@ -292,7 +300,9 @@ static void printStatus() {
   const RelayStatus st = relayStatus();
   const uint32_t now = millis();
   const uint32_t modelMs = eveningOn ? eveningMs(eveningIdx, now - eveningStart) : now;   // synthetic during E
-  for (int i = 0; i < 3; i++) printTeamLine((Team)i, modelMs);
+  // The evening's scene board while E runs (the tracker is the evening's too), a mock's teams during a mock.
+  if (curBoard->b.n == 0) Con.println("no teams");
+  for (int i = 0; i < curBoard->b.n; i++) printTeamLine(*curBoard, i, modelMs);
   const Card &c = loggedCard;
   Con.printf("card=%s %s for %us of %us F=%s mode=%s anim=%s\n", cardKindName(c.kind), teamName(c.team),
                 (unsigned)((modelMs - director.cardStartMs()) / 1000),
@@ -425,7 +435,7 @@ static void eveningRestartAt(int i) {
   alt = AltTracker();
   player.stop();
   player.clearMock();
-  eveningPrime(i, tracker, player, alt);
+  eveningPrime(i, tracker, player, alt, eveningKept);
   restartGate.reset();
   haveLoggedCard = false;
   eveningEnter(i, millis());
@@ -611,7 +621,7 @@ static void handleLine(char *line) {   // "m <name>", "a <type>", "u", "u!", "D 
     return;
   }
   if (!*arg) {
-    Con.println("usage: m <bills case> | m team=case ... | m list | m live");
+    Con.println("usage: m <id>=<case> ... | m <bills case> | m list | m live");
   } else if (!strcmp(arg, "list")) {
     relayListMocks();
   } else {
@@ -705,7 +715,7 @@ static void handleChar(char c) {
 void runCommand(const char *line) {
   if (!line || !*line) return;
   if (strchr("mauDI", line[0])) {
-    char copy[128];   // handleLine trims in place
+    char copy[256];   // handleLine trims in place
     strncpy(copy, line, sizeof copy - 1);
     copy[sizeof copy - 1] = 0;
     handleLine(copy);
@@ -718,7 +728,7 @@ void runCommand(const char *line) {
 
 // Single keys act immediately (the monitor sends each keystroke); 'm' starts a line that ends at Enter.
 static void pollSerial() {
-  static char line[128];   // longest: m bills=<32> sabres=<32> roc=<32> is 119 chars
+  static char line[256];   // m with six teams and the relay's case names fits
   static size_t len = 0;
   static bool lineMode = false;
   while (Serial.available()) {
@@ -781,7 +791,7 @@ static void runDemo(uint32_t now) {
     done = now - demoStepStart >= step.ms;
   } else {
     if (!demoAnimStarted) {
-      player.playDirect(step.anim, now);
+      player.playDirect(step.anim, now, 0, demoStepTeam(step));
       demoAnimStarted = true;
     }
     player.update(BILLS_FEATURED, now);
@@ -834,12 +844,29 @@ static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
 
 // Event queue log (one line per non-ignored team decision).
 static void logEvent(Team t, const char *type, const char *id, EventDecision d) {
-  const char *kind = t == Team::Bills ? curBoard->b.bills.eventKind : "";
+  const char *kind = isLeague(t, League::Nfl) ? billsOf(curBoard->b).eventKind : "";
   Con.printf("event %s %s%s%s id=%s -> %s%s\n", teamName(t), type, kind[0] ? "/" : "", kind, id,
                 d == EventDecision::Started  ? "playing"
                 : d == EventDecision::Queued ? "queued"
                                              : "recorded (not played)",
                 logMock ? " (mock, not saved)" : "");
+}
+
+// The picked teams, once per loop pass. A change reaches the relay task (which drops, keeps and polls), and stops what the
+// event queue still holds of a team that left, even while no board can be shown. Everything else follows the teams of the
+// board it is given.
+static TeamList picked;
+static void syncTeams() {
+  Team t[MAX_TEAMS];
+  const int n = activeTeams(t);
+  const TeamList now(t, n);
+  if (now == picked) return;
+  picked = now;
+  relaySetTeams(picked);
+  if (!relayStatus().mock && !eveningOn && !demoOn) player.keepOnly(picked.t, picked.n);
+  char url[BOARD_URL_MAX];
+  boardUrl(url, sizeof url, "", picked);
+  Con.printf("teams changed: %s\n", strchr(url, '=') + 1);
 }
 
 static void drawNormal() {
@@ -902,7 +929,7 @@ static void drawNormal() {
 
   // Phases, then the director (the held-final dwell is read from the tracker's latest update).
   tracker.update(kb, now, ms);
-  const Card card = director.tick(tracker, kb.b.order, now, ms);
+  const Card card = director.tick(tracker, kb.b.list(), now, ms);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
     // A held card restarting (same card) is not logged and resets nothing.
     Con.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(realMs / 1000),
@@ -912,15 +939,15 @@ static void drawNormal() {
     haveLoggedCard = true;
   }
   loggedCard = card;
-  uint8_t featuredMask = 0;
-  for (int i = 0; i < 3; i++)
-    if (director.isFeatured((Team)i)) featuredMask |= (uint8_t)(1 << i);
+  uint64_t featuredMask = 0;
+  for (int i = 0; i < kb.b.n; i++)
+    if (director.isFeatured(kb.b.blocks[i].team)) featuredMask |= teamBit(kb.b.blocks[i].team);
 
   // Events. Safe mode (crash fallback): no animations; events are marked handled without playing, so a stale one
   // never replays when safe mode ends. Otherwise a new id plays once (mocks play but never persist) and the first
   // good block of each team after boot only records its id (SPEC 9 boot priming).
   if (safe) {
-    player.skipAll(kb, mock);
+    player.skipAll(kb, mock, ms);
   } else {
     logMock = mock;
     player.onBoard(kb, featuredMask, ms, mock);
@@ -965,9 +992,7 @@ static void drawNormal() {
     in.liveStale = bv.stale;
     in.downPhase = (ms % (LIVE_CLOCK_MS + LIVE_DOWN_MS)) >= LIVE_CLOCK_MS;
     in.postSince = bv.postSince;
-    static const HockeyState noHockey;   // hockeyOf asserts on Bills
-    const Team t = player.currentTeam();
-    renderAnimPos(frame, pos, kb.b.bills, in, t == Team::Bills ? noHockey : hockeyOf(kb.b, t));
+    renderAnimPos(frame, pos, billsOf(kb.b), in, hockeyOf(kb.b, pos.team));
   } else if (holding) {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     renderCard(frame, drawn, kb, tracker, alt, now, ms, slotClock.startMs());
@@ -995,12 +1020,14 @@ void setup() {
   screenSplash(frame);
   displayPresent(frame);
 
-  player.begin();   // loads the last played event id of each team from NVS
+  Team t[MAX_TEAMS];
+  const int nTeams = activeTeams(t);
+  picked = TeamList(t, nTeams);
+  player.begin(picked);   // loads the last played event id of each team from NVS
   player.setLog(logEvent);
-  Con.printf("last played event ids: bills=\"%s\" sabres=\"%s\" amerks=\"%s\"\n", player.lastPlayedId(Team::Bills),
-                player.lastPlayedId(Team::Sabres), player.lastPlayedId(Team::Amerks));
+  for (Team x : picked) Con.printf("%s: last played event \"%s\"\n", teamName(x), player.lastPlayedId(x));
   netBegin();
-  relayBegin();
+  relayBegin(picked);
   otaBegin();   // rollback gate + nightly update task
   lastOnlineMs = millis();
   lastPanelRestartMs = millis();
@@ -1016,6 +1043,7 @@ void loop() {
   pollSerial();
   webctlLoop();
   netLoop();
+  syncTeams();
   int otaPct = 0;
   const bool otaBusy = otaUpdating(&otaPct);
   if (otaBusy) {   // download in progress (own task): show the UPDATING screen

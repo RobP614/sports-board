@@ -8,10 +8,11 @@
 #include "../render/screens.h"
 #include "bills_state.h"
 #include "hockey_state.h"
+#include "team_map.h"
 
 struct DemoStep {
   const char *name;
-  AnimId anim;       // AnimId::None = a screen step shown for `ms`; otherwise play this animation to its end
+  AnimId anim;       // AnimId::None = a screen step shown for `ms`; otherwise play this animation (of demoStepTeam) to its end
   uint32_t ms;       // screen steps only
   uint8_t sample;    // which built-in BillsState (private to demo.cpp)
 };

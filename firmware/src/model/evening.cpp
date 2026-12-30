@@ -97,28 +97,19 @@ static BillsState bills() {
 void eveningBoard(int i, KeptBoard &out) {
   i = i < 0 ? 0 : i >= N ? N - 1 : i;
   out = KeptBoard();
-  out.b.billsOk = true;
-  out.b.bills = bills();
-  out.b.sabres = sabres(i);
-  out.b.roc = amerks(i);
-  out.b.order[0] = Team::Amerks;
-  out.b.order[1] = Team::Bills;
-  out.b.order[2] = Team::Sabres;
+  out.b.add(Team::Amerks)->hk = amerks(i);
+  out.b.add(Team::Bills)->nfl = bills();
+  out.b.add(Team::Sabres)->hk = sabres(i);
   eveningStamp(out, 1, SCENES[i].clock);
 }
 
 void eveningStamp(KeptBoard &k, uint32_t ms, int64_t now) {
   k.b.ts = now;
-  k.b.bills.ts = now;
-  const bool valid[3] = {k.b.bills.valid, k.b.sabres.valid, k.b.roc.valid};
-  for (int t = 0; t < 3; t++) {
-    k.freshMs[t] = valid[t] ? (ms ? ms : 1) : 0;
-    k.emptySinceMs[t] = 0;
-  }
+  if (TeamBlock *b = k.b.find(Team::Bills)) b->nfl.ts = now;
+  stampFresh(k, ms);
 }
 
-void eveningPrime(int upto, PhaseTracker &p, EventQueue &q, AltTracker &alt) {
-  static KeptBoard k;   // static: three blocks, off the (small) loop stack
+void eveningPrime(int upto, PhaseTracker &p, EventQueue &q, AltTracker &alt, KeptBoard &k) {
   if (upto > N) upto = N;
   for (int j = 0; j < upto; j++) {
     const uint32_t ms = eveningMs(j, 0);

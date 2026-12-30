@@ -7,7 +7,6 @@
 #include "../render/hockey.h"
 #include "colors.h"
 #include "config.h"
-#include "team_style.h"
 
 enum Sample : uint8_t {
   S_LIVE, S_REDZONE, S_BRK_TV, S_BRK_TO_BUF, S_BRK_TO_OPP, S_BRK_2MIN, S_BRK_END1, S_HALF, S_WIN, S_LOSS, S_NEXT, S_NEXT_LT24, S_GAMEDAY, S_OFFSEASON, S_WIFI, S_NOWIFI, S_TD, S_2PT, S_OTHER,
@@ -83,10 +82,10 @@ static const DemoStep STEPS[] = {
     {"roc_away_nofeed", AnimId::None, HK_STILL_MS, H_AWAY_NOFEED},
     {"clock_sabres", AnimId::None, HK_STILL_MS, H_CLOCK_SABRES},
     {"clock_amerks", AnimId::None, HK_STILL_MS, H_CLOCK_AMERKS},
-    {"goal_sabres", AnimId::GoalSabres, 0, H_GOAL_SABRES},
-    {"goal_amerks", AnimId::GoalAmerks, 0, H_GOAL_AMERKS},
-    {"win_sabres", AnimId::WinSabres, 0, H_WIN_SABRES},
-    {"win_amerks", AnimId::WinAmerks, 0, H_WIN_AMERKS},
+    {"goal_sabres", AnimId::HockeyGoal, 0, H_GOAL_SABRES},
+    {"goal_amerks", AnimId::HockeyGoal, 0, H_GOAL_AMERKS},
+    {"win_sabres", AnimId::HockeyWin, 0, H_WIN_SABRES},
+    {"win_amerks", AnimId::HockeyWin, 0, H_WIN_AMERKS},
 };
 
 int demoStepCount() { return (int)(sizeof STEPS / sizeof STEPS[0]); }

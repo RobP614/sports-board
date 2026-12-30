@@ -10,14 +10,13 @@
 #include "gen/hockey_anims_gen.h"
 #include "gen/webassets_gen.h"
 #include "model/event_player.h"
-#include "model/team_style.h"
 
 namespace {
 
-bool hockeyTeam(cat::Team t) { return cat::catalog(t).league != cat::League::Nfl; }
+bool hockeyTeam(Team t) { return catalog(t).league != League::Nfl; }
 
-void assertEntry(const cat::CatalogEntry &e, const char *id, const char *name, const char *abbr, const char *shortName,
-                 cat::League league) {
+void assertEntry(const CatalogEntry &e, const char *id, const char *name, const char *abbr, const char *shortName,
+                 League league) {
   TEST_ASSERT_EQUAL_STRING(id, e.id);
   TEST_ASSERT_EQUAL_STRING(name, e.name);
   TEST_ASSERT_EQUAL_STRING(abbr, e.abbr);
@@ -26,51 +25,52 @@ void assertEntry(const cat::CatalogEntry &e, const char *id, const char *name, c
 }
 
 void test_catalog_table() {
-  TEST_ASSERT_EQUAL(34, cat::TEAM_COUNT);
+  TEST_ASSERT_EQUAL(34, TEAM_COUNT);
   int goSwaps = 0;
-  for (int i = 0; i < cat::TEAM_COUNT; i++) {
-    const cat::CatalogEntry &e = cat::CATALOG[i];
-    const cat::Team t = (cat::Team)i;
-    TEST_ASSERT_EQUAL_PTR(&e, &cat::catalog(t));
-    TEST_ASSERT_TRUE_MESSAGE(cat::teamById(e.id) == t, e.id);
+  for (int i = 0; i < TEAM_COUNT; i++) {
+    const CatalogEntry &e = CATALOG[i];
+    const Team t = (Team)i;
+    TEST_ASSERT_EQUAL_PTR(&e, &catalog(t));
+    TEST_ASSERT_TRUE_MESSAGE(teamById(e.id) == t, e.id);
     TEST_ASSERT_TRUE_MESSAGE(e.stripeCount >= 1 && e.stripeCount <= 3, e.id);
     TEST_ASSERT_TRUE_MESSAGE(e.pipeCount <= 2, e.id);
     goSwaps += e.goSwap;
   }
   TEST_ASSERT_EQUAL(1, goSwaps);
-  TEST_ASSERT_TRUE(cat::catalog(cat::Team::Amerks).goSwap);
+  TEST_ASSERT_TRUE(catalog(Team::Amerks).goSwap);
   for (const char *id : {"", "nhl.xxx", "nhl.ch", "nhl.chi ", "NHL.CHI"})
-    TEST_ASSERT_TRUE_MESSAGE(cat::teamById(id) == cat::Team::None, id);
-  TEST_ASSERT_TRUE(cat::teamById(nullptr) == cat::Team::None);
-  TEST_ASSERT_EQUAL(255, (int)cat::Team::None);
+    TEST_ASSERT_TRUE_MESSAGE(teamById(id) == Team::None, id);
+  TEST_ASSERT_TRUE(teamById(nullptr) == Team::None);
+  TEST_ASSERT_EQUAL(255, (int)Team::None);
 }
 
 void test_catalog_original_names() {
-  TEST_ASSERT_TRUE(cat::TEAM_BILLS == cat::Team::Bills && cat::Team::Bills == cat::Team::NflBuf);
-  TEST_ASSERT_TRUE(cat::TEAM_SABRES == cat::Team::Sabres && cat::Team::Sabres == cat::Team::NhlBuf);
-  TEST_ASSERT_TRUE(cat::TEAM_AMERKS == cat::Team::Amerks && cat::Team::Amerks == cat::Team::AhlRoc);
-  assertEntry(cat::catalog(cat::Team::Bills), "nfl.buf", "Buffalo Bills", "BUF", "BILLS", cat::League::Nfl);
-  assertEntry(cat::catalog(cat::Team::Sabres), "nhl.buf", "Buffalo Sabres", "BUF", "SABRES", cat::League::Nhl);
-  assertEntry(cat::catalog(cat::Team::Amerks), "ahl.roc", "Rochester Americans", "ROC", "AMERKS", cat::League::Ahl);
+  TEST_ASSERT_TRUE(TEAM_BILLS == Team::Bills && Team::Bills == Team::NflBuf);
+  TEST_ASSERT_TRUE(TEAM_SABRES == Team::Sabres && Team::Sabres == Team::NhlBuf);
+  TEST_ASSERT_TRUE(TEAM_AMERKS == Team::Amerks && Team::Amerks == Team::AhlRoc);
+  assertEntry(catalog(Team::Bills), "nfl.buf", "Buffalo Bills", "BUF", "BILLS", League::Nfl);
+  assertEntry(catalog(Team::Sabres), "nhl.buf", "Buffalo Sabres", "BUF", "SABRES", League::Nhl);
+  assertEntry(catalog(Team::Amerks), "ahl.roc", "Rochester Americans", "ROC", "AMERKS", League::Ahl);
 }
 
-// The catalog says what the firmware's three hand-written styles say.
+// The three original teams' bars, as the firmware drew them before the catalog.
 void test_catalog_matches_team_style() {
-  const struct { cat::Team now; ::Team old; } teams[] = {
-      {cat::Team::Bills, ::Team::Bills}, {cat::Team::Sabres, ::Team::Sabres}, {cat::Team::Amerks, ::Team::Amerks}};
-  for (const auto &t : teams) {
-    const cat::CatalogEntry &e = cat::catalog(t.now);
-    const TeamStyle &s = teamStyle(t.old);
+  const struct { Team t; const char *label, *word; uint32_t bar, lettering; } teams[] = {
+      {Team::Bills, "BUF", "BILLS", COLOR_BLUE, COLOR_WHITE},
+      {Team::Sabres, "BUF", "SABRES", COLOR_SNAVY, COLOR_SGOLD},
+      {Team::Amerks, "ROC", "AMERKS", COLOR_RED, COLOR_WHITE}};
+  for (const auto &s : teams) {
+    const CatalogEntry &e = catalog(s.t);
     TEST_ASSERT_EQUAL_STRING(s.label, e.abbr);
     TEST_ASSERT_EQUAL_STRING(s.word, e.shortName);
-    TEST_ASSERT_EQUAL_HEX32_MESSAGE(s.barBase, e.bar, e.id);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(s.bar, e.bar, e.id);
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(s.lettering, e.text, e.id);
   }
 }
 
 void test_catalog_chicago() {
-  const cat::CatalogEntry &e = cat::catalog(cat::teamById("nhl.chi"));
-  assertEntry(e, "nhl.chi", "Chicago Blackhawks", "CHI", "HAWKS", cat::League::Nhl);
+  const CatalogEntry &e = catalog(teamById("nhl.chi"));
+  assertEntry(e, "nhl.chi", "Chicago Blackhawks", "CHI", "HAWKS", League::Nhl);
   TEST_ASSERT_EQUAL_HEX32(0xCF0A2C, e.bar);
   TEST_ASSERT_EQUAL_HEX32(0xEBEBEB, e.text);
   TEST_ASSERT_EQUAL_HEX32(0xEB142D, e.a);
@@ -90,20 +90,19 @@ int expIndex(char c) {
   return p ? (int)(p - EXP_ALPHABET) : -1;
 }
 
-// The Sabres and Amerks animations are exactly the ones of the mockup GIFs, frame by frame, durations included, and
-// they are the same data the four older ids play (stored once).
+// The Sabres and Amerks animations are exactly the ones of the mockup GIFs, frame by frame, durations included.
 void test_hockey_anim_originals_unchanged() {
-  const struct { const char *gif; cat::Team team; bool win; AnimId id; } cases[] = {
-      {"goal_sabres", cat::Team::Sabres, false, AnimId::GoalSabres},
-      {"goal_amerks", cat::Team::Amerks, false, AnimId::GoalAmerks},
-      {"win_sabres", cat::Team::Sabres, true, AnimId::WinSabres},
-      {"win_amerks", cat::Team::Amerks, true, AnimId::WinAmerks}};
+  const struct { const char *gif; Team team; bool win; AnimId id; } cases[] = {
+      {"goal_sabres", Team::Sabres, false, AnimId::HockeyGoal},
+      {"goal_amerks", Team::Amerks, false, AnimId::HockeyGoal},
+      {"win_sabres", Team::Sabres, true, AnimId::HockeyWin},
+      {"win_amerks", Team::Amerks, true, AnimId::HockeyWin}};
   static Frame f;
   int found = 0;
   for (const auto &c : cases) {
     const Anim *an = hockeyAnim(c.team, c.win);
     TEST_ASSERT_NOT_NULL_MESSAGE(an, c.gif);
-    TEST_ASSERT_EQUAL_PTR(animFor(c.id), an);
+    TEST_ASSERT_EQUAL_PTR(animFor(c.id, c.team), an);
     for (int a = 0; a < EXP_HK_ANIM_COUNT; a++) {
       const ExpAnim &e = EXP_HK_ANIMS[a];
       if (strcmp(e.name, c.gif)) continue;
@@ -139,9 +138,9 @@ bool inPalette(const Anim &a, uint32_t color) {
 void test_hockey_anim_every_team() {
   static Frame f;
   int teams = 0;
-  for (int i = 0; i < cat::TEAM_COUNT; i++) {
-    const cat::Team t = (cat::Team)i;
-    const cat::CatalogEntry &e = cat::catalog(t);
+  for (int i = 0; i < TEAM_COUNT; i++) {
+    const Team t = (Team)i;
+    const CatalogEntry &e = catalog(t);
     if (!hockeyTeam(t)) {
       TEST_ASSERT_NULL_MESSAGE(hockeyAnim(t, false), e.id);
       TEST_ASSERT_NULL_MESSAGE(hockeyAnim(t, true), e.id);
@@ -151,7 +150,7 @@ void test_hockey_anim_every_team() {
     for (const bool win : {false, true}) {
       const Anim *an = hockeyAnim(t, win);
       TEST_ASSERT_NOT_NULL_MESSAGE(an, e.id);
-      const Anim *like = hockeyAnim(cat::Team::Sabres, win);
+      const Anim *like = hockeyAnim(Team::Sabres, win);
       TEST_ASSERT_TRUE_MESSAGE(an->tail == like->tail, e.id);
       TEST_ASSERT_EQUAL_MESSAGE(like->tailMs, an->tailMs, e.id);
       TEST_ASSERT_EQUAL_MESSAGE(like->frameCount, an->frameCount, e.id);
@@ -162,7 +161,7 @@ void test_hockey_anim_every_team() {
       TEST_ASSERT_TRUE_MESSAGE(inPalette(*an, e.a), e.id);
       TEST_ASSERT_TRUE_MESSAGE(inPalette(*an, e.b), e.id);
       for (int k = 0; !win && k < e.stripeCount; k++) TEST_ASSERT_TRUE_MESSAGE(inPalette(*an, e.stripes[k]), e.id);
-      if (t != cat::Team::Sabres && t != cat::Team::Amerks) {
+      if (t != Team::Sabres && t != Team::Amerks) {
         char name[32];
         snprintf(name, sizeof name, "%s_%.3s_%s", win ? "win" : "goal", e.id, e.id + 4);
         TEST_ASSERT_EQUAL_STRING(name, an->name);
@@ -170,8 +169,8 @@ void test_hockey_anim_every_team() {
     }
   }
   TEST_ASSERT_EQUAL(33, teams);
-  TEST_ASSERT_NULL(hockeyAnim(cat::Team::None, false));
-  TEST_ASSERT_NULL(hockeyAnim((cat::Team)cat::TEAM_COUNT, true));
+  TEST_ASSERT_NULL(hockeyAnim(Team::None, false));
+  TEST_ASSERT_NULL(hockeyAnim((Team)TEAM_COUNT, true));
 }
 
 void test_page_team_list_is_embedded() {

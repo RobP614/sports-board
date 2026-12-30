@@ -26,7 +26,7 @@ struct EveningScene {
 int eveningSceneCount();
 const EveningScene &eveningScene(int i);   // i clamped to the table
 
-// The board for scene i: all three blocks valid, relay order {roc, bills, sabres}. Freshness and ts are stamped per
+// The board for scene i, whatever teams are picked: Amerks, Bills, Sabres in that order, all valid. Freshness and ts are stamped per
 // tick by eveningStamp (here: freshMs = 1, ts = the scene clock).
 void eveningBoard(int i, KeptBoard &out);
 // Every valid block fresh at `ms` (1 if 0: 0 means never), ts = `now`. Call every tick (a poll every loop).
@@ -38,4 +38,4 @@ int64_t eveningEpoch(int i, uint32_t elapsedMs);
 // Serial `p`: prepares a clean model (fresh tracker, queue with no mock ids, fresh alt tracker) to start at scene
 // `upto` as if scenes 0..upto-1 had played: one update at each earlier scene's start, its event ids recorded as
 // handled (mock, nothing plays). The caller resets the director and stops the queue first.
-void eveningPrime(int upto, PhaseTracker &p, EventQueue &q, AltTracker &alt);
+void eveningPrime(int upto, PhaseTracker &p, EventQueue &q, AltTracker &alt, KeptBoard &scratch);

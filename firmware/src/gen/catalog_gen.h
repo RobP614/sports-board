@@ -2,12 +2,9 @@
 #pragma once
 #include <stdint.h>
 
-// In a namespace while the firmware's older three-team enum (model/hockey_state.h) still exists.
-namespace cat {
-
 enum class League : uint8_t { Nfl, Nhl, Ahl };
 
-// One per catalog entry, in catalog order. A Team is an index into CATALOG.
+// One per catalog entry, in catalog order: a Team is an index into CATALOG. Not stable: save the id, never the number.
 enum class Team : uint8_t {
   NhlAna,
   NhlBos,
@@ -71,5 +68,3 @@ struct CatalogEntry {
 extern const CatalogEntry CATALOG[TEAM_COUNT];
 const CatalogEntry &catalog(Team t);   // t must be valid
 Team teamById(const char *id);         // Team::None when unknown
-
-}  // namespace cat

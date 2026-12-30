@@ -10,22 +10,15 @@
 namespace {
 
 constexpr int MAX_TEXT_W = FRAME_W - 2;   // render.py ctext() warns above this
-constexpr int MAX_NEXT_LABEL_W = 41;      // x21-62 minus margins; wider labels lose their AT/VS prefix (SPEC 5.5)
 constexpr int MAX_PERIOD_W = 30;          // widest period string drawn (SPEC 5.2 / plan Review Focus 5)
 
+bool isAhl(Team t) { return isLeague(t, League::Ahl); }
+
+uint32_t barColor(Team t) { return dimColor(catalog(t).bar, HEADER_DIM); }
+
 // hockey.py team["pipe"]: 2-px vertical stripes, full height of the bar (SPEC 5.1).
-void drawPiping(Frame &f, Team t) {
-  switch (t) {
-    case Team::Sabres:
-      f.rect(28, 0, 29, 9, COLOR_SGOLD);
-      break;
-    case Team::Amerks:
-      f.rect(25, 0, 26, 9, COLOR_WHITE);
-      f.rect(28, 0, 29, 9, COLOR_BLUE);
-      break;
-    default:
-      break;   // Bills: timeout dots live in the football header
-  }
+void drawPiping(Frame &f, const CatalogEntry &e) {
+  for (int i = 0; i < e.pipeCount; i++) f.rect(e.pipe[i].x, 0, e.pipe[i].x + 1, 9, e.pipe[i].color);
 }
 
 void drawScores(Frame &f, int us, int opp) {   // hk_scores (both WHITE)
@@ -39,17 +32,17 @@ void drawScores(Frame &f, int us, int opp) {   // hk_scores (both WHITE)
 // Period string as drawn: known ones always fit; anything wider than 30 px is blanked.
 bool periodFits(const char *per) { return per[0] && textWidth(per) <= MAX_PERIOD_W; }
 
-// The Amerks never show the clock: HockeyTech's game_clock moves only at whistles and goals, so it is often minutes
-// stale (SPEC 5.2). Here they show the period alone (the fallback layout); the Sabres show the period and the clock.
+// AHL teams never show the clock: HockeyTech's game_clock moves only at whistles and goals, so it is often minutes
+// stale (SPEC 5.2). Here they show the period alone (the fallback layout); NHL teams show the period and the clock.
 void drawClockLine(Frame &f, Team t, const HockeyState &s) {
   if (periodFits(s.per)) drawText(f, s.per, 1, 24, COLOR_YELLOW);
-  if (s.clock[0] && t != Team::Amerks) drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
+  if (s.clock[0] && !isAhl(t)) drawTextRight(f, s.clock, 62, 24, COLOR_WHITE);
 }
 
-// Amerks live (Rob 2026-12-11): the period sits between the scores, so the bottom row is free for the shots. It fits
+// AHL live (Rob 2026-12-11): the period sits between the scores, so the bottom row is free for the shots. It fits
 // when it keeps at least 2 blank columns to both B12 scores (hockey.py amerks_period_fits_between); a two-digit score
 // against a 3-character period does not, and the period then goes back to the bottom row at x1 with no shots.
-bool amerksPeriodBetween(const HockeyState &s) {
+bool ahlPeriodBetween(const HockeyState &s) {
   char b[16];
   const int pw = textWidth(s.per);
   const int p0 = FRAME_W / 2 - pw / 2, p1 = p0 + pw - 1;
@@ -82,26 +75,43 @@ constexpr double HK_WIN_OPP_DIM = 0.105;
 static_assert(HK_WIN_OPP_DIM - WIN_OPP_DIM * HEADER_DIM < 1e-9 && WIN_OPP_DIM * HEADER_DIM - HK_WIN_OPP_DIM < 1e-9,
               "HK_WIN_OPP_DIM must stay WIN_OPP_DIM x HEADER_DIM");
 
-// hk_next_header(): split header x0-20 team / x21-63 opponent, label centered on x42.
+// hk_next_header(): split header, team bar x0-20 and the opponent label centered on x42. An abbreviation wider than 17 px
+// widens the team bar to 2 + width + 1 and the label centers in what is left (team_sheet.py next_card).
 void hkNextHeader(Frame &f, Team t, const char *abbr, bool away, uint32_t bg) {
-  const TeamStyle &ts = teamStyle(t);
-  f.rect(0, 0, 20, 9, dimColor(ts.barBase, HEADER_DIM));
-  f.rect(21, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
-  drawText(f, ts.label, 2, 1, ts.lettering);
+  const CatalogEntry &e = catalog(t);
+  const int wide = 2 + textWidth(e.abbr) + 1;
+  const int barEnd = wide > 20 ? wide : 20;
+  f.rect(0, 0, barEnd, 9, barColor(t));
+  f.rect(barEnd + 1, 0, 63, 9, oppBarColor(bg, HEADER_DIM));
+  drawText(f, e.abbr, 2, 1, e.text);
   char label[16];
   snprintf(label, sizeof label, "%s %s", away ? "AT" : "VS", abbr);
-  if (textWidth(label) > MAX_NEXT_LABEL_W) snprintf(label, sizeof label, "%s", abbr);   // drop "AT " / "VS "
-  drawTextCentered(f, label, 1, COLOR_WHITE, FONT_B8, 1, 42);
+  if (textWidth(label) > 63 - barEnd - 2) snprintf(label, sizeof label, "%s", abbr);   // drop "AT " / "VS " (SPEC 5.5)
+  drawTextCentered(f, label, 1, COLOR_WHITE, FONT_B8, 1, (barEnd + 1 + 63) / 2);
+}
+
+// clock_card()'s bottom row: "7:42" + "PM", its B12 digits ending on `bottom`.
+void drawClockTime(Frame &f, int hour24, int minute, int bottom) {
+  char tm[8];
+  snprintf(tm, sizeof tm, "%d:%02d", hour12(hour24), minute);
+  const TextPart parts[2] = {{tm, &FONT_B12, COLOR_WHITE, 0}, {isPm(hour24) ? "PM" : "AM", &FONT_B8, COLOR_YELLOW, 3}};
+  drawGroup(f, parts, 2, bottom);
+}
+
+// Left edge of stripe `i` of `n` equal ones: Python's round(i * 64 / n), which rounds a half to even.
+int stripeEdge(int i, int n) {
+  const int q = i * FRAME_W / n, rem2 = i * FRAME_W % n * 2;
+  return q + (rem2 > n || (rem2 == n && q % 2) ? 1 : 0);
 }
 
 }  // namespace
 
 void hkHeader(Frame &f, Team t, const char *oppAbbr, uint32_t oppBg, double oppDim) {
-  const TeamStyle &ts = teamStyle(t);
-  f.rect(0, 0, 31, 9, dimColor(ts.barBase, HEADER_DIM));
+  const CatalogEntry &e = catalog(t);
+  f.rect(0, 0, 31, 9, barColor(t));
   f.rect(32, 0, 63, 9, oppBarColor(oppBg, oppDim));
-  drawText(f, ts.label, 2, 1, ts.lettering);
-  drawPiping(f, t);
+  drawText(f, e.abbr, 2, 1, e.text);
+  drawPiping(f, e);
   drawText(f, oppAbbr, 34, 1, COLOR_WHITE);
 }
 
@@ -113,12 +123,12 @@ void hkLive(Frame &f, Team t, const HockeyState &s, HkLine line, const char *alt
   if (line == HkLine::IntClock && !s.clock[0]) line = HkLine::End;
   if (line == HkLine::Alt && (!alt || !alt[0])) line = HkLine::Clock;
   char sogUs[8], sogOpp[8];
-  // Amerks: the period sits between the scores for the Clock / Sog / Alt lines, so only the bottom row alternates;
+  // AHL: the period sits between the scores for the Clock / Sog / Alt lines, so only the bottom row alternates;
   // the bottom row is the shots (blank when unknown). When a score is too wide the period is on the bottom row at x1
   // instead (Clock) and an alternate line simply replaces it, as it always has.
   bool blankBottom = false;
-  if (t == Team::Amerks && (line == HkLine::Clock || line == HkLine::Sog || line == HkLine::Alt) && strcmp(s.per, "SO")) {
-    const bool between = amerksPeriodBetween(s);
+  if (isAhl(t) && (line == HkLine::Clock || line == HkLine::Sog || line == HkLine::Alt) && strcmp(s.per, "SO")) {
+    const bool between = ahlPeriodBetween(s);
     if (between && periodFits(s.per)) drawTextCentered(f, s.per, 13, COLOR_YELLOW, FONT_B8, 1, 32);
     if (line != HkLine::Alt) {
       if (between) {
@@ -214,7 +224,7 @@ bool hkScorerText(const char *who, char *buf, size_t n) {
 
 bool hkScorerLine(Team t, const HockeyState &s, char *buf, size_t n, uint32_t &color) {
   if (!hkScorerText(s.who, buf, n)) return false;
-  color = teamStyle(t).lettering;
+  color = catalog(t).text;
   return true;
 }
 
@@ -276,28 +286,22 @@ void hkClockCard(Frame &f, Team t, int hour24, int minute) {
     screenOffseason(f, hour24, minute);
     return;
   }
-  const bool sabres = t == Team::Sabres;
-  const char *word = sabres ? "SABRES" : "AMERKS";
-  const uint32_t goColor = teamStyle(t).lettering;   // SGOLD / WHITE
-  const uint32_t wordColor = sabres ? COLOR_BLUE : COLOR_RED;
   f.clear();
-  char all[16];
-  snprintf(all, sizeof all, "GO %s", word);
-  const int x0 = FRAME_W / 2 - textWidth(all) / 2;
-  drawText(f, "GO", x0, 3, goColor);
-  drawText(f, word, x0 + textWidth("GO ") + 1, 3, wordColor);
-  if (sabres) {
-    f.rect(0, 13, 31, 14, COLOR_BLUE);
-    f.rect(32, 13, 63, 14, COLOR_SGOLD);
-  } else {
-    f.rect(0, 13, 20, 14, COLOR_RED);
-    f.rect(21, 13, 42, 14, COLOR_WHITE);
-    f.rect(43, 13, 63, 14, COLOR_BLUE);
+  if (!isTeam(t)) {   // clock_none
+    drawTextCentered(f, "SPORTS", 0, COLOR_YELLOW);
+    drawTextCentered(f, "BOARD", 9, COLOR_WHITE);
+    drawClockTime(f, hour24, minute, 31);
+    return;
   }
-  char tm[8];
-  snprintf(tm, sizeof tm, "%d:%02d", hour12(hour24), minute);
-  const TextPart parts[2] = {{tm, &FONT_B12, COLOR_WHITE, 0}, {isPm(hour24) ? "PM" : "AM", &FONT_B8, COLOR_YELLOW, 3}};
-  drawGroup(f, parts, 2, 29);
+  const CatalogEntry &e = catalog(t);
+  char all[16];
+  snprintf(all, sizeof all, "GO %s", e.shortName);
+  const int x0 = FRAME_W / 2 - textWidth(all) / 2;
+  drawText(f, "GO", x0, 3, e.goSwap ? e.b : e.a);
+  drawText(f, e.shortName, x0 + textWidth("GO ") + 1, 3, e.goSwap ? e.a : e.b);
+  for (int i = 0; i < e.stripeCount; i++)
+    f.rect(stripeEdge(i, e.stripeCount), 13, stripeEdge(i + 1, e.stripeCount) - 1, 14, e.stripes[i]);
+  drawClockTime(f, hour24, minute, 29);
 }
 
 namespace {
@@ -360,7 +364,7 @@ void hkPeriodSummary(Frame &f, Team t, const HockeyState &s, bool gameFrame) {
   drawText(f, d.scope, 2, 1, COLOR_YELLOW);
   if (d.goalsKnown) drawTextRight(f, both ? "G" : "GOALS", both ? SUM_G_X : SUM_LAST_X, 1, COLOR_GRAY);
   if (d.sogKnown) drawTextRight(f, "SOG", SUM_LAST_X, 1, COLOR_GRAY);
-  const TeamStyle &ts = teamStyle(t);
-  sumTeamRow(f, 11, dimColor(ts.barBase, HEADER_DIM), ts.label, ts.lettering, d, true);
+  const CatalogEntry &e = catalog(t);
+  sumTeamRow(f, 11, barColor(t), e.abbr, e.text, d, true);
   sumTeamRow(f, 22, oppBarColor(s.oppBg, HEADER_DIM), s.oppAbbr, COLOR_WHITE, d, false);
 }

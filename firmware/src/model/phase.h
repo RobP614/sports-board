@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "board_merge.h"
+#include "team_map.h"
 
 enum class Phase : uint8_t { None, Next, Today, Live, AtGame, Final };
 
@@ -34,14 +35,21 @@ struct TeamView {
 // pre/none, the next-game rules: start 0 or more than NEXT_GAME_HORIZON_DAYS away -> None; same local date and
 // hour >= GAMEDAY_START_HOUR -> Today; else Next. With no clock (now == 0) a known next start is Next, else None.
 //
-// R4 current game start: the last next start seen while the team was pre/none, kept through "in". A board booted
-// mid-game has start 0 (unknown), which liveEarly treats as an early start.
+// Current game start: the block's own `start`; when the relay has none, R4: the last next start seen while the team was
+// pre/none, kept through "in". A board booted mid-game then has start 0 (unknown), which liveEarly treats as early.
+//
+// Two picked teams in one game (same_game.h): the higher one in the list keeps it. For the lower one that game does not
+// exist here: no Live, AtGame, Final, Today or Next phase; it gets its next game's phase if that is a different game,
+// else None. Its transitions are still tracked, so a reordered list needs no catching up.
 class PhaseTracker {
  public:
   // Call after every merge (or more often: transitions are detected against the previous update's state).
-  // `now` = epoch seconds (0 = unknown), `nowMs` = millis().
+  // `now` = epoch seconds (0 = unknown), `nowMs` = millis(). Follows the board's teams: a team that is no longer on it
+  // is forgotten.
   void update(const KeptBoard &k, int64_t now, uint32_t nowMs);
-  const TeamView &view(Team t) const { return views_[(int)t]; }
+  void keepOnly(const Team *list, int n);   // forgets the other teams at once
+  const TeamView &view(Team t) const;       // an empty view for a team that is not on the board
+  const TeamList &teams() const { return teams_; }   // the board's teams in display priority, as of the last update
   bool anyLive() const;
   // Some LIVE, non-stale team whose start is unknown or earlier than LATE_START_MIN (board time, on the start's own
   // day). SPEC 8.7 with R4/R5: such a game keeps day brightness at night. ATGAME and a stale live view never count.
@@ -55,6 +63,7 @@ class PhaseTracker {
     int64_t postSince = 0;
     uint32_t seenEndMs = 0;             // nowMs of the seen non-post -> post change (0 = none): the hold fallback
   };
-  Track track_[3];
-  TeamView views_[3];
+  TeamList teams_;
+  TeamMap<Track> track_;
+  TeamMap<TeamView> views_;
 };

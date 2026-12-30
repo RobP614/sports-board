@@ -32,9 +32,7 @@ bool isWinReplayId(const char *id) {
 }
 
 bool boardHasLiveGame(const KeptBoard &k) {
-  if (k.b.bills.valid && k.b.bills.state == GameState::In) return true;
-  const HockeyState *hs[2] = {&k.b.sabres, &k.b.roc};
-  for (const HockeyState *h : hs)
-    if (h->valid && h->state == GameState::In && h->detail) return true;
+  for (int i = 0; i < k.b.n; i++)
+    if (k.b.blocks[i].live()) return true;
   return false;
 }

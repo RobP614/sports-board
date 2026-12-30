@@ -3,8 +3,6 @@
 
 #include <string.h>
 
-namespace cat {
-
 const CatalogEntry CATALOG[TEAM_COUNT] = {
     {"nhl.ana", "Anaheim Ducks", "ANA", "DUCKS", League::Nhl, 0xF05A00, 0xFFC878, 0xFF6400, 0xEBEBEB, {0xFF6400, 0xD2AA64, 0xEBEBEB}, 3, {{0, 0}, {0, 0}}, 0, false},
     {"nhl.bos", "Boston Bruins", "BOS", "BRUINS", League::Nhl, 0xFFB400, 0xEBEBEB, 0xFFCD00, 0xEBEBEB, {0xFFCD00, 0xEBEBEB, 0}, 2, {{0, 0}, {0, 0}}, 0, false},
@@ -50,5 +48,3 @@ Team teamById(const char *id) {
     if (!strcmp(CATALOG[i].id, id)) return (Team)i;
   return Team::None;
 }
-
-}  // namespace cat

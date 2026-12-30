@@ -26,7 +26,10 @@ static TaskHandle_t pollTaskHandle = nullptr;   // for the stack high-water mark
 
 enum class Cmd : uint8_t { None, Force, Mock, List, Live };
 static Cmd pending = Cmd::None;     // guarded by mtx
-static char pendingArg[128];   // a mock query "bills=<32>&sabres=<32>&roc=<32>" is at most 117 chars
+static char pendingArg[280];   // a mock query with six teams and the longest case names is 261 chars
+static TeamList teams;              // guarded by mtx: the picked teams (relaySetTeams)
+static TeamList polledTeams;        // task-private: the list of the last poll; another one polls at once
+static BoardState reply;            // task-private: the reply being parsed (static: about 2.5 KB, off the task stack)
 
 struct Lock {
   Lock() { xSemaphoreTake(mtx, portMAX_DELAY); }
@@ -54,24 +57,29 @@ static int fetch(const char *url, bool insecure, String &body, bool keep400 = fa
   if (!http.begin(client, url)) return -100;
   int code = http.GET();
   if (code == HTTP_CODE_OK || (keep400 && code == HTTP_CODE_BAD_REQUEST)) {
-    if (http.getSize() > 8192) code = -101;   // /board budget 2 KB
+    if (http.getSize() > 8192) code = -101;   // six teams are under 4 KB (relay/test/v2.test.ts)
     else body = http.getString();
   }
   http.end();
   return code;
 }
 
-// GET /board (or its mock form when `mock` is a case name).
-static void boardUrlBuf(char *buf, size_t n, const char *mock) { boardUrl(buf, n, RELAY_BASE, mock); }
-
-static const char *blockName(const BillsState &b) { return b.valid ? gameStateName(b.state) : "-"; }
-static const char *blockName(const HockeyState &b) { return b.valid ? gameStateName(b.state) : "-"; }
+// " nhl.chi=in nfl.buf=post", in the reply's order. Returns buf.
+static const char *describeBlocks(const BoardState &b, char *buf, size_t n) {
+  buf[0] = 0;
+  for (int i = 0; i < b.n; i++) {
+    const TeamBlock &t = b.blocks[i];
+    const size_t len = strlen(buf);
+    snprintf(buf + len, n - len, " %s=%s", catalog(t.team).id, t.valid() ? gameStateName(t.state()) : "-");
+  }
+  return buf;
+}
 
 static void logPoll(const char *what, int code, const BoardState *s, int backoffS) {
   if (s) {
-    Con.printf("%s ok http=%d bills=%s sabres=%s roc=%s poll=%ds stale=%d heap=%u\n", what, code,
-                  blockName(s->bills), blockName(s->sabres), blockName(s->roc), s->poll, (int)s->stale,
-                  (unsigned)ESP.getFreeHeap());
+    char blocks[128];
+    Con.printf("%s ok http=%d%s poll=%ds stale=%d heap=%u\n", what, code, describeBlocks(*s, blocks, sizeof blocks),
+                  s->poll, (int)s->stale, (unsigned)ESP.getFreeHeap());
   } else {
     Con.printf("%s FAIL http=%d (%s) retry=%ds heap=%u\n", what, code,
                   code < 0 ? HTTPClient::errorToString(code).c_str() : "bad status/body", backoffS,
@@ -84,17 +92,21 @@ static int64_t nowEpoch() { return netClockPlausible() ? (int64_t)time(nullptr) 
 
 static void doPollInner() {
   String body;
-  char url[160];
-  boardUrlBuf(url, sizeof url, nullptr);
+  char url[BOARD_URL_MAX];
+  {
+    Lock l;
+    polledTeams = teams;
+  }
+  boardUrl(url, sizeof url, RELAY_BASE, polledTeams);
   int code = fetch(url, false, body);
-  BoardState s;
-  const bool ok = code == HTTP_CODE_OK && parseBoardAll(body.c_str(), body.length(), s);
+  BoardState &s = reply;
+  const bool ok = code == HTTP_CODE_OK && parseBoardV2(body.c_str(), body.length(), s);
   const uint32_t now = millis();
   if (ok) {
     netSetClockFromRelay(s.ts);
     {
       Lock l;
-      mergeBoard(latest, s, now, nowEpoch());
+      mergeBoard(latest, s, teams.t, teams.n, now, nowEpoch());   // the list of now, not the one of the request
       status.everOk = status.lastOk = true;
       status.lastHttp = code;
       status.fails = 0;
@@ -102,7 +114,7 @@ static void doPollInner() {
       status.lastGoodMs = now ? now : 1;
     }
     nextPollAt = now + (uint32_t)s.poll * 1000UL;
-    otaNoteGoodPoll();   // rollback gate: HTTP 200 and the body parsed (any valid block)
+    otaNoteGoodPoll();   // rollback gate: HTTP 200 and a /v2 body, also one without teams
     logPoll("poll", code, &s, 0);
     return;
   }
@@ -124,10 +136,9 @@ static void doPollInner() {
   // from the relay (SPEC section 7) over an unverified connection, then retry normally.
   if (code < 0 && !netClockPlausible()) {
     String b2;
-    BoardState t;
     int c2 = fetch(url, true, b2);
-    if (c2 == HTTP_CODE_OK && parseBoardAll(b2.c_str(), b2.length(), t)) {
-      netSetClockFromRelay(t.ts);
+    if (c2 == HTTP_CODE_OK && parseBoardV2(b2.c_str(), b2.length(), s)) {
+      netSetClockFromRelay(s.ts);
       nextPollAt = millis() + 2000;
       Con.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
     }
@@ -144,23 +155,23 @@ static void doPoll() {
 
 static void doMock(const char *query) {
   String body;
-  char url[200];
+  char url[BOARD_URL_MAX];
   boardMockUrl(url, sizeof url, RELAY_BASE, query);
   int code = fetch(url, false, body);
-  BoardState s;
-  if (code == HTTP_CODE_OK && parseBoardAll(body.c_str(), body.length(), s)) {
-    // R7: a mock replaces the whole board as is. No merge, never persisted, never primes.
-    KeptBoard m;
-    m.b = s;
-    const uint32_t now = millis();
-    for (int i = 0; i < 3; i++) m.freshMs[i] = now ? now : 1;
-    Lock l;
-    if (!mockActive) realLatest = latest;   // restored by "m live"
-    latest = m;
-    mockActive = status.mock = true;
-    mockSinceMs = now;   // each new mock restarts the timeout
-    Con.printf("mock \"%s\": showing it (bills=%s sabres=%s roc=%s). \"m live\", reboot or 10 min to go back\n", query,
-                  blockName(s.bills), blockName(s.sabres), blockName(s.roc));
+  if (code == HTTP_CODE_OK && parseBoardV2(body.c_str(), body.length(), reply)) {
+    {
+      // R7: a mock replaces the whole board as is, teams included. No merge, never persisted, never primes.
+      Lock l;
+      if (!mockActive) realLatest = latest;   // restored by "m live"
+      latest.b = reply;
+      const uint32_t now = millis();
+      stampFresh(latest, now);
+      mockActive = status.mock = true;
+      mockSinceMs = now;   // each new mock restarts the timeout
+    }
+    char blocks[128];
+    Con.printf("mock \"%s\": showing it (%s ). \"m live\", reboot or 10 min to go back\n", query,
+                  describeBlocks(reply, blocks, sizeof blocks));
   } else {
     Con.printf("mock \"%s\": failed http=%d (\"m list\" shows the names)\n", query, code);
   }
@@ -168,16 +179,16 @@ static void doMock(const char *query) {
 
 static void doList() {
   String body;
-  char url[160];
+  char url[BOARD_URL_MAX];
   boardListUrl(url, sizeof url, RELAY_BASE);
   int code = fetch(url, false, body, true);   // "list" is not a case name, so the relay answers 400 + the names
   if (code == HTTP_CODE_OK || code == HTTP_CODE_BAD_REQUEST) {
     JsonDocument doc;
-    if (deserializeJson(doc, body.c_str(), body.length()) || doc["valid"]["bills"].isNull()) {
+    if (deserializeJson(doc, body.c_str(), body.length()) || doc["valid"]["nfl"].isNull()) {
       Con.printf("mock list: unexpected reply http=%d\n", code);
       return;
     }
-    static const char *const keys[3] = {"bills", "sabres", "roc"};
+    static const char *const keys[3] = {"nfl", "nhl", "ahl"};
     for (const char *key : keys) {
       Con.printf("mock cases (%s):", key);
       for (JsonVariantConst n : doc["valid"][key].as<JsonArrayConst>())
@@ -249,26 +260,45 @@ static void pollTask(void *) {
       }
     }
     if (mock) continue;   // a mock stays on screen until "m live" or the timeout
+    {
+      Lock l;
+      if (teams != polledTeams) nextPollAt = now;   // also when the list changed while a poll was under way
+    }
     if ((int32_t)(now - nextPollAt) >= 0) doPoll();
   }
 }
 
-void relayBegin() {
+void relayBegin(const TeamList &list) {
   mtx = xSemaphoreCreateMutex();
+  relaySetTeams(list);
   xTaskCreatePinnedToCore(pollTask, "relay", 16384, nullptr, 1, &pollTaskHandle, 0);
 }
 
 bool relayGetBoard(KeptBoard &out, bool *mock) {
   Lock l;
   if (mock) *mock = status.mock;
-  if (!latest.b.bills.valid && !latest.b.sabres.valid && !latest.b.roc.valid) return false;
-  if (status.mock) {
-    // A mock is never re-polled: keep it fresh on every read so a live mock never turns stale after LIVE_STALE_MS (M2).
-    const uint32_t now = millis();
-    for (int i = 0; i < 3; i++) latest.freshMs[i] = now ? now : 1;
-  }
+  // Without teams there is no block to wait for: show the clock as soon as there is one to show.
+  const bool have = latest.b.anyValid() || (!status.mock && teams.n == 0 && (status.everOk || netClockPlausible()));
+  if (!have) return false;
+  if (status.mock) stampFresh(latest, millis());   // a mock is never re-polled: a live one must not turn stale (M2)
   out = latest;
   return true;
+}
+
+void relaySetTeams(const TeamList &list) {
+  Lock l;
+  teams = list;
+  keepTeams(mockActive ? realLatest : latest, list.t, list.n);   // a mock keeps its own teams
+}
+
+RelayGate relayGate(int64_t now) {
+  Lock l;
+  RelayGate g;
+  g.mock = status.mock;
+  g.have = latest.b.anyValid() || teams.n == 0;
+  g.ts = latest.b.ts;
+  otaBoardSummary(latest.b, g.state, g.nextStart, now ? now : g.ts);
+  return g;
 }
 
 uint32_t relayStackHeadroom() { return pollTaskHandle ? (uint32_t)uxTaskGetStackHighWaterMark(pollTaskHandle) : 0; }
@@ -295,6 +325,6 @@ void relayShowMock(const char *name) {
   } else if (mockQueryParse(name, query, sizeof query)) {
     post(Cmd::Mock, query);
   } else {
-    Con.println("mock: m <bills case> or team=case tokens (bills= sabres= roc=), names are lowercase letters, digits, - and _ (\"m list\")");
+    Con.println("mock: m <id>=<case> ..., e.g. m nhl.chi=live ahl.roc=int_away, or m <bills case>; up to 6 teams (\"m list\" = the cases)");
   }
 }

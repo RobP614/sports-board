@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "team_map.h"
+
 bool mockCaseNameValid(const char *n) {
   if (!n || !*n || strlen(n) > 32) return false;
   for (; *n; n++)
@@ -13,8 +15,8 @@ bool mockCaseNameValid(const char *n) {
 bool mockQueryParse(const char *args, char *buf, size_t n) {
   if (buf && n) buf[0] = 0;
   if (!args || !buf || n == 0) return false;
-  char val[3][40] = {"none", "none", "none"};   // bills, sabres, roc
-  static const char *const teams[3] = {"bills", "sabres", "roc"};
+  TeamList teams;
+  char val[MAX_TEAMS][33];
   int tokens = 0;
   bool bare = false;
   const char *p = args;
@@ -31,24 +33,29 @@ bool mockQueryParse(const char *args, char *buf, size_t n) {
     p = e;
     tokens++;
     char *eq = strchr(tok, '=');
-    int team = 0;   // a bare name is a Bills case
+    Team team = Team::Bills;   // a bare name is a Bills case
     const char *name = tok;
     if (eq) {
       *eq = 0;
       name = eq + 1;
-      team = -1;
-      for (int i = 0; i < 3; i++)
-        if (!strcmp(tok, teams[i])) team = i;
-      if (team < 0) return false;
+      team = teamById(tok);
     } else {
       bare = true;
     }
     if (!mockCaseNameValid(name)) return false;
-    strcpy(val[team], name);
+    teams.add(team);
+    const int i = teams.indexOf(team);
+    if (i < 0) return false;   // unknown, or no room
+    strcpy(val[i], name);
   }
   if (tokens == 0 || (bare && tokens > 1)) return false;
-  int w = snprintf(buf, n, "bills=%s&sabres=%s&roc=%s", val[0], val[1], val[2]);
-  if (w < 0 || (size_t)w >= n) {
+  size_t w = 0;
+  const auto put = [&](const char *sep, const char *s) {
+    if (w < n) w += (size_t)snprintf(buf + w, n - w, "%s%s", sep, s);
+  };
+  for (int i = 0; i < teams.n; i++) put(i ? "," : "teams=", catalog(teams.t[i]).id);
+  for (int i = 0; i < teams.n; i++) put(i ? "," : "&cases=", val[i]);
+  if (w >= n) {
     buf[0] = 0;
     return false;
   }

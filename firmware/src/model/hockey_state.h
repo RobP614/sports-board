@@ -1,12 +1,11 @@
 #pragma once
-// Parsed hockey block (SPEC section 7.1: "sabres" / "roc") in fixed-size buffers: no heap, safe to copy.
+// Parsed hockey block (SPEC 7.1, 7.7) in fixed-size buffers: no heap, safe to copy.
 #include <ArduinoJson.h>
 #include <stdint.h>
 
 #include "colors.h"
 #include "game_state.h"
 
-enum class Team : uint8_t { Bills, Sabres, Amerks };
 enum class PpSide : uint8_t { None, Us, Opp };
 
 struct HockeyState {
@@ -52,7 +51,7 @@ struct HockeyState {
 
   bool hasNext = false;
   int64_t nextStart = 0;         // epoch seconds, 0 = unknown
-  char nextDay[12] = "";
+  char nextDay[12] = "";         // "SUN 12/6", written by the board (localizeBoard)
   char nextTime[10] = "";
   bool nextHome = false;
   char nextAbbr[6] = "";

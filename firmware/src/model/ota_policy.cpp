@@ -82,12 +82,11 @@ uint32_t otaNowCheckDelayMs(uint32_t random) { return OTA_NOW_INTERVAL_MS + rand
 void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, int64_t now) {
   state = GameState::None;
   nextStart = 0;
-  const bool in = (b.bills.valid && b.bills.state == GameState::In) ||
-                  (b.sabres.valid && b.sabres.state == GameState::In) || (b.roc.valid && b.roc.state == GameState::In);
-  if (in) state = GameState::In;
-  const int64_t starts[3] = {b.bills.valid ? b.bills.nextKickoff : 0, b.sabres.valid ? b.sabres.nextStart : 0,
-                             b.roc.valid ? b.roc.nextStart : 0};
-  for (int64_t s : starts) {
+  for (int i = 0; i < b.n; i++) {
+    const TeamBlock &t = b.blocks[i];
+    if (!t.valid()) continue;
+    if (t.state() == GameState::In) state = GameState::In;
+    const int64_t s = t.nextStart();
     if (s <= 0) continue;
     if (now > 0 && s <= now - 3600) continue;   // over: past otaDecide's 1 h delayed-start window
     if (nextStart == 0 || s < nextStart) nextStart = s;

@@ -11,6 +11,7 @@
 #include "colors.h"
 #include "config.h"
 #include "gen/anims_gen.h"
+#include "gen/hockey_anims_gen.h"
 #include "model/bills_state.h"
 #include "model/address_timer.h"
 #include "model/block_guard.h"
@@ -35,9 +36,9 @@
 #include "model/semver.h"
 #include "model/settings.h"
 #include "model/soak_stats.h"
-#include "model/team_style.h"
 #include "model/wifi_watch.h"
 #include "model/unfeatured_restart.h"
+#include "test_boards.h"
 #include "render/anim.h"
 #include "render/cards.h"
 #include "render/frame.h"
@@ -1048,7 +1049,7 @@ static void test_brk_parse() {
   const char *board = R"({"v":1,"ts":5,"poll":3,"bills":{"state":"in","q":"Q2","brk":"to_buf"}})";
   BoardState b;
   TEST_ASSERT_TRUE(parseBoardAll(board, strlen(board), b));
-  TEST_ASSERT_EQUAL((int)BillsBreak::ToBuf, (int)b.bills.brk);
+  TEST_ASSERT_EQUAL((int)BillsBreak::ToBuf, (int)BILLS(b).brk);
 }
 
 static void test_brk_labels() {
@@ -1142,28 +1143,41 @@ static void test_redzone_alternation_timing() {
 
 // ------------------------------------------------------------------ event queue (ported EventPlayer tests)
 struct FakeStore : TeamEventIdStore {
-  char id[3][EVENT_ID_LEN] = {"", "", ""};
+  // Indexed by Team.
+  struct Ids {
+    char v[TEAM_COUNT][EVENT_ID_LEN] = {};
+    char *operator[](Team t) { return v[(int)t]; }
+  } id;
   int saves = 0;                 // all teams
-  int teamSaves[3] = {0, 0, 0};
+  struct Counts {
+    int v[TEAM_COUNT] = {};
+    int &operator[](Team t) { return v[(int)t]; }
+  } teamSaves;
   int loads = 0;
-  bool loaded[3] = {false, false, false};
+  struct Flags {
+    bool v[TEAM_COUNT] = {};
+    bool &operator[](Team t) { return v[(int)t]; }
+  } loaded;
   void load(Team t, char *out, size_t n) override {
     loads++;
-    loaded[(int)t] = true;
-    strncpy(out, id[(int)t], n - 1);
+    loaded[t] = true;
+    strncpy(out, id[t], n - 1);
     out[n - 1] = 0;
   }
   void save(Team t, const char *v) override {
-    strncpy(id[(int)t], v, EVENT_ID_LEN - 1);
-    id[(int)t][EVENT_ID_LEN - 1] = 0;
+    strncpy(id[t], v, EVENT_ID_LEN - 1);
+    id[t][EVENT_ID_LEN - 1] = 0;
     saves++;
-    teamSaves[(int)t]++;
+    teamSaves[t]++;
   }
 };
 
-constexpr uint8_t M_BILLS = 1 << (int)Team::Bills;
-constexpr uint8_t M_SABRES = 1 << (int)Team::Sabres;
-constexpr uint8_t M_AMERKS = 1 << (int)Team::Amerks;
+// The production list (SPEC 8.2): the order events queue in and live games rank in.
+static const TeamList DEF_ORDER = {Team::Amerks, Team::Bills, Team::Sabres};
+
+constexpr uint64_t M_BILLS = teamBit(Team::Bills);
+constexpr uint64_t M_SABRES = teamBit(Team::Sabres);
+constexpr uint64_t M_AMERKS = teamBit(Team::Amerks);
 
 static BillsState evState(const char *id, const char *type, const char *kind = "") {
   BillsState s = mockState();
@@ -1176,8 +1190,7 @@ static BillsState evState(const char *id, const char *type, const char *kind = "
 // A board with only the Bills block valid (the hockey blocks stay invalid).
 static KeptBoard billsBoard(const BillsState &s) {
   KeptBoard k;
-  k.b.bills = s;
-  k.b.billsOk = s.valid;
+  BILLS(k.b) = s;
   return k;
 }
 
@@ -1266,7 +1279,7 @@ static void test_event_kind_from_relay_cases() {
 static void test_event_new_id_plays_once() {
   FakeStore st;
   EventQueue p(&st);
-  p.begin();
+  p.begin(THREE);
   TEST_ASSERT_EQUAL(3, st.loads);   // one per team
   TEST_ASSERT_FALSE(p.active());
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, mockState(), 0, false));   // no event (primes Bills)
@@ -1277,7 +1290,7 @@ static void test_event_new_id_plays_once() {
   TEST_ASSERT_EQUAL(AnimId::Touchdown, p.currentAnim());
   TEST_ASSERT_EQUAL(Team::Bills, p.currentTeam());
   TEST_ASSERT_EQUAL(1, st.saves);
-  TEST_ASSERT_EQUAL_STRING("401873105640", st.id[0]);   // persisted when the animation STARTS
+  TEST_ASSERT_EQUAL_STRING("401873105640", st.id[Team::Bills]);   // persisted when the animation STARTS
   // Same id again, during and after the animation: nothing.
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, td, 1100, false));
   const uint32_t total = playMs(AnimId::Touchdown);
@@ -1292,7 +1305,7 @@ static void test_event_new_id_plays_once() {
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("401873105999", "FG"), 20000, false));
   TEST_ASSERT_EQUAL(AnimId::FieldGoal, p.currentAnim());
   TEST_ASSERT_EQUAL(2, st.saves);
-  TEST_ASSERT_EQUAL_STRING("401873105999", st.id[0]);
+  TEST_ASSERT_EQUAL_STRING("401873105999", st.id[Team::Bills]);
   // Invalid / unknown / empty-id events never play.
   EventQueue q(&st);
   BillsState bad = evState("77", "TD");
@@ -1316,23 +1329,23 @@ static void test_event_persisted_id_survives_reboot() {
   FakeStore st;
   {
     EventQueue p(&st);
-    p.begin();
+    p.begin(THREE);
     primeBills(p);
     TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("A1", "TD"), 0, false));
   }
   // "Reboot": a fresh queue loads the stored id.
   EventQueue p2(&st);
-  p2.begin();
+  p2.begin(THREE);
   TEST_ASSERT_EQUAL_STRING("A1", p2.lastPlayedId(Team::Bills));
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p2, evState("A1", "TD"), 500, false));   // primes, same id
   TEST_ASSERT_FALSE(p2.active());
   TEST_ASSERT_EQUAL(1, st.saves);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p2, evState("A2", "FG"), 600, false));   // new id still plays
   TEST_ASSERT_EQUAL(2, st.saves);
-  TEST_ASSERT_EQUAL_STRING("A2", st.id[0]);
+  TEST_ASSERT_EQUAL_STRING("A2", st.id[Team::Bills]);
   // No store at all (tests / failures): still plays once per id in memory.
   EventQueue p3(nullptr);
-  p3.begin();
+  p3.begin(THREE);
   primeBills(p3);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p3, evState("B", "TD"), 0, false));
   p3.update(M_BILLS, 100000);
@@ -1341,14 +1354,14 @@ static void test_event_persisted_id_survives_reboot() {
 
 static void test_event_mock_plays_but_never_persists() {
   FakeStore st;
-  strcpy(st.id[0], "REAL1");
+  strcpy(st.id[Team::Bills], "REAL1");
   EventQueue p(&st);
-  p.begin();
+  p.begin(THREE);
   const BillsState mock = evState("MOCK1", "TD");
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, mock, 0, true));   // m bills-td triggers the animation
   TEST_ASSERT_TRUE(p.active());
   TEST_ASSERT_EQUAL(0, st.saves);
-  TEST_ASSERT_EQUAL_STRING("REAL1", st.id[0]);
+  TEST_ASSERT_EQUAL_STRING("REAL1", st.id[Team::Bills]);
   TEST_ASSERT_EQUAL_STRING("REAL1", p.lastPlayedId(Team::Bills));
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(p, mock, 10, true));   // does not replay every loop
   p.update(M_BILLS, 100000);
@@ -1373,7 +1386,7 @@ static void test_event_mock_plays_but_never_persists() {
 static void test_event_queue_latest_wins() {
   FakeStore st;
   EventQueue p(&st);
-  p.begin();
+  p.begin(THREE);
   primeBills(p);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(p, evState("E1", "TD"), 0, false));
   TEST_ASSERT_EQUAL(1, st.saves);
@@ -1392,7 +1405,7 @@ static void test_event_queue_latest_wins() {
   TEST_ASSERT_EQUAL(AnimId::Safety, p.currentAnim());
   TEST_ASSERT_EQUAL_STRING("", p.queuedId(Team::Bills));
   TEST_ASSERT_EQUAL(2, st.saves);
-  TEST_ASSERT_EQUAL_STRING("E3", st.id[0]);   // E2 was superseded and never played
+  TEST_ASSERT_EQUAL_STRING("E3", st.id[Team::Bills]);   // E2 was superseded and never played
   const uint32_t t2 = animTotalMs(*animFor(AnimId::Safety));
   p.update(M_BILLS, t1 + t2);
   TEST_ASSERT_FALSE(p.active());
@@ -1412,16 +1425,16 @@ static void test_anim_repeats() {
   TEST_ASSERT_EQUAL(1, animRepeats(AnimId::TakeawayFumble));
   TEST_ASSERT_EQUAL(1, animRepeats(AnimId::TakeawayGeneric));
   TEST_ASSERT_EQUAL(1, animRepeats(AnimId::BillsWin));
-  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::GoalSabres));
-  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::GoalAmerks));
-  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::WinSabres));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::HockeyGoal));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::HockeyGoal));
+  TEST_ASSERT_EQUAL(1, animRepeats(AnimId::HockeyWin));
   TEST_ASSERT_EQUAL(1, animRepeats(AnimId::None));
 }
 
 // A field goal has no tail: two baked passes and it ends.
 static void test_fg_plays_twice_no_tail() {
   EventQueue p(nullptr);
-  p.begin();
+  p.begin(THREE);
   const Anim *fg = animFor(AnimId::FieldGoal);
   const uint32_t baked = animBakedMs(*fg);
   p.playDirect(AnimId::FieldGoal, 1000);
@@ -1439,15 +1452,15 @@ static void test_fg_plays_twice_no_tail() {
 // Everything else plays once: the tail starts right after the baked frames.
 static void test_non_scoring_anims_play_once() {
   EventQueue p(nullptr);
-  p.begin();
+  p.begin(THREE);
   const Anim *ta = animFor(AnimId::TakeawayInt);
   p.playDirect(AnimId::TakeawayInt, 0);
   TEST_ASSERT_FALSE(p.position(animBakedMs(*ta) - 1).tail);
   TEST_ASSERT_EQUAL(ta->frameCount - 1, p.position(animBakedMs(*ta) - 1).frame);
   TEST_ASSERT_EQUAL_UINT32(animTotalMs(*ta), playMs(AnimId::TakeawayInt));
   TEST_ASSERT_FALSE(p.position(animTotalMs(*ta)).active);
-  const Anim *g = animFor(AnimId::GoalSabres);
-  p.playDirect(AnimId::GoalSabres, 0);
+  const Anim *g = animFor(AnimId::HockeyGoal, Team::Sabres);
+  p.playDirect(AnimId::HockeyGoal, 0, 0, Team::Sabres);
   TEST_ASSERT_FALSE(p.position(animBakedMs(*g) - 1).tail);
   TEST_ASSERT_TRUE(p.position(animBakedMs(*g)).tail);
   TEST_ASSERT_TRUE(p.position(animBakedMs(*g) + g->tailMs - 1).tail);
@@ -1457,7 +1470,7 @@ static void test_non_scoring_anims_play_once() {
 // TD-first chain: touchdown x2 + its own tail, then the PAT x2 + its tail.
 static void test_queue_td_first_chain_plays_each_twice() {
   EventQueue q(nullptr);
-  q.begin();
+  q.begin(THREE);
   primeBills(q);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718-pat", "PAT"), 1000, false));
   const uint32_t tdBaked = animBakedMs(*animFor(AnimId::Touchdown));
@@ -1489,7 +1502,7 @@ static void test_queue_td_first_chain_plays_each_twice() {
 
 static void test_event_playback_timeline() {
   EventQueue p(nullptr);
-  p.begin();
+  p.begin(THREE);
   const Anim *td = animFor(AnimId::Touchdown);
   p.playDirect(AnimId::Touchdown, 5000);
   AnimPos pos = p.position(5000);
@@ -1542,7 +1555,7 @@ static void test_event_playback_timeline() {
   // Direct play: replaces the current animation, drops the queue, never persists or dedupes.
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   primeBills(q);
   feedBills(q, evState("X1", "TD"), 0, false);
   feedBills(q, evState("X2", "FG"), 10, false);   // queued
@@ -1562,10 +1575,10 @@ static void test_event_playback_timeline() {
 // ------------------------------------------------------------------ event queue: multi-team (SPEC 7.2, 8.4, 9)
 static KeptBoard board3(const BillsState &b, const HockeyState &s, const HockeyState &r) {
   KeptBoard k;
-  k.b.bills = b;
-  k.b.billsOk = b.valid;
-  k.b.sabres = s;
-  k.b.roc = r;
+  for (Team t : DEF_ORDER) k.b.add(t);
+  BILLS(k.b) = b;
+  SABRES(k.b) = s;
+  AMERKS(k.b) = r;
   return k;
 }
 
@@ -1585,16 +1598,16 @@ static HockeyState hkNoEv(const char *src = "nhl") { return hkEv("", "", src); }
 static void test_queue_boot_priming_never_plays_first_block() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   BillsState win = evState("401-final", "WIN");
   win.state = GameState::Post;
   const KeptBoard k = board3(win, hkEv("2026020481-512", "GOAL"), hkNoEv("ht"));
   TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(k, M_BILLS, 1000, false));
   TEST_ASSERT_FALSE(q.active());
   TEST_ASSERT_EQUAL(0, q.queuedCount());
-  TEST_ASSERT_EQUAL_STRING("401-final", st.id[(int)Team::Bills]);
-  TEST_ASSERT_EQUAL_STRING("2026020481-512", st.id[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL_STRING("", st.id[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL_STRING("401-final", st.id[Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("2026020481-512", st.id[Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("", st.id[Team::Amerks]);
   // Every later poll with the same ids: nothing.
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(k, M_BILLS, 2000, false));
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(k, M_BILLS, 60000, false));
@@ -1603,11 +1616,12 @@ static void test_queue_boot_priming_never_plays_first_block() {
   // A new Sabres goal after priming plays.
   const KeptBoard k2 = board3(win, hkEv("2026020481-600", "GOAL"), hkNoEv("ht"));
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(k2, M_BILLS, 70000, false));
-  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Sabres);
   TEST_ASSERT_EQUAL(Team::Sabres, q.currentTeam());
   // A primed id equal to the stored one is not written again (no flash wear on every boot).
   EventQueue q2(&st);
-  q2.begin();
+  q2.begin(THREE);
   const int before = st.saves;
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q2.onBoard(k2, M_BILLS, 0, false));
   TEST_ASSERT_EQUAL(before, st.saves);
@@ -1616,18 +1630,19 @@ static void test_queue_boot_priming_never_plays_first_block() {
 static void test_queue_priming_per_team_when_block_appears_later() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   HockeyState none;   // invalid: the Amerks block has not arrived yet
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), hkNoEv(), none), M_BILLS, 0, false));
   // The Amerks block first becomes valid with a goal already in it: recorded, not played.
   HockeyState roc = hkEv("ahl-77-g3", "GOAL", "ht");
   TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(mockState(), hkNoEv(), roc), M_BILLS, 1000, false));
   TEST_ASSERT_FALSE(q.active());
-  TEST_ASSERT_EQUAL_STRING("ahl-77-g3", st.id[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL_STRING("ahl-77-g3", st.id[Team::Amerks]);
   // The next Amerks goal plays; the Sabres (already primed) goal plays too, after it.
   roc = hkEv("ahl-77-g4", "GOAL", "ht");
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(mockState(), hkNoEv(), roc), M_BILLS, 2000, false));
-  TEST_ASSERT_EQUAL(AnimId::GoalAmerks, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Amerks);
   TEST_ASSERT_EQUAL(EventDecision::Queued,
                     q.onBoard(board3(mockState(), hkEv("nhl-1", "GOAL"), roc), M_BILLS, 2100, false));
   TEST_ASSERT_EQUAL_STRING("nhl-1", q.queuedId(Team::Sabres));
@@ -1637,7 +1652,7 @@ static void test_queue_priming_per_team_when_block_appears_later() {
 static void test_queue_source_flip_records_without_playing() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   BillsState b = mockState();
   HockeyState none;
   TEST_ASSERT_EQUAL(EventDecision::Recorded,
@@ -1645,11 +1660,12 @@ static void test_queue_source_flip_records_without_playing() {
   TEST_ASSERT_EQUAL(EventDecision::Recorded,
                     q.onBoard(board3(b, hkEv("401999-g2", "GOAL", "espn"), none), M_SABRES, 1000, false));
   TEST_ASSERT_FALSE(q.active());
-  TEST_ASSERT_EQUAL_STRING("401999-g2", st.id[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("401999-g2", st.id[Team::Sabres]);
   // Same source again: the next goal plays.
   TEST_ASSERT_EQUAL(EventDecision::Started,
                     q.onBoard(board3(b, hkEv("401999-g3", "GOAL", "espn"), none), M_SABRES, 2000, false));
-  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Sabres);
   q.stop();
   // Flip back with the same id the feed already had: nothing at all.
   TEST_ASSERT_EQUAL(EventDecision::Ignored,
@@ -1669,7 +1685,7 @@ static void test_queue_source_flip_records_without_playing() {
 static void test_queue_missing_src_keeps_last_source() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   HockeyState none;
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), hkNoEv("nhl"), none), M_SABRES, 0, false));
   TEST_ASSERT_EQUAL(EventDecision::Started,
@@ -1699,7 +1715,7 @@ static void test_queue_missing_src_keeps_last_source() {
 static void test_queue_detail_false_never_plays() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   HockeyState none;
   HockeyState roc = hkNoEv("web");
   roc.detail = false;
@@ -1708,14 +1724,14 @@ static void test_queue_detail_false_never_plays() {
   roc.detail = false;
   TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 1000, false));
   TEST_ASSERT_FALSE(q.active());
-  TEST_ASSERT_EQUAL_STRING("ahl-5-g1", st.id[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL_STRING("ahl-5-g1", st.id[Team::Amerks]);
   roc = hkEv("ahl-5-final", "WIN", "web");
   roc.detail = false;
   roc.state = GameState::Post;
   TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 2000, false));
   TEST_ASSERT_FALSE(q.active());
   TEST_ASSERT_EQUAL(0, q.queuedCount());
-  TEST_ASSERT_EQUAL_STRING("ahl-5-final", st.id[(int)Team::Amerks]);
+  TEST_ASSERT_EQUAL_STRING("ahl-5-final", st.id[Team::Amerks]);
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(mockState(), none, roc), M_AMERKS, 3000, false));
   // A mock with detail:false does not play either.
   roc.eventId[0] = 0;
@@ -1732,10 +1748,10 @@ static void test_queue_long_id_40_bytes_plays_once() {
   FakeStore st;
   {
     EventQueue q(&st);
-    q.begin();
+    q.begin(THREE);
     primeBills(q);
     TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState(ID30, "TD"), 1000, false));
-    TEST_ASSERT_EQUAL_STRING(ID30, st.id[0]);
+    TEST_ASSERT_EQUAL_STRING(ID30, st.id[Team::Bills]);
     TEST_ASSERT_EQUAL_STRING(ID30, q.lastPlayedId(Team::Bills));
     TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 2000, false));
     q.update(M_BILLS, 100000);
@@ -1744,7 +1760,7 @@ static void test_queue_long_id_40_bytes_plays_once() {
   }
   {
     EventQueue q(&st);   // reboot
-    q.begin();
+    q.begin(THREE);
     TEST_ASSERT_EQUAL_STRING(ID30, q.lastPlayedId(Team::Bills));
     TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 0, false));
     TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState(ID30, "TD"), 1000, false));
@@ -1759,18 +1775,18 @@ static void test_queue_long_id_40_bytes_plays_once() {
   // A long hockey id survives the queue and the store too.
   FakeStore hs;
   EventQueue h(&hs);
-  h.begin();
+  h.begin(THREE);
   HockeyState none;
   h.onBoard(board3(mockState(), hkNoEv(), none), M_SABRES, 0, false);
   TEST_ASSERT_EQUAL(EventDecision::Started, h.onBoard(board3(mockState(), hkEv(IDH, "GOAL"), none), M_SABRES, 10, false));
-  TEST_ASSERT_EQUAL_STRING(IDH, hs.id[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING(IDH, hs.id[Team::Sabres]);
 }
 
 // Review Focus 4: FIFO across teams, one waiting per team, a newer event for a waiting team replaces it in place.
 static void test_queue_fifo_across_teams_newer_replaces_same_team() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   BillsState b = mockState();
   HockeyState s = hkNoEv(), r = hkNoEv("ht");
   q.onBoard(board3(b, s, r), M_BILLS, 0, false);   // primes all three
@@ -1787,22 +1803,24 @@ static void test_queue_fifo_across_teams_newer_replaces_same_team() {
   TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(b, s, r), M_BILLS, 500, false));
   TEST_ASSERT_EQUAL(3, q.queuedCount());
   TEST_ASSERT_EQUAL_STRING("S2", q.queuedId(Team::Sabres));
-  TEST_ASSERT_EQUAL(1, st.teamSaves[(int)Team::Bills]);   // only B1 written so far
-  TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(1, st.teamSaves[Team::Bills]);   // only B1 written so far
+  TEST_ASSERT_EQUAL(0, st.teamSaves[Team::Sabres]);
   // Play out: Sabres S2, then Amerks R1, then Bills B2.
   uint32_t t = 100 + playMs(AnimId::Touchdown);
   q.update(M_BILLS, t);
-  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
-  TEST_ASSERT_EQUAL_STRING("S2", st.id[(int)Team::Sabres]);   // persisted at start; S1 never played
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Sabres);
+  TEST_ASSERT_EQUAL_STRING("S2", st.id[Team::Sabres]);   // persisted at start; S1 never played
   TEST_ASSERT_EQUAL(2, q.queuedCount());
-  t += animTotalMs(*animFor(AnimId::GoalSabres), HK_GOAL_TAIL_UNFEATURED_MS);
+  t += animTotalMs(*animFor(AnimId::HockeyGoal, Team::Sabres), HK_GOAL_TAIL_UNFEATURED_MS);
   q.update(M_BILLS, t);
-  TEST_ASSERT_EQUAL(AnimId::GoalAmerks, q.currentAnim());
-  TEST_ASSERT_EQUAL_STRING("R1", st.id[(int)Team::Amerks]);
-  t += animTotalMs(*animFor(AnimId::GoalAmerks), HK_GOAL_TAIL_UNFEATURED_MS);
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Amerks);
+  TEST_ASSERT_EQUAL_STRING("R1", st.id[Team::Amerks]);
+  t += animTotalMs(*animFor(AnimId::HockeyGoal, Team::Amerks), HK_GOAL_TAIL_UNFEATURED_MS);
   q.update(M_BILLS, t);
   TEST_ASSERT_EQUAL(AnimId::FieldGoal, q.currentAnim());
-  TEST_ASSERT_EQUAL_STRING("B2", st.id[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("B2", st.id[Team::Bills]);
   TEST_ASSERT_EQUAL(0, q.queuedCount());
   t += playMs(AnimId::FieldGoal);
   q.update(M_BILLS, t);
@@ -1814,22 +1832,24 @@ static void test_queue_fifo_across_teams_newer_replaces_same_team() {
 // The featured mask is read when the event starts: queued while featured, started unfeatured -> 5 s goal tail.
 static void test_queue_tail_decided_at_start_from_featured_mask() {
   EventQueue q(nullptr);
-  q.begin();
+  q.begin(THREE);
   HockeyState none;
   q.onBoard(board3(mockState(), hkNoEv(), none), M_SABRES, 0, false);   // primes
   q.playDirect(AnimId::Safety, 0);
   TEST_ASSERT_EQUAL(EventDecision::Queued, q.onBoard(board3(mockState(), hkEv("S1", "GOAL"), none), M_SABRES, 10, false));
   const uint32_t t0 = animTotalMs(*animFor(AnimId::Safety));
   q.update(M_BILLS, t0);   // Sabres no longer featured when it starts
-  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.currentAnim());
-  const uint32_t baked = animBakedMs(*animFor(AnimId::GoalSabres));
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Sabres);
+  const uint32_t baked = animBakedMs(*animFor(AnimId::HockeyGoal, Team::Sabres));
   TEST_ASSERT_TRUE(q.position(t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS - 1).tail);
   TEST_ASSERT_FALSE(q.position(t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS).active);
   q.update(M_SABRES, t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS);   // a later mask does not change a running tail
   TEST_ASSERT_FALSE(q.active());
   TEST_ASSERT_TRUE(q.lastEnd().valid);
   TEST_ASSERT_EQUAL(Team::Sabres, q.lastEnd().team);
-  TEST_ASSERT_EQUAL(AnimId::GoalSabres, q.lastEnd().anim);
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, q.lastEnd().anim);
+  TEST_ASSERT_TRUE(q.lastEnd().team == Team::Sabres);
   TEST_ASSERT_FALSE(q.lastEnd().featured);
   TEST_ASSERT_EQUAL_UINT32(t0 + baked + HK_GOAL_TAIL_UNFEATURED_MS, q.lastEnd().endMs);
   // Featured at start: the 3 s tail.
@@ -1855,7 +1875,7 @@ static void test_queue_tail_decided_at_start_from_featured_mask() {
 static void test_queue_unfeatured_fg_sets_hold() {
   TEST_ASSERT_EQUAL_UINT32(5000, EVENT_HOLD_UNFEATURED_MS);
   EventQueue q(nullptr);
-  q.begin();
+  q.begin(THREE);
   primeBills(q);
   Team t = Team::Amerks;
   TEST_ASSERT_FALSE(q.holdActive(0, t));
@@ -1888,7 +1908,7 @@ static void test_queue_unfeatured_fg_sets_hold() {
 
 static void test_queue_win_tail_never_overridden() {
   EventQueue q(nullptr);
-  q.begin();
+  q.begin(THREE);
   HockeyState none;
   q.onBoard(board3(mockState(), hkNoEv(), none), M_BILLS, 0, false);   // primes
   BillsState w = evState("W1", "WIN");
@@ -1905,7 +1925,7 @@ static void test_queue_win_tail_never_overridden() {
   HockeyState sw = hkEv("S-final", "WIN");
   sw.state = GameState::Post;
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(w, sw, none), M_BILLS, 20000, false));
-  const Anim *hw = animFor(AnimId::WinSabres);
+  const Anim *hw = animFor(AnimId::HockeyWin, Team::Sabres);
   TEST_ASSERT_EQUAL_UINT32(animBakedMs(*hw) + HK_WIN_TAIL_MS, animTotalMs(*hw));
   TEST_ASSERT_TRUE(q.position(20000 + animTotalMs(*hw) - 1).tail);
   TEST_ASSERT_FALSE(q.position(20000 + animTotalMs(*hw)).active);
@@ -1915,7 +1935,7 @@ static void test_queue_win_tail_never_overridden() {
 static void test_queue_mock_plays_not_persisted_not_primed() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   HockeyState none;
   const KeptBoard m = board3(evState("MB", "TD"), hkEv("MS", "GOAL"), none);
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(m, M_BILLS, 0, true));   // no priming for mocks
@@ -1934,34 +1954,34 @@ static void test_queue_mock_plays_not_persisted_not_primed() {
   const KeptBoard real = board3(evState("RB", "TD"), hkEv("RS", "GOAL"), none);
   TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(real, M_BILLS, 300000, false));
   TEST_ASSERT_FALSE(q.active());
-  TEST_ASSERT_EQUAL_STRING("RB", st.id[0]);
+  TEST_ASSERT_EQUAL_STRING("RB", st.id[Team::Bills]);
   // The mock can be shown again after clearMock.
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(m, M_BILLS, 400000, true));
-  TEST_ASSERT_EQUAL_STRING("RB", st.id[0]);
+  TEST_ASSERT_EQUAL_STRING("RB", st.id[Team::Bills]);
 }
 
 static void test_queue_nvs_keys_per_team() {
   FakeStore st;
-  strcpy(st.id[(int)Team::Bills], "B-old");
-  strcpy(st.id[(int)Team::Sabres], "S-old");
-  strcpy(st.id[(int)Team::Amerks], "R-old");
+  strcpy(st.id[Team::Bills], "B-old");
+  strcpy(st.id[Team::Sabres], "S-old");
+  strcpy(st.id[Team::Amerks], "R-old");
   EventQueue q(&st);
-  q.begin();
-  TEST_ASSERT_TRUE(st.loaded[0] && st.loaded[1] && st.loaded[2]);
+  q.begin(THREE);
+  TEST_ASSERT_TRUE(st.loaded[THREE.t[0]] && st.loaded[THREE.t[1]] && st.loaded[THREE.t[2]]);
   TEST_ASSERT_EQUAL_STRING("B-old", q.lastPlayedId(Team::Bills));
   TEST_ASSERT_EQUAL_STRING("S-old", q.lastPlayedId(Team::Sabres));
   TEST_ASSERT_EQUAL_STRING("R-old", q.lastPlayedId(Team::Amerks));
   q.onBoard(board3(mockState(), hkNoEv(), hkNoEv("ht")), M_BILLS, 0, false);   // primes
   TEST_ASSERT_EQUAL(0, st.saves);
   q.onBoard(board3(mockState(), hkNoEv(), hkEv("R-new", "GOAL", "ht")), M_BILLS, 10, false);
-  TEST_ASSERT_EQUAL(1, st.teamSaves[(int)Team::Amerks]);
-  TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL(0, st.teamSaves[(int)Team::Bills]);
-  TEST_ASSERT_EQUAL_STRING("R-new", st.id[(int)Team::Amerks]);
-  TEST_ASSERT_EQUAL_STRING("S-old", st.id[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL_STRING("B-old", st.id[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL(1, st.teamSaves[Team::Amerks]);
+  TEST_ASSERT_EQUAL(0, st.teamSaves[Team::Sabres]);
+  TEST_ASSERT_EQUAL(0, st.teamSaves[Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("R-new", st.id[Team::Amerks]);
+  TEST_ASSERT_EQUAL_STRING("S-old", st.id[Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("B-old", st.id[Team::Bills]);
   // The log callback sees each team's decision.
-  static int logged[3];
+  static int logged[TEAM_COUNT];
   static EventDecision lastD;
   logged[0] = logged[1] = logged[2] = 0;
   q.setLog([](Team t, const char *, const char *, EventDecision d) {
@@ -2025,7 +2045,7 @@ static void test_pat_mapping_and_ids() {
 static void test_queue_pat_after_seen_td() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   primeBills(q);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718", "TD"), 1000, false));
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
@@ -2036,7 +2056,7 @@ static void test_queue_pat_after_seen_td() {
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718-pat", "PAT"), 200000, false));
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.currentAnim());
   TEST_ASSERT_EQUAL(AnimId::None, q.chainedAnim());
-  TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[Team::Bills]);
   const uint32_t patTotal = playMs(AnimId::ExtraPoint);
   TEST_ASSERT_TRUE(q.position(200000 + patTotal - 1).active);
   TEST_ASSERT_FALSE(q.position(200000 + patTotal).active);
@@ -2056,12 +2076,12 @@ static void test_queue_pat_after_seen_td() {
 static void test_queue_pat_without_td_plays_td_first() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   primeBills(q);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q, evState("4018731052718-pat", "PAT"), 1000, false));
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.chainedAnim());
-  TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[(int)Team::Bills]);
+  TEST_ASSERT_EQUAL_STRING("4018731052718-pat", st.id[Team::Bills]);
   const uint32_t tdTotal = playMs(AnimId::Touchdown);   // two baked passes + own 1.5 s tail
   AnimPos p = q.position(1000 + tdTotal - 1);
   TEST_ASSERT_TRUE(p.active);
@@ -2081,14 +2101,14 @@ static void test_queue_pat_without_td_plays_td_first() {
   // Re-sent on later polls: nothing; after a reboot the stored PAT id is primed, never replayed.
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q, evState("4018731052718-pat", "PAT"), 30000, false));
   EventQueue q2(&st);
-  q2.begin();
+  q2.begin(THREE);
   TEST_ASSERT_EQUAL(EventDecision::Ignored, feedBills(q2, evState("4018731052718-pat", "PAT"), 0, false));
   TEST_ASSERT_FALSE(q2.active());
 
   // Two-point the same way, and the unfeatured tail (5 s) goes to the clip, not the touchdown.
   FakeStore st3;
   EventQueue q3(&st3);
-  q3.begin();
+  q3.begin(THREE);
   primeBills(q3);
   TEST_ASSERT_EQUAL(EventDecision::Started, q3.onBoard(billsBoard(evState("401873105640-2pt", "2PT")), M_SABRES, 0, false));
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q3.currentAnim());
@@ -2106,7 +2126,7 @@ static void test_queue_pat_without_td_plays_td_first() {
 static void test_queue_pat_replaces_waiting_td() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   q.onBoard(board3(mockState(), hkNoEv(), hkNoEv("ht")), M_BILLS, 0, false);   // prime all three
   TEST_ASSERT_EQUAL(EventDecision::Started,
                     q.onBoard(board3(mockState(), hkEv("S-1", "GOAL"), hkNoEv("ht")), M_BILLS, 1000, false));
@@ -2116,14 +2136,14 @@ static void test_queue_pat_replaces_waiting_td() {
                     q.onBoard(board3(evState("401873105640-pat", "PAT"), hkEv("S-1", "GOAL"), hkNoEv("ht")), M_BILLS, 3000, false));
   TEST_ASSERT_EQUAL(1, q.queuedCount());
   TEST_ASSERT_EQUAL_STRING("401873105640-pat", q.queuedId(Team::Bills));
-  q.update(M_BILLS, 1000 + animBakedMs(*animFor(AnimId::GoalSabres)) + HK_GOAL_TAIL_UNFEATURED_MS);   // Sabres unfeatured
+  q.update(M_BILLS, 1000 + animBakedMs(*animFor(AnimId::HockeyGoal, Team::Sabres)) + HK_GOAL_TAIL_UNFEATURED_MS);   // Sabres unfeatured
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q.currentAnim());
   TEST_ASSERT_EQUAL(AnimId::ExtraPoint, q.chainedAnim());
 
   FakeStore st2;
-  strcpy(st2.id[(int)Team::Bills], "401873105500");   // an older FG
+  strcpy(st2.id[Team::Bills], "401873105500");   // an older FG
   EventQueue q2(&st2);
-  q2.begin();
+  q2.begin(THREE);
   primeBills(q2);
   TEST_ASSERT_EQUAL(EventDecision::Started, feedBills(q2, evState("401873105640-pat", "PAT"), 0, false));
   TEST_ASSERT_EQUAL(AnimId::Touchdown, q2.currentAnim());
@@ -2208,7 +2228,7 @@ static void test_demo_covers_everything_and_renders() {
       const AnimPos pos = p.position(t);
       TEST_ASSERT_TRUE(pos.active);
       if (pos.tail) renderAnimTail(f, animFor(pos.anim)->tail, s, SelectInput());
-      else TEST_ASSERT_TRUE(animDecodeFrame(*animFor(pos.anim), pos.frame, f));
+      else TEST_ASSERT_TRUE(animDecodeFrame(*animFor(pos.anim, pos.team), pos.frame, f));
     }
     TEST_ASSERT_FALSE(p.position(total).active);
   }
@@ -2885,7 +2905,7 @@ static void test_live_stale_blanks_clock() {
 static void test_event_skip_marks_handled_without_playing() {
   FakeStore mem;
   EventQueue p(&mem);
-  p.begin();
+  p.begin(THREE);
   BillsState s = mockState();
   strcpy(s.eventId, "evt-1");
   strcpy(s.eventType, "TD");
@@ -2910,7 +2930,7 @@ static void test_event_skip_marks_handled_without_playing() {
   // Every team is recorded; a mock is recorded in memory only.
   HockeyState r = hkNoEv("ht");
   p.skipAll(board3(none, hkEv("S9", "GOAL"), r), false);
-  TEST_ASSERT_EQUAL_STRING("S9", mem.id[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("S9", mem.id[Team::Sabres]);
   const int saves = mem.saves;
   p.skipAll(board3(evState("MOCK", "TD"), hkEv("MS9", "GOAL"), r), true);
   TEST_ASSERT_EQUAL(saves, mem.saves);
@@ -4142,18 +4162,18 @@ static void test_hk_pp_text_variants() {
   TEST_ASSERT_EQUAL_STRING("POW", tiny);
 }
 
-void test_mock_query_shape() {
-  char buf[96];
-  boardUrl(buf, sizeof buf, "https://x", "bills-td");
-  TEST_ASSERT_EQUAL_STRING("https://x/board?mock=1&bills=bills-td", buf);
-  boardUrl(buf, sizeof buf, "https://x", nullptr);
-  TEST_ASSERT_EQUAL_STRING("https://x/board", buf);
-  boardUrl(buf, sizeof buf, "https://x", "");
-  TEST_ASSERT_EQUAL_STRING("https://x/board", buf);
+void test_board_url_shape() {
+  char buf[BOARD_URL_MAX];
+  boardUrl(buf, sizeof buf, "https://x", DEF_ORDER);
+  TEST_ASSERT_EQUAL_STRING("https://x/v2/board?teams=ahl.roc,nfl.buf,nhl.buf", buf);
+  boardUrl(buf, sizeof buf, "https://x", TeamList{Team::NhlChi});
+  TEST_ASSERT_EQUAL_STRING("https://x/v2/board?teams=nhl.chi", buf);
+  boardUrl(buf, sizeof buf, "https://x", TeamList());   // no teams: still polled (updates, rollback check)
+  TEST_ASSERT_EQUAL_STRING("https://x/v2/board?teams=", buf);
   boardListUrl(buf, sizeof buf, "https://x");
-  TEST_ASSERT_EQUAL_STRING("https://x/board?mock=1&bills=list", buf);
+  TEST_ASSERT_EQUAL_STRING("https://x/v2/board?mock=1&teams=nfl.buf&cases=list", buf);
   char tiny[8];   // truncates, stays terminated
-  boardUrl(tiny, sizeof tiny, "https://x", "bills-td");
+  boardUrl(tiny, sizeof tiny, "https://x", DEF_ORDER);
   TEST_ASSERT_EQUAL(7, (int)strlen(tiny));
 }
 
@@ -4170,34 +4190,42 @@ void test_test_screen_timeout() {
 }
 
 void test_mock_query_parser() {
-  char q[128];
-  TEST_ASSERT_TRUE(mockQueryParse("roc=live_away sabres=live", q, sizeof q));
-  TEST_ASSERT_EQUAL_STRING("bills=none&sabres=live&roc=live_away", q);
+  char q[BOARD_URL_MAX];
+  TEST_ASSERT_TRUE(mockQueryParse("ahl.roc=live_away nhl.buf=live", q, sizeof q));   // the order given is the list's
+  TEST_ASSERT_EQUAL_STRING("teams=ahl.roc,nhl.buf&cases=live_away,live", q);
   TEST_ASSERT_TRUE(mockQueryParse("td", q, sizeof q));
-  TEST_ASSERT_EQUAL_STRING("bills=td&sabres=none&roc=none", q);
-  TEST_ASSERT_TRUE(mockQueryParse("  bills=redzone   roc=web_next ", q, sizeof q));
-  TEST_ASSERT_EQUAL_STRING("bills=redzone&sabres=none&roc=web_next", q);
-  TEST_ASSERT_TRUE(mockQueryParse("roc=int_away roc=final_so", q, sizeof q));   // last wins
-  TEST_ASSERT_EQUAL_STRING("bills=none&sabres=none&roc=final_so", q);
+  TEST_ASSERT_EQUAL_STRING("teams=nfl.buf&cases=td", q);
+  TEST_ASSERT_TRUE(mockQueryParse("  nfl.buf=redzone   ahl.roc=web_next ", q, sizeof q));
+  TEST_ASSERT_EQUAL_STRING("teams=nfl.buf,ahl.roc&cases=redzone,web_next", q);
+  TEST_ASSERT_TRUE(mockQueryParse("ahl.roc=int_away nhl.chi=live ahl.roc=final_so", q, sizeof q));   // last wins
+  TEST_ASSERT_EQUAL_STRING("teams=ahl.roc,nhl.chi&cases=final_so,live", q);
+  // Six teams with the longest case names fit; a seventh team does not.
+  const char *six = "nhl.chi=abcdefghijklmnopqrstuvwxyz012345 nhl.uta=abcdefghijklmnopqrstuvwxyz012345 "
+                    "nhl.vgk=abcdefghijklmnopqrstuvwxyz012345 nhl.lak=abcdefghijklmnopqrstuvwxyz012345 "
+                    "nhl.tbl=abcdefghijklmnopqrstuvwxyz012345 nhl.fla=abcdefghijklmnopqrstuvwxyz012345";
+  char seven[BOARD_URL_MAX];
+  TEST_ASSERT_TRUE(mockQueryParse(six, q, sizeof q));
+  boardMockUrl(seven, sizeof seven, "https://x", q);
+  TEST_ASSERT_LESS_THAN(BOARD_URL_MAX - 100, strlen(seven));   // room for a real host name
+  snprintf(seven, sizeof seven, "%s ahl.roc=live", six);
+  TEST_ASSERT_FALSE(mockQueryParse(seven, q, sizeof q));
   // Rejected: bad name, unknown team, empty, bare name mixed with tokens, empty value, too long, small buffer.
-  TEST_ASSERT_FALSE(mockQueryParse("roc=Bad!", q, sizeof q));
+  TEST_ASSERT_FALSE(mockQueryParse("ahl.roc=Bad!", q, sizeof q));
   TEST_ASSERT_EQUAL_STRING("", q);
-  TEST_ASSERT_FALSE(mockQueryParse("bad=live", q, sizeof q));
-  TEST_ASSERT_FALSE(mockQueryParse("", q, sizeof q));
-  TEST_ASSERT_FALSE(mockQueryParse("   ", q, sizeof q));
-  TEST_ASSERT_FALSE(mockQueryParse("td sabres=live", q, sizeof q));
-  TEST_ASSERT_FALSE(mockQueryParse("roc=", q, sizeof q));
-  TEST_ASSERT_FALSE(mockQueryParse("roc=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", q, sizeof q));
-  TEST_ASSERT_FALSE(mockQueryParse("roc=live_away", q, 10));
-  boardMockUrl(q, sizeof q, "https://x", "bills=td&sabres=none&roc=none");
-  TEST_ASSERT_EQUAL_STRING("https://x/board?mock=1&bills=td&sabres=none&roc=none", q);
+  for (const char *bad : {"bad=live", "roc=live", "=live", "", "   ", "td nhl.buf=live", "ahl.roc=",
+                          "ahl.roc=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+    TEST_ASSERT_FALSE_MESSAGE(mockQueryParse(bad, q, sizeof q), bad);
+  TEST_ASSERT_FALSE(mockQueryParse("ahl.roc=live_away", q, 10));
+  TEST_ASSERT_EQUAL_STRING("", q);
+  boardMockUrl(q, sizeof q, "https://x", "teams=nfl.buf&cases=td");
+  TEST_ASSERT_EQUAL_STRING("https://x/v2/board?mock=1&teams=nfl.buf&cases=td", q);
 }
 
 // ------------------------------------------------------------------ Phase 4.1: hockey blocks
 static void parseHockeyFixture(const char *name, BoardState &b) {
   const char *j = boardJson(name);
   TEST_ASSERT_TRUE(parseBoardAll(j, strlen(j), b));
-  TEST_ASSERT_TRUE(b.sabres.valid);
+  TEST_ASSERT_TRUE(SABRES(b).valid);
 }
 
 // The next game after the live 481 capture (live and int fixtures): THU 12/10 7:00 PM vs EDM at home.
@@ -4224,7 +4252,7 @@ static void assertSabresNext(const HockeyState &s) {
 void test_hockey_pre_fixture() {
   BoardState b;
   parseHockeyFixture("board-sabres-pre", b);
-  const HockeyState &s = b.sabres;
+  const HockeyState &s = SABRES(b);
   TEST_ASSERT_EQUAL((int)GameState::Pre, (int)s.state);
   TEST_ASSERT_TRUE(s.detail);
   TEST_ASSERT_FALSE(s.home);
@@ -4246,21 +4274,21 @@ void test_hockey_pre_fixture() {
   // Top level, and the other blocks of the same body.
   TEST_ASSERT_EQUAL_INT64(1796440500, b.ts);
   TEST_ASSERT_EQUAL(60, b.poll);
-  TEST_ASSERT_TRUE(b.billsOk);
-  TEST_ASSERT_EQUAL((int)GameState::None, (int)b.bills.state);
-  TEST_ASSERT_TRUE(b.roc.valid);
-  TEST_ASSERT_EQUAL((int)GameState::None, (int)b.roc.state);
-  TEST_ASSERT_FALSE(b.roc.hasNext);
-  TEST_ASSERT_EQUAL(21600, b.roc.poll);
-  TEST_ASSERT_EQUAL_STRING("web", b.roc.src);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.roc.oppBg);   // "bg":"" is not hex
+  TEST_ASSERT_TRUE(BILLS(b).valid);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)BILLS(b).state);
+  TEST_ASSERT_TRUE(AMERKS(b).valid);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)AMERKS(b).state);
+  TEST_ASSERT_FALSE(AMERKS(b).hasNext);
+  TEST_ASSERT_EQUAL(21600, AMERKS(b).poll);
+  TEST_ASSERT_EQUAL_STRING("web", AMERKS(b).src);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, AMERKS(b).oppBg);   // "bg":"" is not hex
 }
 
 void test_hockey_live_fixture() {
   // Real capture of BUF @ SEA (game 481), 3rd period 17:45, the minute after BUF's first goal.
   BoardState b;
   parseHockeyFixture("board-sabres-live", b);
-  const HockeyState &s = b.sabres;
+  const HockeyState &s = SABRES(b);
   TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
   TEST_ASSERT_TRUE(s.detail);
   TEST_ASSERT_FALSE(s.home);
@@ -4290,7 +4318,7 @@ void test_hockey_int_fixture() {
   // Real capture of BUF @ SEA (game 481), 2nd intermission: BUF 0-3, the break clock at 16:19, no goal by BUF yet.
   BoardState b;
   parseHockeyFixture("board-sabres-int", b);
-  const HockeyState &s = b.sabres;
+  const HockeyState &s = SABRES(b);
   TEST_ASSERT_EQUAL((int)GameState::In, (int)s.state);
   TEST_ASSERT_TRUE(s.brk);
   TEST_ASSERT_EQUAL_STRING("2ND", s.per);
@@ -4314,7 +4342,7 @@ void test_hockey_int_fixture() {
 void test_hockey_final_w_fixture() {
   BoardState b;
   parseHockeyFixture("board-sabres-final_w", b);
-  const HockeyState &s = b.sabres;
+  const HockeyState &s = SABRES(b);
   TEST_ASSERT_EQUAL((int)GameState::Post, (int)s.state);
   TEST_ASSERT_EQUAL(6, s.usScore);
   TEST_ASSERT_EQUAL(4, s.oppScore);
@@ -4331,7 +4359,7 @@ void test_hockey_final_w_fixture() {
 void test_hockey_final_so_fixture() {
   BoardState b;
   parseHockeyFixture("board-sabres-final_so", b);
-  const HockeyState &s = b.sabres;
+  const HockeyState &s = SABRES(b);
   TEST_ASSERT_EQUAL((int)GameState::Post, (int)s.state);
   TEST_ASSERT_EQUAL_STRING("SO", s.fin);
   TEST_ASSERT_EQUAL(2, s.usScore);
@@ -4355,24 +4383,24 @@ static bool parseSabresLiteral(const char *blockJson, BoardState &b) {
 void test_hockey_pp_and_so_shapes() {
   BoardState b;
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":{"side":"opp","clock":""},"so":{"us":1,"opp":0}})", b));
-  TEST_ASSERT_EQUAL((int)PpSide::Opp, (int)b.sabres.pp);
-  TEST_ASSERT_EQUAL_STRING("", b.sabres.ppClock);
-  TEST_ASSERT_TRUE(b.sabres.so);
-  TEST_ASSERT_EQUAL(1, b.sabres.soUs);
-  TEST_ASSERT_EQUAL(0, b.sabres.soOpp);
+  TEST_ASSERT_EQUAL((int)PpSide::Opp, (int)SABRES(b).pp);
+  TEST_ASSERT_EQUAL_STRING("", SABRES(b).ppClock);
+  TEST_ASSERT_TRUE(SABRES(b).so);
+  TEST_ASSERT_EQUAL(1, SABRES(b).soUs);
+  TEST_ASSERT_EQUAL(0, SABRES(b).soOpp);
 
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":{"side":"us","clock":"1:32"},"so":null})", b));
-  TEST_ASSERT_EQUAL((int)PpSide::Us, (int)b.sabres.pp);
-  TEST_ASSERT_EQUAL_STRING("1:32", b.sabres.ppClock);
-  TEST_ASSERT_FALSE(b.sabres.so);
+  TEST_ASSERT_EQUAL((int)PpSide::Us, (int)SABRES(b).pp);
+  TEST_ASSERT_EQUAL_STRING("1:32", SABRES(b).ppClock);
+  TEST_ASSERT_FALSE(SABRES(b).so);
 
   // null, an unknown side and a wrong type are all "no power play".
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":null})", b));
-  TEST_ASSERT_EQUAL((int)PpSide::None, (int)b.sabres.pp);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)SABRES(b).pp);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":{"side":"both","clock":"1:00"}})", b));
-  TEST_ASSERT_EQUAL((int)PpSide::None, (int)b.sabres.pp);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)SABRES(b).pp);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","pp":"us"})", b));
-  TEST_ASSERT_EQUAL((int)PpSide::None, (int)b.sabres.pp);
+  TEST_ASSERT_EQUAL((int)PpSide::None, (int)SABRES(b).pp);
 }
 
 void test_hockey_bad_block_isolated() {
@@ -4386,12 +4414,12 @@ void test_hockey_bad_block_isolated() {
     snprintf(buf, sizeof buf, "{\"ts\":5,\"poll\":20,%s,%s,%s}", good, bad, roc);
     BoardState b;
     TEST_ASSERT_TRUE_MESSAGE(parseBoardAll(buf, strlen(buf), b), bad);
-    TEST_ASSERT_TRUE_MESSAGE(b.billsOk, bad);
-    TEST_ASSERT_EQUAL_STRING_MESSAGE("NE", b.bills.oppAbbr, bad);
-    TEST_ASSERT_FALSE_MESSAGE(b.sabres.valid, bad);
-    TEST_ASSERT_TRUE_MESSAGE(b.roc.valid, bad);
-    TEST_ASSERT_EQUAL_MESSAGE((int)GameState::Pre, (int)b.roc.state, bad);
-    TEST_ASSERT_EQUAL_STRING_MESSAGE("5-2-1", b.roc.usRec, bad);
+    TEST_ASSERT_TRUE_MESSAGE(BILLS(b).valid, bad);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("NE", BILLS(b).oppAbbr, bad);
+    TEST_ASSERT_FALSE_MESSAGE(SABRES(b).valid, bad);
+    TEST_ASSERT_TRUE_MESSAGE(AMERKS(b).valid, bad);
+    TEST_ASSERT_EQUAL_MESSAGE((int)GameState::Pre, (int)AMERKS(b).state, bad);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("5-2-1", AMERKS(b).usRec, bad);
     TEST_ASSERT_EQUAL_INT64(5, b.ts);
     TEST_ASSERT_EQUAL(20, b.poll);
   }
@@ -4399,9 +4427,9 @@ void test_hockey_bad_block_isolated() {
   const char *j = R"({"bills":{"state":"weird"},"sabres":{"state":"post"},"roc":null})";
   BoardState b;
   TEST_ASSERT_TRUE(parseBoardAll(j, strlen(j), b));
-  TEST_ASSERT_FALSE(b.billsOk);
-  TEST_ASSERT_TRUE(b.sabres.valid);
-  TEST_ASSERT_FALSE(b.roc.valid);
+  TEST_ASSERT_FALSE(BILLS(b).valid);
+  TEST_ASSERT_TRUE(SABRES(b).valid);
+  TEST_ASSERT_FALSE(AMERKS(b).valid);
   // No valid block at all, or not an object: failure, and `out` is untouched.
   BoardState keep;
   keep.ts = 77;
@@ -4424,18 +4452,18 @@ void test_hockey_bad_block_isolated() {
 void test_hockey_sog_parse() {
   BoardState b;
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","sog":{"us":9,"opp":4}})", b));
-  TEST_ASSERT_TRUE(b.sabres.sogKnown);
-  TEST_ASSERT_EQUAL(9, b.sabres.sogUs);
-  TEST_ASSERT_EQUAL(4, b.sabres.sogOpp);
+  TEST_ASSERT_TRUE(SABRES(b).sogKnown);
+  TEST_ASSERT_EQUAL(9, SABRES(b).sogUs);
+  TEST_ASSERT_EQUAL(4, SABRES(b).sogOpp);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","sog":{"us":0,"opp":0}})", b));   // a real 0-0
-  TEST_ASSERT_TRUE(b.sabres.sogKnown);
+  TEST_ASSERT_TRUE(SABRES(b).sogKnown);
   // null, absent, a missing or non-int field: not known.
   const char *bad[] = {R"({"state":"in","sog":null})", R"({"state":"in"})", R"({"state":"in","sog":{"us":9}})",
                        R"({"state":"in","sog":{"us":"9","opp":4}})", R"({"state":"in","sog":{"us":9,"opp":null}})",
                        R"({"state":"in","sog":{"us":9,"opp":4.5}})", R"({"state":"in","sog":[9,4]})"};
   for (const char *j : bad) {
     TEST_ASSERT_TRUE(parseSabresLiteral(j, b));
-    TEST_ASSERT_FALSE_MESSAGE(b.sabres.sogKnown, j);
+    TEST_ASSERT_FALSE_MESSAGE(SABRES(b).sogKnown, j);
   }
 }
 
@@ -4443,7 +4471,7 @@ void test_hockey_persum_parse() {
   BoardState b;
   TEST_ASSERT_TRUE(parseSabresLiteral(
       R"({"state":"in","brk":true,"perSum":{"per":"2ND","goals":{"us":1,"opp":0},"sog":{"us":12,"opp":8}}})", b));
-  const HockeyState &h = b.sabres;
+  const HockeyState &h = SABRES(b);
   TEST_ASSERT_EQUAL_STRING("2ND", h.sumPer);
   TEST_ASSERT_TRUE(h.sumGoalsKnown);
   TEST_ASSERT_EQUAL(1, h.sumGoalsUs);
@@ -4453,12 +4481,12 @@ void test_hockey_persum_parse() {
   TEST_ASSERT_EQUAL(8, h.sumSogOpp);
   // Goals only (Sabres: sog null); shots only.
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","perSum":{"per":"OT","goals":{"us":0,"opp":0},"sog":null}})", b));
-  TEST_ASSERT_EQUAL_STRING("OT", b.sabres.sumPer);
-  TEST_ASSERT_TRUE(b.sabres.sumGoalsKnown);
-  TEST_ASSERT_FALSE(b.sabres.sumSogKnown);
+  TEST_ASSERT_EQUAL_STRING("OT", SABRES(b).sumPer);
+  TEST_ASSERT_TRUE(SABRES(b).sumGoalsKnown);
+  TEST_ASSERT_FALSE(SABRES(b).sumSogKnown);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","perSum":{"per":"1ST","goals":null,"sog":{"us":3,"opp":4}}})", b));
-  TEST_ASSERT_FALSE(b.sabres.sumGoalsKnown);
-  TEST_ASSERT_TRUE(b.sabres.sumSogKnown);
+  TEST_ASSERT_FALSE(SABRES(b).sumGoalsKnown);
+  TEST_ASSERT_TRUE(SABRES(b).sumSogKnown);
   // Not known: null, absent, unknown label, nothing usable, negative / non-int / missing counts.
   const char *bad[] = {R"({"state":"in"})",
                        R"({"state":"in","perSum":null})",
@@ -4473,34 +4501,34 @@ void test_hockey_persum_parse() {
                        R"({"state":"in","perSum":{"per":"2ND","goals":{"us":"1","opp":0},"sog":{"us":1.5,"opp":2}}})"};
   for (const char *j : bad) {
     TEST_ASSERT_TRUE(parseSabresLiteral(j, b));
-    TEST_ASSERT_EQUAL_STRING_MESSAGE("", b.sabres.sumPer, j);
-    TEST_ASSERT_FALSE_MESSAGE(b.sabres.sumGoalsKnown, j);
-    TEST_ASSERT_FALSE_MESSAGE(b.sabres.sumSogKnown, j);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", SABRES(b).sumPer, j);
+    TEST_ASSERT_FALSE_MESSAGE(SABRES(b).sumGoalsKnown, j);
+    TEST_ASSERT_FALSE_MESSAGE(SABRES(b).sumSogKnown, j);
   }
   // One good piece next to a bad one keeps the good one.
   TEST_ASSERT_TRUE(parseSabresLiteral(
       R"({"state":"in","perSum":{"per":"3RD","goals":{"us":-1,"opp":0},"sog":{"us":6,"opp":5}}})", b));
-  TEST_ASSERT_EQUAL_STRING("3RD", b.sabres.sumPer);
-  TEST_ASSERT_FALSE(b.sabres.sumGoalsKnown);
-  TEST_ASSERT_TRUE(b.sabres.sumSogKnown);
+  TEST_ASSERT_EQUAL_STRING("3RD", SABRES(b).sumPer);
+  TEST_ASSERT_FALSE(SABRES(b).sumGoalsKnown);
+  TEST_ASSERT_TRUE(SABRES(b).sumSogKnown);
 }
 
 void test_hockey_opp_bg_parse_default() {
   BoardState b;
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":"zz"}})", b));
-  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, SABRES(b).oppBg);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA"}})", b));
-  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, SABRES(b).oppBg);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":"12345"}})", b));
-  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, SABRES(b).oppBg);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":12}})", b));
-  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.oppBg);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, SABRES(b).oppBg);
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","opp":{"abbr":"SEA","bg":"99D9D9"}})", b));
-  TEST_ASSERT_EQUAL_UINT32(0x99D9D9, b.sabres.oppBg);
+  TEST_ASSERT_EQUAL_UINT32(0x99D9D9, SABRES(b).oppBg);
   // next.bg follows the same rule.
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"pre","next":{"abbr":"SEA","bg":"zz"}})", b));
-  TEST_ASSERT_TRUE(b.sabres.hasNext);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, b.sabres.nextBg);
+  TEST_ASSERT_TRUE(SABRES(b).hasNext);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_GRAY, SABRES(b).nextBg);
 }
 
 void test_hockey_wrong_types_and_long_strings() {
@@ -4509,7 +4537,7 @@ void test_hockey_wrong_types_and_long_strings() {
       R"({"state":"in","home":"yes","us":{"score":"3","rec":7},"per":2,"clock":null,"brk":1,"poll":"x","stale":true,)"
       R"("event":{"id":"0123456789012345678901234567890123456789ABC","type":"GOALIE","who":"ABCDEFGHIJKLMNOPQRSTUV"}})",
       b));
-  const HockeyState &s = b.sabres;
+  const HockeyState &s = SABRES(b);
   TEST_ASSERT_FALSE(s.home);
   TEST_ASSERT_EQUAL(0, s.usScore);
   TEST_ASSERT_EQUAL_STRING("", s.usRec);
@@ -4523,28 +4551,28 @@ void test_hockey_wrong_types_and_long_strings() {
   TEST_ASSERT_EQUAL(16, (int)strlen(s.who));
   // Block poll below the floor is clamped.
   TEST_ASSERT_TRUE(parseSabresLiteral(R"({"state":"in","poll":1})", b));
-  TEST_ASSERT_EQUAL(3, b.sabres.poll);
+  TEST_ASSERT_EQUAL(3, SABRES(b).poll);
 }
 
 void test_hockey_team_style_values() {
-  const TeamStyle &bu = teamStyle(Team::Bills);
-  TEST_ASSERT_EQUAL_STRING("BUF", bu.label);
-  TEST_ASSERT_EQUAL_STRING("BILLS", bu.word);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, bu.barBase);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_WHITE, bu.lettering);
-  const TeamStyle &sa = teamStyle(Team::Sabres);
-  TEST_ASSERT_EQUAL_STRING("BUF", sa.label);
-  TEST_ASSERT_EQUAL_STRING("SABRES", sa.word);
+  const CatalogEntry &bu = catalog(Team::Bills);
+  TEST_ASSERT_EQUAL_STRING("BUF", bu.abbr);
+  TEST_ASSERT_EQUAL_STRING("BILLS", bu.shortName);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, bu.bar);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_WHITE, bu.text);
+  const CatalogEntry &sa = catalog(Team::Sabres);
+  TEST_ASSERT_EQUAL_STRING("BUF", sa.abbr);
+  TEST_ASSERT_EQUAL_STRING("SABRES", sa.shortName);
   TEST_ASSERT_EQUAL_UINT32(rgb(0, 45, 200), COLOR_SNAVY);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_SNAVY, sa.barBase);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_SGOLD, sa.lettering);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, sa.accent);
-  const TeamStyle &am = teamStyle(Team::Amerks);
-  TEST_ASSERT_EQUAL_STRING("ROC", am.label);
-  TEST_ASSERT_EQUAL_STRING("AMERKS", am.word);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_RED, am.barBase);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_WHITE, am.lettering);
-  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, am.accent);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_SNAVY, sa.bar);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_SGOLD, sa.text);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, sa.b);
+  const CatalogEntry &am = catalog(Team::Amerks);
+  TEST_ASSERT_EQUAL_STRING("ROC", am.abbr);
+  TEST_ASSERT_EQUAL_STRING("AMERKS", am.shortName);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_RED, am.bar);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_WHITE, am.text);
+  TEST_ASSERT_EQUAL_UINT32(COLOR_BLUE, am.stripes[2]);
 }
 
 
@@ -4764,13 +4792,6 @@ static void test_hk_next_edges() {
 }
 
 // ------------------------------------------------------------------ hockey goal / win animations
-static const Anim *hkAnimByName(const char *name) {
-  for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++)
-    if (!strcmp(HOCKEY_ANIM_TABLE[i]->name, name)) return HOCKEY_ANIM_TABLE[i];
-  TEST_FAIL_MESSAGE(name);
-  return nullptr;
-}
-
 // hockey.py goal_anim tails: hk_live(t, opp, opp_bg, us, them, line="alt", alt=scorer, alt_col=t["text"]).
 static HockeyState hkGoalTailState(Team t) {
   HockeyState s = t == Team::Sabres ? hkState(4, 2, "SEA", HK_SEA, "2ND", "8:42") : hkState(3, 1, "HFD", HK_HFD, "2ND", "8:42");
@@ -4786,18 +4807,17 @@ static HockeyState hkWinTailState() { return hkFinalState(4, 2, "SEA", HK_SEA, "
 static void test_hk_anims_match_gifs() {
   static Frame f, want;
   TEST_ASSERT_EQUAL(4, EXP_HK_ANIM_COUNT);
-  TEST_ASSERT_EQUAL(4, HOCKEY_ANIM_TABLE_COUNT);
   const struct { AnimId id; Team team; AnimTail tail; const uint8_t *last; } cases[] = {
-      {AnimId::GoalSabres, Team::Sabres, AnimTail::HockeyGoal, EXPECTED_goal_sabres_last},
-      {AnimId::GoalAmerks, Team::Amerks, AnimTail::HockeyGoal, EXPECTED_goal_amerks_last},
-      {AnimId::WinSabres, Team::Sabres, AnimTail::HockeyWin, EXPECTED_win_sabres_last},
-      {AnimId::WinAmerks, Team::Amerks, AnimTail::HockeyWin, EXPECTED_win_amerks_last}};
+      {AnimId::HockeyGoal, Team::Sabres, AnimTail::HockeyGoal, EXPECTED_goal_sabres_last},
+      {AnimId::HockeyGoal, Team::Amerks, AnimTail::HockeyGoal, EXPECTED_goal_amerks_last},
+      {AnimId::HockeyWin, Team::Sabres, AnimTail::HockeyWin, EXPECTED_win_sabres_last},
+      {AnimId::HockeyWin, Team::Amerks, AnimTail::HockeyWin, EXPECTED_win_amerks_last}};
   for (int a = 0; a < EXP_HK_ANIM_COUNT; a++) {
     const ExpAnim &e = EXP_HK_ANIMS[a];
-    const Anim *an = animFor(cases[a].id);
+    const Anim *an = animFor(cases[a].id, cases[a].team);
     TEST_ASSERT_NOT_NULL_MESSAGE(an, e.name);
     TEST_ASSERT_EQUAL_STRING(e.name, an->name);
-    TEST_ASSERT_EQUAL_PTR(hkAnimByName(e.name), an);
+    TEST_ASSERT_EQUAL_PTR(hockeyAnim(cases[a].team, cases[a].tail == AnimTail::HockeyWin), an);
     TEST_ASSERT_EQUAL_MESSAGE(cases[a].tail, an->tail, e.name);
     TEST_ASSERT_EQUAL_MESSAGE(e.frameCount, an->frameCount, e.name);
     TEST_ASSERT_EQUAL_MESSAGE(e.tailMs, an->tailMs, e.name);
@@ -4828,16 +4848,16 @@ static void test_hk_anims_match_gifs() {
     assertFrameEquals(cases[a].last, f, label);
   }
   // SPEC 5.3: goal ~6 s (3 s tail), win ~4.5 s (2 s tail).
-  TEST_ASSERT_EQUAL(HK_GOAL_TAIL_MS, animFor(AnimId::GoalSabres)->tailMs);
+  TEST_ASSERT_EQUAL(HK_GOAL_TAIL_MS, animFor(AnimId::HockeyGoal, Team::Sabres)->tailMs);
   TEST_ASSERT_EQUAL(3000, HK_GOAL_TAIL_MS);
   TEST_ASSERT_EQUAL(5000, HK_GOAL_TAIL_UNFEATURED_MS);
-  TEST_ASSERT_EQUAL(HK_WIN_TAIL_MS, animFor(AnimId::WinAmerks)->tailMs);
+  TEST_ASSERT_EQUAL(HK_WIN_TAIL_MS, animFor(AnimId::HockeyWin, Team::Amerks)->tailMs);
   TEST_ASSERT_EQUAL(2000, HK_WIN_TAIL_MS);
-  TEST_ASSERT_EQUAL_UINT32(6000, animTotalMs(*animFor(AnimId::GoalSabres)));
-  TEST_ASSERT_EQUAL_UINT32(6000, animTotalMs(*animFor(AnimId::GoalAmerks)));
-  TEST_ASSERT_EQUAL_UINT32(4520, animTotalMs(*animFor(AnimId::WinSabres)));
-  TEST_ASSERT_EQUAL_UINT32(4520, animTotalMs(*animFor(AnimId::WinAmerks)));
-  TEST_ASSERT_EQUAL_UINT32(8000, animTotalMs(*animFor(AnimId::GoalSabres), HK_GOAL_TAIL_UNFEATURED_MS));
+  TEST_ASSERT_EQUAL_UINT32(6000, animTotalMs(*animFor(AnimId::HockeyGoal, Team::Sabres)));
+  TEST_ASSERT_EQUAL_UINT32(6000, animTotalMs(*animFor(AnimId::HockeyGoal, Team::Amerks)));
+  TEST_ASSERT_EQUAL_UINT32(4520, animTotalMs(*animFor(AnimId::HockeyWin, Team::Sabres)));
+  TEST_ASSERT_EQUAL_UINT32(4520, animTotalMs(*animFor(AnimId::HockeyWin, Team::Amerks)));
+  TEST_ASSERT_EQUAL_UINT32(8000, animTotalMs(*animFor(AnimId::HockeyGoal, Team::Sabres), HK_GOAL_TAIL_UNFEATURED_MS));
 }
 
 // The tails follow the real state; the scorer line falls back to period + clock per hkScorerText.
@@ -4845,30 +4865,30 @@ static void test_hk_anim_tails_follow_state() {
   static Frame f, ref;
   HockeyState s = hkGoalTailState(Team::Sabres);
   s.usScore = 5;
-  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
-  hkLive(ref, Team::Sabres, s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  renderHockeyAnimTail(f, AnimId::HockeyGoal, Team::Sabres, s);
+  hkLive(ref, Team::Sabres, s, HkLine::Alt, "THOMPSON", catalog(Team::Sabres).text);
   assertFrameEquals(ref.rgb, f, "goal tail follows score");
   snprintf(s.who, sizeof s.who, "%s", "SAMUELSSON");   // 10 chars but fits: shown as is (hk_scorer_long)
-  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
-  hkLive(ref, Team::Sabres, s, HkLine::Alt, "SAMUELSSON", teamStyle(Team::Sabres).lettering);
+  renderHockeyAnimTail(f, AnimId::HockeyGoal, Team::Sabres, s);
+  hkLive(ref, Team::Sabres, s, HkLine::Alt, "SAMUELSSON", catalog(Team::Sabres).text);
   assertFrameEquals(ref.rgb, f, "goal tail long name");
   snprintf(s.who, sizeof s.who, "%s", "VANDERMEERSCHEN");   // too wide, no hyphen: period + clock
   char buf[24];
   TEST_ASSERT_FALSE(hkScorerText(s.who, buf, sizeof buf));
-  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
+  renderHockeyAnimTail(f, AnimId::HockeyGoal, Team::Sabres, s);
   hkLive(ref, Team::Sabres, s, HkLine::Clock, "", 0);
   assertFrameEquals(ref.rgb, f, "goal tail clock fallback");
   s.who[0] = 0;   // no scorer (ESPN fallback): period + clock
-  renderHockeyAnimTail(f, AnimId::GoalSabres, Team::Sabres, s);
+  renderHockeyAnimTail(f, AnimId::HockeyGoal, Team::Sabres, s);
   assertFrameEquals(ref.rgb, f, "goal tail without scorer");
   HockeyState a = hkGoalTailState(Team::Amerks);
-  renderHockeyAnimTail(f, AnimId::GoalAmerks, Team::Amerks, a);
-  hkLive(ref, Team::Amerks, a, HkLine::Alt, "ROSEN", teamStyle(Team::Amerks).lettering);
+  renderHockeyAnimTail(f, AnimId::HockeyGoal, Team::Amerks, a);
+  hkLive(ref, Team::Amerks, a, HkLine::Alt, "ROSEN", catalog(Team::Amerks).text);
   assertFrameEquals(ref.rgb, f, "amerks goal tail in white lettering");
   HockeyState w = hkWinTailState();
   w.usScore = 6;
   snprintf(w.usRec, sizeof w.usRec, "%s", "16-9-3");
-  renderHockeyAnimTail(f, AnimId::WinSabres, Team::Sabres, w);
+  renderHockeyAnimTail(f, AnimId::HockeyWin, Team::Sabres, w);
   hkFinal(ref, Team::Sabres, w, HkFinalLine::Record);
   assertFrameEquals(ref.rgb, f, "win tail follows state");
   // A Bills id draws nothing hockey-specific: the frame is left as it was.
@@ -4879,10 +4899,10 @@ static void test_hk_anim_tails_follow_state() {
 }
 
 static void test_anim_for_hockey() {
-  TEST_ASSERT_EQUAL(AnimId::GoalSabres, animForHockey(Team::Sabres, "GOAL"));
-  TEST_ASSERT_EQUAL(AnimId::GoalAmerks, animForHockey(Team::Amerks, "GOAL"));
-  TEST_ASSERT_EQUAL(AnimId::WinSabres, animForHockey(Team::Sabres, "WIN"));
-  TEST_ASSERT_EQUAL(AnimId::WinAmerks, animForHockey(Team::Amerks, "WIN"));
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, animForHockey(Team::Sabres, "GOAL"));
+  TEST_ASSERT_EQUAL(AnimId::HockeyGoal, animForHockey(Team::Amerks, "GOAL"));
+  TEST_ASSERT_EQUAL(AnimId::HockeyWin, animForHockey(Team::Sabres, "WIN"));
+  TEST_ASSERT_EQUAL(AnimId::HockeyWin, animForHockey(Team::Amerks, "WIN"));
   TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Sabres, ""));
   TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Sabres, nullptr));
   TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Amerks, "TD"));
@@ -4891,21 +4911,25 @@ static void test_anim_for_hockey() {
   TEST_ASSERT_EQUAL(AnimId::None, animForHockey(Team::Bills, "WIN"));
   // The Bills ids and table are untouched; the hockey ids follow them.
   TEST_ASSERT_EQUAL(9, ANIM_TABLE_COUNT);
-  TEST_ASSERT_EQUAL(ANIM_TABLE_COUNT, (int)AnimId::GoalSabres);
+  TEST_ASSERT_EQUAL(ANIM_TABLE_COUNT, (int)AnimId::HockeyGoal);
   for (int i = 0; i < ANIM_TABLE_COUNT; i++) TEST_ASSERT_EQUAL_PTR(ANIM_TABLE[i], animFor((AnimId)i));
-  for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++)
-    TEST_ASSERT_EQUAL_PTR(HOCKEY_ANIM_TABLE[i], animFor((AnimId)(ANIM_TABLE_COUNT + i)));
-  TEST_ASSERT_NULL(animFor((AnimId)(ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT)));
+  for (Team t : {Team::Sabres, Team::Amerks}) {
+    TEST_ASSERT_EQUAL_PTR(hockeyAnim(t, false), animFor(AnimId::HockeyGoal, t));
+    TEST_ASSERT_EQUAL_PTR(hockeyAnim(t, true), animFor(AnimId::HockeyWin, t));
+  }
+  TEST_ASSERT_NULL(animFor(AnimId::HockeyGoal));   // a hockey id alone names nothing
+  TEST_ASSERT_NULL(animFor(AnimId::HockeyWin, Team::Bills));
+  TEST_ASSERT_NULL(animFor((AnimId)((int)AnimId::HockeyWin + 1), Team::Sabres));
 }
 
 // Goal tail 3 s by default; the caller can stretch it to 5 s (not featured). Other animations ignore the override.
 static void test_hk_anim_tail_override_timeline() {
   static Frame f;
-  const Anim *g = animFor(AnimId::GoalSabres);
+  const Anim *g = animFor(AnimId::HockeyGoal, Team::Sabres);
   const uint32_t baked = animBakedMs(*g);
   TEST_ASSERT_EQUAL_UINT32(3000, baked);
   EventQueue p(nullptr);
-  p.playDirect(AnimId::GoalSabres, 1000);
+  p.playDirect(AnimId::HockeyGoal, 1000, 0, Team::Sabres);
   TEST_ASSERT_EQUAL(0, p.position(1000).frame);
   TEST_ASSERT_TRUE(p.position(1000 + baked - 1).active);
   TEST_ASSERT_FALSE(p.position(1000 + baked - 1).tail);
@@ -4917,7 +4941,7 @@ static void test_hk_anim_tail_override_timeline() {
   p.update(0, 1000 + 6000);
   TEST_ASSERT_FALSE(p.active());
 
-  p.playDirect(AnimId::GoalAmerks, 0, HK_GOAL_TAIL_UNFEATURED_MS);
+  p.playDirect(AnimId::HockeyGoal, 0, HK_GOAL_TAIL_UNFEATURED_MS, Team::Amerks);
   TEST_ASSERT_TRUE(p.position(6000).tail);
   TEST_ASSERT_TRUE(p.position(7999).tail);
   TEST_ASSERT_FALSE(p.position(8000).active);
@@ -4927,10 +4951,10 @@ static void test_hk_anim_tail_override_timeline() {
   TEST_ASSERT_FALSE(p.active());
 
   // A later playDirect without an override is back to the animation's own tail.
-  p.playDirect(AnimId::GoalAmerks, 0);
+  p.playDirect(AnimId::HockeyGoal, 0, 0, Team::Amerks);
   TEST_ASSERT_FALSE(p.position(6000).active);
   // Win: 2 s tail.
-  p.playDirect(AnimId::WinSabres, 0);
+  p.playDirect(AnimId::HockeyWin, 0, 0, Team::Sabres);
   TEST_ASSERT_TRUE(p.position(4519).tail);
   TEST_ASSERT_FALSE(p.position(4520).active);
   // No tail to stretch: the override is ignored.
@@ -4938,19 +4962,20 @@ static void test_hk_anim_tail_override_timeline() {
   TEST_ASSERT_FALSE(p.position(animTotalMs(*animFor(AnimId::Safety))).active);
 
   // Whole timeline renders for every hockey animation.
-  for (int i = 0; i < HOCKEY_ANIM_TABLE_COUNT; i++) {
-    const AnimId id = (AnimId)(ANIM_TABLE_COUNT + i);
-    const Team t = (id == AnimId::GoalSabres || id == AnimId::WinSabres) ? Team::Sabres : Team::Amerks;
-    const HockeyState s = animFor(id)->tail == AnimTail::HockeyGoal ? hkGoalTailState(t) : hkWinTailState();
+  for (int i = 0; i < 4; i++) {
+    const AnimId id = i / 2 ? AnimId::HockeyWin : AnimId::HockeyGoal;
+    const Team t = i % 2 ? Team::Amerks : Team::Sabres;
+    const HockeyState s = animFor(id, t)->tail == AnimTail::HockeyGoal ? hkGoalTailState(t) : hkWinTailState();
     EventQueue q(nullptr);
-    q.playDirect(id, 0);
-    const uint32_t total = animTotalMs(*animFor(id));
+    q.playDirect(id, 0, 0, t);
+    const uint32_t total = animTotalMs(*animFor(id, t));
     for (uint32_t ms = 0; ms < total; ms += 20) {
       const AnimPos pos = q.position(ms);
       TEST_ASSERT_TRUE(pos.active);
       TEST_ASSERT_EQUAL(id, pos.anim);
+      TEST_ASSERT_TRUE(pos.team == t);
       if (pos.tail) renderHockeyAnimTail(f, pos.anim, t, s);
-      else TEST_ASSERT_TRUE(animDecodeFrame(*animFor(pos.anim), pos.frame, f));
+      else TEST_ASSERT_TRUE(animDecodeFrame(*animFor(pos.anim, pos.team), pos.frame, f));
     }
     TEST_ASSERT_FALSE(q.position(total).active);
   }
@@ -4984,10 +5009,10 @@ static void test_demo_covers_every_hockey_screen() {
       {"clock_sabres", EXPECTED_clock_sabres},     {"clock_amerks", EXPECTED_clock_amerks}};
   struct Anim4 { const char *name; AnimId id; Team team; const uint8_t *last; };
   const Anim4 anims[] = {
-      {"goal_sabres", AnimId::GoalSabres, Team::Sabres, EXPECTED_goal_sabres_last},
-      {"goal_amerks", AnimId::GoalAmerks, Team::Amerks, EXPECTED_goal_amerks_last},
-      {"win_sabres", AnimId::WinSabres, Team::Sabres, EXPECTED_win_sabres_last},
-      {"win_amerks", AnimId::WinAmerks, Team::Amerks, EXPECTED_win_amerks_last}};
+      {"goal_sabres", AnimId::HockeyGoal, Team::Sabres, EXPECTED_goal_sabres_last},
+      {"goal_amerks", AnimId::HockeyGoal, Team::Amerks, EXPECTED_goal_amerks_last},
+      {"win_sabres", AnimId::HockeyWin, Team::Sabres, EXPECTED_win_sabres_last},
+      {"win_amerks", AnimId::HockeyWin, Team::Amerks, EXPECTED_win_amerks_last}};
   const int nStills = (int)(sizeof stills / sizeof stills[0]);
   const int nAnims = (int)(sizeof anims / sizeof anims[0]);
 
@@ -5031,7 +5056,7 @@ static void test_demo_covers_every_hockey_screen() {
       TEST_ASSERT_TRUE_MESSAGE(demoStepIsHockey(st), anims[k].name);
       TEST_ASSERT_TRUE_MESSAGE(st.anim == anims[k].id, anims[k].name);
       TEST_ASSERT_TRUE_MESSAGE(demoStepTeam(st) == anims[k].team, anims[k].name);
-      TEST_ASSERT_TRUE_MESSAGE(teamForAnim(st.anim) == anims[k].team, anims[k].name);
+      TEST_ASSERT_NOT_NULL_MESSAGE(animFor(st.anim, demoStepTeam(st)), anims[k].name);
       HockeyState h;
       demoPrepareHockey(st, h);
       f.clear(0xFF00FF);
@@ -5056,8 +5081,6 @@ static void test_demo_find_step_and_teams() {
   }
   TEST_ASSERT_TRUE(demoStepTeam(demoStep(demoFindStep("hk_live_sabres"))) == Team::Sabres);
   TEST_ASSERT_TRUE(demoStepTeam(demoStep(demoFindStep("hk_live_amerks"))) == Team::Amerks);
-  TEST_ASSERT_TRUE(teamForAnim(AnimId::Touchdown) == Team::Bills);
-  TEST_ASSERT_TRUE(teamForAnim(AnimId::None) == Team::Bills);
 }
 
 // Task 4.4 review: the Bills tail renderer must never draw a Bills screen for a hockey tail kind.
@@ -5093,17 +5116,20 @@ static void test_render_anim_pos_hockey_vs_bills() {
   pos.active = true;
   pos.tail = true;
 
-  pos.anim = AnimId::GoalAmerks;
+  pos.anim = AnimId::HockeyGoal;
+  pos.team = Team::Amerks;
   renderAnimPos(f, pos, td, in, g);
-  renderHockeyAnimTail(ref, AnimId::GoalAmerks, Team::Amerks, g);
+  renderHockeyAnimTail(ref, AnimId::HockeyGoal, Team::Amerks, g);
   assertFrameEquals(ref.rgb, f, "goal tail = hockey tail, Amerks");
-  pos.anim = AnimId::GoalSabres;   // same state, the other team: team comes from the animation
+  pos.anim = AnimId::HockeyGoal;
+  pos.team = Team::Sabres;   // same state, the other team: the team comes from the position
   renderAnimPos(f, pos, td, in, g);
-  renderHockeyAnimTail(ref, AnimId::GoalSabres, Team::Sabres, g);
+  renderHockeyAnimTail(ref, AnimId::HockeyGoal, Team::Sabres, g);
   assertFrameEquals(ref.rgb, f, "goal tail = hockey tail, Sabres");
-  pos.anim = AnimId::WinSabres;
+  pos.anim = AnimId::HockeyWin;
+  pos.team = Team::Sabres;
   renderAnimPos(f, pos, td, in, w);
-  renderHockeyAnimTail(ref, AnimId::WinSabres, Team::Sabres, w);
+  renderHockeyAnimTail(ref, AnimId::HockeyWin, Team::Sabres, w);
   assertFrameEquals(ref.rgb, f, "win tail = hockey tail");
   renderScreen(bills, chooseScreen(td, in), td, in);
   TEST_ASSERT_TRUE(memcmp(bills.rgb, f.rgb, sizeof f.rgb) != 0);   // not the Bills screen
@@ -5115,9 +5141,10 @@ static void test_render_anim_pos_hockey_vs_bills() {
 
   pos.tail = false;   // baked frame
   pos.frame = 0;
-  pos.anim = AnimId::GoalSabres;
+  pos.anim = AnimId::HockeyGoal;
+  pos.team = Team::Sabres;
   renderAnimPos(f, pos, td, in, g);
-  TEST_ASSERT_TRUE(animDecodeFrame(*animFor(AnimId::GoalSabres), 0, ref));
+  TEST_ASSERT_TRUE(animDecodeFrame(*animFor(AnimId::HockeyGoal, Team::Sabres), 0, ref));
   assertFrameEquals(ref.rgb, f, "baked frame");
 
   pos.active = false;   // inactive: blank, no crash
@@ -5135,20 +5162,20 @@ static BoardState parseLit(const char *json) {
 
 void test_board_order_parsed_and_defaulted() {
   BoardState b = parseLit(R"({"order":["sabres","roc","bills"],"sabres":{"state":"none"}})");
-  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.order[0]);
-  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[1]);
-  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.order[2]);
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.blocks[0].team);
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.blocks[1].team);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.blocks[2].team);
   TEST_ASSERT_FALSE(b.stale);
   b = parseLit(R"({"order":["roc","roc","x"],"sabres":{"state":"none"}})");
-  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[0]);
-  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.order[1]);
-  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.order[2]);
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.blocks[0].team);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.blocks[1].team);
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.blocks[2].team);
   b = parseLit(R"({"sabres":{"state":"none"}})");
-  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[0]);
-  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.order[1]);
-  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.order[2]);
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.blocks[0].team);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)b.blocks[1].team);
+  TEST_ASSERT_EQUAL((int)Team::Sabres, (int)b.blocks[2].team);
   b = parseLit(R"({"order":"bills","sabres":{"state":"none"}})");
-  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.order[0]);
+  TEST_ASSERT_EQUAL((int)Team::Amerks, (int)b.blocks[0].team);
   b = parseLit(R"({"stale":true,"sabres":{"state":"none"}})");
   TEST_ASSERT_TRUE(b.stale);
 }
@@ -5163,7 +5190,7 @@ void test_board_all_equals_parse_board_for_every_fixture() {
     BoardState all;
     TEST_ASSERT_TRUE_MESSAGE(parseBoard(j, strlen(j), a), BOARD_CASES[i].name);
     TEST_ASSERT_TRUE_MESSAGE(parseBoardAll(j, strlen(j), all), BOARD_CASES[i].name);
-    const BillsState &c = all.bills;
+    const BillsState &c = BILLS(all);
     const char *m = BOARD_CASES[i].name;
     TEST_ASSERT_EQUAL_MESSAGE(a.valid, c.valid, m);
     TEST_ASSERT_EQUAL_MESSAGE((int)a.state, (int)c.state, m);
@@ -5213,55 +5240,55 @@ static KeptBoard keptWithSabres(const char *block, uint32_t nowMs = 1000, int64_
   static KeptBoard k;
   k = KeptBoard();
   BoardState f = sabresBody(block);
-  TEST_ASSERT_TRUE(f.sabres.valid);
+  TEST_ASSERT_TRUE(SABRES(f).valid);
   mergeBoard(k, f, nowMs, now);
   return k;
 }
 
 void test_merge_empty_block_keeps_live_sabres() {
   KeptBoard k = keptWithSabres(SABRES_LIVE);
-  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(1000, (int)freshOf(k, Team::Sabres));
   mergeBoard(k, sabresBody(SABRES_EMPTY), 61000, 1500060);
-  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
-  TEST_ASSERT_EQUAL(2, k.b.sabres.usScore);
-  TEST_ASSERT_EQUAL(1, k.b.sabres.oppScore);
-  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL(61000, (int)k.emptySinceMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)SABRES(k.b).state);
+  TEST_ASSERT_EQUAL(2, SABRES(k.b).usScore);
+  TEST_ASSERT_EQUAL(1, SABRES(k.b).oppScore);
+  TEST_ASSERT_EQUAL(1000, (int)freshOf(k, Team::Sabres));
+  TEST_ASSERT_EQUAL(61000, (int)emptySinceOf(k, Team::Sabres));
 }
 
 void test_merge_empty_block_accepted_after_6h() {
   KeptBoard k = keptWithSabres(SABRES_LIVE);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 61000, 1500060);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 61000 + EMPTY_ACCEPT_MS - 1, 1500060);
-  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)SABRES(k.b).state);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 61000 + EMPTY_ACCEPT_MS, 1500060);
-  TEST_ASSERT_EQUAL((int)GameState::None, (int)k.b.sabres.state);
-  TEST_ASSERT_EQUAL((int)(61000 + EMPTY_ACCEPT_MS), (int)k.freshMs[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL(0, (int)k.emptySinceMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)SABRES(k.b).state);
+  TEST_ASSERT_EQUAL((int)(61000 + EMPTY_ACCEPT_MS), (int)freshOf(k, Team::Sabres));
+  TEST_ASSERT_EQUAL(0, (int)emptySinceOf(k, Team::Sabres));
 }
 
 void test_merge_non_empty_block_resets_empty_run() {
   KeptBoard k = keptWithSabres(SABRES_LIVE);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 61000, 1500060);
   mergeBoard(k, sabresBody(SABRES_LIVE), 121000, 1500120);
-  TEST_ASSERT_EQUAL(0, (int)k.emptySinceMs[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL(121000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL(0, (int)emptySinceOf(k, Team::Sabres));
+  TEST_ASSERT_EQUAL(121000, (int)freshOf(k, Team::Sabres));
 }
 
 void test_merge_empty_block_accepted_when_kept_is_over() {
   // kept pre, next start 1000000; now = 1000000 + 7 h
   KeptBoard k = keptWithSabres(SABRES_PRE_7H_AGO, 1000, 1000000 - 100);
-  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)SABRES(k.b).state);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 2000, 1000000 + 7 * 3600);
-  TEST_ASSERT_EQUAL((int)GameState::None, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)GameState::None, (int)SABRES(k.b).state);
   // not yet over: only 1 h past the start
   k = keptWithSabres(SABRES_PRE_7H_AGO, 1000, 1000000 - 100);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 2000, 1000000 + 3600);
-  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)SABRES(k.b).state);
   // kept pre with a future game is not over
   k = keptWithSabres(SABRES_PRE_FUTURE, 1000, 1000000);
   mergeBoard(k, sabresBody(SABRES_EMPTY), 2000, 1000000);
-  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)k.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)GameState::Pre, (int)SABRES(k.b).state);
 }
 
 void test_merge_stale_block_only_fills_empty_slot() {
@@ -5269,56 +5296,56 @@ void test_merge_stale_block_only_fills_empty_slot() {
   char stale[300];
   snprintf(stale, sizeof stale, R"({"state":"post","detail":true,"stale":true,"us":{"score":9}})");
   mergeBoard(k, sabresBody(stale), 5000, 1500100);
-  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
-  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)SABRES(k.b).state);
+  TEST_ASSERT_EQUAL(1000, (int)freshOf(k, Team::Sabres));
   // empty slot: filled, but freshness stays 0
   KeptBoard e;
   mergeBoard(e, sabresBody(stale), 5000, 1500100);
-  TEST_ASSERT_EQUAL((int)GameState::Post, (int)e.b.sabres.state);
-  TEST_ASSERT_EQUAL(9, e.b.sabres.usScore);
-  TEST_ASSERT_EQUAL(0, (int)e.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL((int)GameState::Post, (int)SABRES(e.b).state);
+  TEST_ASSERT_EQUAL(9, SABRES(e.b).usScore);
+  TEST_ASSERT_EQUAL(0, (int)freshOf(e, Team::Sabres));
   // top-level stale flag always follows the fresh body
   mergeBoard(e, sabresBody(SABRES_LIVE, R"("stale":true,)"), 6000, 1500100);
   TEST_ASSERT_TRUE(e.b.stale);
-  TEST_ASSERT_EQUAL((int)GameState::Post, (int)e.b.sabres.state);
+  TEST_ASSERT_EQUAL((int)GameState::Post, (int)SABRES(e.b).state);
 }
 
 void test_merge_missing_block_leaves_team() {
   KeptBoard k = keptWithSabres(SABRES_LIVE);
   BoardState f = parseLit(R"({"ts":9,"poll":15,"order":["bills","roc","sabres"],"bills":{"state":"none"}})");
   mergeBoard(k, f, 9000, 1500200);
-  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
-  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)SABRES(k.b).state);
+  TEST_ASSERT_EQUAL(1000, (int)freshOf(k, Team::Sabres));
   TEST_ASSERT_EQUAL(9, (int)k.b.ts);
   TEST_ASSERT_EQUAL(15, k.b.poll);
-  TEST_ASSERT_EQUAL((int)Team::Bills, (int)k.b.order[0]);
-  TEST_ASSERT_TRUE(k.b.billsOk);
+  TEST_ASSERT_EQUAL((int)Team::Bills, (int)k.b.blocks[0].team);
+  TEST_ASSERT_TRUE(BILLS(k.b).valid);
 }
 
 void test_merge_one_bad_block_others_fresh() {
   KeptBoard k = keptWithSabres(SABRES_LIVE);
   BoardState f = parseLit(R"({"bills":{"state":"pre","buf":{"score":0,"to":3,"rec":"10-1"},"opp":{"abbr":"NE"},"next":{"kickoff":2000000}},"sabres":{"state":"bogus"}})");
-  TEST_ASSERT_FALSE(f.sabres.valid);
+  TEST_ASSERT_FALSE(SABRES(f).valid);
   mergeBoard(k, f, 7000, 1500300);
-  TEST_ASSERT_TRUE(k.b.bills.valid);
-  TEST_ASSERT_EQUAL_STRING("NE", k.b.bills.oppAbbr);
-  TEST_ASSERT_EQUAL(7000, (int)k.freshMs[(int)Team::Bills]);
-  TEST_ASSERT_EQUAL((int)GameState::In, (int)k.b.sabres.state);
-  TEST_ASSERT_EQUAL(1000, (int)k.freshMs[(int)Team::Sabres]);
+  TEST_ASSERT_TRUE(BILLS(k.b).valid);
+  TEST_ASSERT_EQUAL_STRING("NE", BILLS(k.b).oppAbbr);
+  TEST_ASSERT_EQUAL(7000, (int)freshOf(k, Team::Bills));
+  TEST_ASSERT_EQUAL((int)GameState::In, (int)SABRES(k.b).state);
+  TEST_ASSERT_EQUAL(1000, (int)freshOf(k, Team::Sabres));
 }
 
 void test_merge_fresh_block_replaces_and_marks_fresh() {
   KeptBoard k = keptWithSabres(SABRES_LIVE);
   BoardState f = sabresBody(R"({"state":"in","detail":true,"us":{"score":3},"opp":{"abbr":"BOS","score":1}})");
   mergeBoard(k, f, 0, 1500400);   // nowMs 0 is stamped as 1
-  TEST_ASSERT_EQUAL(3, k.b.sabres.usScore);
-  TEST_ASSERT_EQUAL(1, (int)k.freshMs[(int)Team::Sabres]);
-  TEST_ASSERT_EQUAL(0, (int)k.freshMs[(int)Team::Bills]);
-  TEST_ASSERT_FALSE(k.b.billsOk);
-  TEST_ASSERT_TRUE(&hockeyOf(k.b, Team::Sabres) == &k.b.sabres);
-  TEST_ASSERT_TRUE(&hockeyOf(k.b, Team::Amerks) == &k.b.roc);
+  TEST_ASSERT_EQUAL(3, SABRES(k.b).usScore);
+  TEST_ASSERT_EQUAL(1, (int)freshOf(k, Team::Sabres));
+  TEST_ASSERT_EQUAL(0, (int)freshOf(k, Team::Bills));
+  TEST_ASSERT_FALSE(BILLS(k.b).valid);
+  TEST_ASSERT_TRUE(&hockeyOf(k.b, Team::Sabres) == &SABRES(k.b));
+  TEST_ASSERT_TRUE(&hockeyOf(k.b, Team::Amerks) == &AMERKS(k.b));
   const KeptBoard &ck = k;
-  TEST_ASSERT_TRUE(&hockeyOf(ck.b, Team::Amerks) == &ck.b.roc);
+  TEST_ASSERT_TRUE(&hockeyOf(ck.b, Team::Amerks) == &AMERKS(ck.b));
 }
 
 void test_block_empty_definitions() {
@@ -5342,12 +5369,11 @@ static int64_t sat(int h, int m = 0) { return localToEpoch(2026, 12, 12, h, m, 0
 static int64_t sun(int h, int m = 0) { return localToEpoch(2026, 12, 13, h, m, 0); }
 
 static void setBills(KeptBoard &k, GameState st, int64_t kickoff, const char *q = "") {
-  k.b.bills = BillsState();
-  k.b.bills.valid = true;
-  k.b.billsOk = true;
-  k.b.bills.state = st;
-  k.b.bills.nextKickoff = kickoff;
-  snprintf(k.b.bills.q, sizeof k.b.bills.q, "%s", q);
+  BILLS(k.b) = BillsState();
+  BILLS(k.b).valid = true;
+  BILLS(k.b).state = st;
+  BILLS(k.b).nextKickoff = kickoff;
+  snprintf(BILLS(k.b).q, sizeof BILLS(k.b).q, "%s", q);
 }
 
 // Post-game hold lengths (SPEC 8.5) in ms.
@@ -5404,7 +5430,7 @@ void test_phase_hockey_detail_false_is_atgame() {
   TEST_ASSERT_EQUAL((int)Phase::AtGame, (int)p.view(Team::Amerks).phase);
   TEST_ASSERT_FALSE(p.anyLive());   // R5: ATGAME is not live
   setHockey(k, Team::Sabres, GameState::In, true, 0);
-  k.freshMs[(int)Team::Sabres] = 2000;
+  freshOf(k, Team::Sabres) = 2000;
   p.update(k, sat(19, 31), 2000);
   TEST_ASSERT_EQUAL((int)Phase::Live, (int)p.view(Team::Sabres).phase);
   TEST_ASSERT_TRUE(p.anyLive());
@@ -5466,13 +5492,13 @@ void test_phase_final_until_0600_then_next() {
 void test_phase_final_cutoff_from_endts_after_reboot() {
   KeptBoard k;
   setBills(k, GameState::Post, sat(20));
-  k.b.bills.endTs = sun(23);   // game ended Sunday 23:00
+  BILLS(k.b).endTs = sun(23);   // game ended Sunday 23:00
   PhaseTracker boot;
   boot.update(k, sun(23) + 23 * 3600, 1000);   // board reboots Monday 22:00
   TEST_ASSERT_EQUAL_INT64(sun(23), boot.view(Team::Bills).postSince);
   TEST_ASSERT_NOT_EQUAL((int)Phase::Final, (int)boot.view(Team::Bills).phase);
   // Without endTs (older relay): the boot time, as before.
-  k.b.bills.endTs = 0;
+  BILLS(k.b).endTs = 0;
   PhaseTracker old;
   old.update(k, sun(23) + 23 * 3600, 1000);
   TEST_ASSERT_EQUAL((int)Phase::Final, (int)old.view(Team::Bills).phase);
@@ -5519,8 +5545,8 @@ void test_phase_stale_after_3_min_without_fresh_block() {
   KeptBoard k;
   setHockey(k, Team::Sabres, GameState::In, true, 0);
   setHockey(k, Team::Amerks, GameState::In, false, 0);
-  k.freshMs[(int)Team::Sabres] = 1000;
-  k.freshMs[(int)Team::Amerks] = 1000;
+  freshOf(k, Team::Sabres) = 1000;
+  freshOf(k, Team::Amerks) = 1000;
   PhaseTracker p;
   p.update(k, sat(20), 1000 + LIVE_STALE_MS);
   TEST_ASSERT_FALSE(p.view(Team::Sabres).stale);
@@ -5588,7 +5614,7 @@ void test_phase_live_early_rules() {
   p.update(k, sat(18), 1000);
   TEST_ASSERT_FALSE(p.liveEarly(sat(18)));   // nothing live
   setHockey(k, Team::Sabres, GameState::In, true, 0);
-  k.freshMs[(int)Team::Sabres] = 2000;
+  freshOf(k, Team::Sabres) = 2000;
   p.update(k, sat(22, 30), 2000);
   TEST_ASSERT_EQUAL_INT64(sat(19), p.view(Team::Sabres).start);
   TEST_ASSERT_TRUE(p.liveEarly(sat(22, 30)));
@@ -5599,7 +5625,7 @@ void test_phase_live_early_rules() {
   PhaseTracker q;
   q.update(l, sat(21), 1000);
   setHockey(l, Team::Sabres, GameState::In, true, sun(19));   // next during "in" is ignored (R4)
-  l.freshMs[(int)Team::Sabres] = 2000;
+  freshOf(l, Team::Sabres) = 2000;
   q.update(l, sat(22, 30), 2000);
   TEST_ASSERT_EQUAL_INT64(sat(21, 30), q.view(Team::Sabres).start);
   TEST_ASSERT_FALSE(q.liveEarly(sat(22, 30)));
@@ -5607,7 +5633,7 @@ void test_phase_live_early_rules() {
   // booted mid-game: start unknown -> early
   KeptBoard u;
   setHockey(u, Team::Sabres, GameState::In, true, 0);
-  u.freshMs[(int)Team::Sabres] = 1000;
+  freshOf(u, Team::Sabres) = 1000;
   PhaseTracker r;
   r.update(u, sat(22, 30), 1000);
   TEST_ASSERT_EQUAL_INT64(0, r.view(Team::Sabres).start);
@@ -5632,7 +5658,7 @@ void test_phase_live_early_skips_stale() {
   PhaseTracker p;
   p.update(k, sat(18), 1000);
   setHockey(k, Team::Sabres, GameState::In, true, 0);
-  k.freshMs[(int)Team::Sabres] = 2000;
+  freshOf(k, Team::Sabres) = 2000;
   p.update(k, sat(22, 30), 2000);
   TEST_ASSERT_TRUE(p.liveEarly(sat(22, 30)));
   p.update(k, sat(22, 40), 2000 + LIVE_STALE_MS + 1);
@@ -5651,7 +5677,7 @@ static void test_brightness_live_early_keeps_day_at_night() {
   PhaseTracker p;
   p.update(k, sat(18), 1000);
   setHockey(k, Team::Sabres, GameState::In, true, 0);
-  k.freshMs[(int)Team::Sabres] = 2000;
+  freshOf(k, Team::Sabres) = 2000;
   p.update(k, sat(22, 30), 2000);
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(sat(22, 30), p.liveEarly(sat(22, 30))));
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessFor(toLocal(sat(22, 30)), true));
@@ -5669,11 +5695,11 @@ static void test_brightness_late_start_dims_after_22() {
   PhaseTracker p;
   p.update(k, sat(21), 1000);
   setHockey(k, Team::Sabres, GameState::In, true, 0);
-  k.freshMs[(int)Team::Sabres] = 2000;
+  freshOf(k, Team::Sabres) = 2000;
   p.update(k, sat(21, 45), 2000);
   TEST_ASSERT_TRUE(p.anyLive());
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_DAY, brightnessForEpoch(sat(21, 45), p.liveEarly(sat(21, 45))));
-  k.freshMs[(int)Team::Sabres] = 3000;
+  freshOf(k, Team::Sabres) = 3000;
   p.update(k, sat(22, 15), 3000);
   TEST_ASSERT_TRUE(p.anyLive());
   TEST_ASSERT_EQUAL_UINT8(BRIGHTNESS_NIGHT, brightnessForEpoch(sat(22, 15), p.liveEarly(sat(22, 15))));
@@ -5695,7 +5721,7 @@ static void test_ota_summary_any_team_in() {
     TEST_ASSERT_EQUAL((int)GameState::In, (int)st);
   }
   KeptBoard b = k;
-  b.b.bills.state = GameState::In;
+  BILLS(b.b).state = GameState::In;
   otaBoardSummary(b.b, st, next);
   TEST_ASSERT_EQUAL((int)GameState::In, (int)st);
   // an invalid block never counts
@@ -5752,7 +5778,7 @@ static void test_mock_session_restores_tracker_and_director() {
   PhaseTracker p;
   Director d;
   MockSession ms;
-  const Team order[3] = {Team::Bills, Team::Sabres, Team::Amerks};
+  const TeamList order = {Team::Bills, Team::Sabres, Team::Amerks};
   ms.update(false, p, d);
   p.update(real, sat(20), 1000);
   d.tick(p, order, sat(20), 1000);
@@ -5763,7 +5789,7 @@ static void test_mock_session_restores_tracker_and_director() {
 
   KeptBoard mock;
   setBills(mock, GameState::In, 0, "Q3");
-  mock.freshMs[(int)Team::Bills] = 3000;
+  freshOf(mock, Team::Bills) = 3000;
   TEST_ASSERT_EQUAL((int)MockSession::Edge::Entered, (int)ms.update(true, p, d));
   p.update(mock, sat(21), 3000);
   d.tick(p, order, sat(21), 3000);
@@ -5807,7 +5833,6 @@ void test_phase_hold_left_ms_fallback_win() {
 }
 
 // ------------------------------------------------------------------ director: cards, idle playlist (SPEC 8.2)
-static const Team DEF_ORDER[3] = {Team::Amerks, Team::Bills, Team::Sabres};
 
 static void assertCard(CardKind kind, Team team, uint32_t dwell, const Card &c, const char *msg) {
   TEST_ASSERT_EQUAL_MESSAGE((int)kind, (int)c.kind, msg);
@@ -5964,7 +5989,7 @@ void test_idle_held_final_holds_alone_win_45min() {
   setHockey(k, Team::Sabres, GameState::In, true, 0);
   setHockey(k, Team::Amerks, GameState::Pre, false, sun(15));
   setBills(k, GameState::Pre, sun(13));
-  k.freshMs[(int)Team::Sabres] = 1000;
+  freshOf(k, Team::Sabres) = 1000;
   PhaseTracker p;
   uint32_t ms = 1000;
   p.update(k, sat(21, 50), ms);
@@ -6005,7 +6030,7 @@ void test_idle_held_final_holds_alone_win_45min() {
 
   // with another game live the held final does not hold the screen alone
   setBills(k, GameState::In, 0, "Q2");
-  k.freshMs[(int)Team::Bills] = 20000;
+  freshOf(k, Team::Bills) = 20000;
   KeptBoard k2 = k;
   setHockey(k2, Team::Sabres, GameState::In, true, 0);
   PhaseTracker q;
@@ -6105,7 +6130,7 @@ void test_director_restart_and_mode_change_at_boundary() {
   assertCard(CardKind::Next, Team::Bills, IDLE_NEXT_MS, c, "bills next 2");
   // Amerks (not on screen) goes live: the mode changes at the boundary, not before
   setHockey(k, Team::Amerks, GameState::In, true, 0);
-  k.freshMs[(int)Team::Amerks] = ms;
+  freshOf(k, Team::Amerks) = ms;
   const uint32_t billsStart = d.cardStartMs();
   ms += 100;
   p.update(k, sat(18), ms);
@@ -6124,7 +6149,7 @@ void test_director_restart_and_mode_change_at_boundary() {
   assertCard(CardKind::Today, Team::Sabres, IDLE_TODAY_MS, c, "sabres today");
   TEST_ASSERT_FALSE(d.liveMode());
   setHockey(k, Team::Sabres, GameState::In, true, 0);
-  k.freshMs[(int)Team::Sabres] = ms;
+  freshOf(k, Team::Sabres) = ms;
   ms += 100;
   p.update(k, sat(19), ms);
   d.tick(p, DEF_ORDER, sat(19), ms);
@@ -6137,20 +6162,22 @@ void test_director_restart_and_mode_change_at_boundary() {
 static HockeyState &setLiveHockey(KeptBoard &k, Team t, bool brk, uint32_t ms) {
   HockeyState &h = setHockey(k, t, GameState::In, true, 0);
   h.brk = brk;
-  k.freshMs[(int)t] = ms;
+  freshOf(k, t) = ms;
   return h;
 }
 
-// nextCard for live tests: every tick, teams in `freshMask` (bit = 1 << (int)Team) that are "in" get a fresh poll,
+// nextCard for live tests: every tick, teams in `freshMask` (teamBit) that are "in" get a fresh poll,
 // so they do not go stale over long runs.
 static Card nextLiveCard(Director &d, PhaseTracker &p, KeptBoard &k, int64_t now, uint32_t &ms,
-                         const Team order[3] = DEF_ORDER, int freshMask = 7) {
+                         const TeamList &order = DEF_ORDER,
+                         uint64_t freshMask = M_BILLS | M_SABRES | M_AMERKS) {
   const uint32_t start = d.cardStartMs();
   for (int i = 0; i < 100000; i++) {
     ms += 100;
     for (int t = 0; t < 3; t++) {
-      const GameState st = t == 0 ? k.b.bills.state : hockeyOf(k.b, (Team)t).state;
-      if ((freshMask & (1 << t)) && st == GameState::In) k.freshMs[t] = ms;
+      const Team team = THREE.t[t];
+      const GameState st = t == 0 ? BILLS(k.b).state : hockeyOf(k.b, team).state;
+      if ((freshMask & teamBit(team)) && st == GameState::In) freshOf(k, team) = ms;
     }
     p.update(k, now, ms);
     const Card c = d.tick(p, order, now, ms);
@@ -6266,7 +6293,7 @@ void test_live_two_featured_by_order() {
   TEST_ASSERT_EQUAL((int)Team::Amerks, (int)f);
   assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, out[0], "F");
   assertCard(CardKind::Peek, Team::Sabres, LIVE2_PEEK_MS, out[1], "peek");
-  const Team sabresFirst[3] = {Team::Sabres, Team::Bills, Team::Amerks};
+  const TeamList sabresFirst = {Team::Sabres, Team::Bills, Team::Amerks};
   TEST_ASSERT_EQUAL(2, buildLivePlaylist(p, sabresFirst, ms, cursor, f, out));
   TEST_ASSERT_EQUAL((int)Team::Sabres, (int)f);
   assertCard(CardKind::Live, Team::Sabres, LIVE2_F_MS, out[0], "order decides F");
@@ -6342,7 +6369,7 @@ void test_live_three_games_16_10_8() {
   setLiveHockey(k, Team::Sabres, false, ms);
   setLiveHockey(k, Team::Amerks, false, ms);
   setBills(k, GameState::In, 0, "Q2");
-  k.freshMs[(int)Team::Bills] = ms;
+  freshOf(k, Team::Bills) = ms;
   PhaseTracker p;
   p.update(k, sat(19, 30), ms);
   Card out[8];
@@ -6384,13 +6411,13 @@ void test_live_three_games_16_10_8() {
   setLiveHockey(j, Team::Amerks, false, ms);
   setLiveHockey(j, Team::Sabres, false, ms);
   setBills(j, GameState::In, 0, "Q3");
-  j.freshMs[(int)Team::Bills] = ms;
+  freshOf(j, Team::Bills) = ms;
   PhaseTracker q;
   q.update(j, sat(21, 30), ms);
   setHockey(j, Team::Sabres, GameState::Post, true, sun(19)).usScore = 4;
   q.update(j, sat(21, 40), ms + 100);
   TEST_ASSERT_TRUE(q.view(Team::Sabres).peek);
-  const Team sabresFirst[3] = {Team::Sabres, Team::Bills, Team::Amerks};
+  const TeamList sabresFirst = {Team::Sabres, Team::Bills, Team::Amerks};
   TEST_ASSERT_EQUAL(3, buildLivePlaylist(q, sabresFirst, ms, cursor, f, out));
   TEST_ASSERT_EQUAL((int)Team::Bills, (int)f);
   assertCard(CardKind::Live, Team::Bills, LIVE3_F_MS, out[0], "F bills 16");
@@ -6435,7 +6462,7 @@ void test_live_stale_counts_as_break_for_featuring() {
   Director d;
   Card c = d.tick(q, DEF_ORDER, sat(19, 30), ms);
   assertCard(CardKind::Live, Team::Amerks, LIVE2_F_MS, c, "amerks F while fresh");
-  const int sabresOnly = 1 << (int)Team::Sabres;
+  const uint64_t sabresOnly = teamBit(Team::Sabres);
   for (int i = 0; i < 40 && d.featured() == Team::Amerks; i++)
     c = nextLiveCard(d, q, j, sat(19, 30), ms, DEF_ORDER, sabresOnly);
   TEST_ASSERT_TRUE(q.view(Team::Amerks).stale);
@@ -6520,7 +6547,7 @@ void test_live_amerks_home_atgame_never_slotted() {
   HockeyState &a = setHockey(k, Team::Amerks, GameState::In, false, 0);
   a.usScore = 2;
   a.oppScore = 1;
-  k.freshMs[(int)Team::Amerks] = ms;
+  freshOf(k, Team::Amerks) = ms;
   setLiveHockey(k, Team::Sabres, false, ms);
   setBills(k, GameState::Pre, sun(13));
   PhaseTracker p;
@@ -6606,7 +6633,7 @@ static EventEnd goalEnd(Team t, uint32_t endMs) {
   EventEnd e;
   e.valid = true;
   e.team = t;
-  e.anim = t == Team::Sabres ? AnimId::GoalSabres : AnimId::GoalAmerks;
+  e.anim = AnimId::HockeyGoal;
   e.featured = true;
   e.endMs = endMs;
   return e;
@@ -6669,7 +6696,7 @@ void test_card_hockey_live_scorer_window_30s() {
   TEST_ASSERT_FALSE(r.alt.scorer(Team::Amerks, 10000));
   TEST_ASSERT_FALSE(r.alt.scorer(Team::Bills, 10000));
   r.draw(CardKind::Live, Team::Sabres, 10000);   // 10000 % 6000 = 4000: the alt half
-  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", catalog(Team::Sabres).text);
   assertSameFrame(r.want, r.got, "scorer in the alt half");
   r.draw(CardKind::Live, Team::Sabres, 12000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Clock, "", 0);
@@ -6689,10 +6716,10 @@ void test_card_hockey_live_scorer_window_30s() {
   assertSameFrame(r.want, r.got, "pp on an odd cycle too");
   r.s.pp = PpSide::None;   // PP over, still inside the scorer window: the scorer is back
   r.draw(CardKind::Live, Team::Sabres, 202000);
-  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", catalog(Team::Sabres).text);
   assertSameFrame(r.want, r.got, "scorer after the pp");
   EventEnd win = goalEnd(Team::Amerks, 300000);
-  win.anim = AnimId::WinAmerks;
+  win.anim = AnimId::HockeyWin;
   r.alt.update(r.k, win, 300000);
   TEST_ASSERT_FALSE(r.alt.scorer(Team::Amerks, 300000));
 }
@@ -6721,7 +6748,7 @@ void test_card_hockey_live_rotates_pp_scorer_sog() {
   // PP over inside the scorer window: the scorer and SOG alternate.
   r.s.pp = PpSide::None;
   r.draw(CardKind::Live, Team::Sabres, 4 * 6000 + 5000);
-  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  hkLive(r.want, Team::Sabres, r.s, HkLine::Alt, "THOMPSON", catalog(Team::Sabres).text);
   assertSameFrame(r.want, r.got, "scorer+sog even");
   r.draw(CardKind::Live, Team::Sabres, 5 * 6000 + 5000);
   hkLive(r.want, Team::Sabres, r.s, HkLine::Sog, "", 0);
@@ -6856,7 +6883,7 @@ void test_card_amerks_alternate_never_sog() {
   r.alt.update(r.k, goalEnd(Team::Amerks, 10000), 10000);   // scorer window 10000..40000: scorer takes the alt half
   for (uint32_t cycle = 2; cycle < 6; cycle++) {
     r.draw(CardKind::Live, cycle * 6000 + 5000);
-    hkLive(r.want, Team::Amerks, r.s, HkLine::Alt, "ROSEN", teamStyle(Team::Amerks).lettering);
+    hkLive(r.want, Team::Amerks, r.s, HkLine::Alt, "ROSEN", catalog(Team::Amerks).text);
     assertSameFrame(r.want, r.got, "scorer every cycle (no SOG to alternate with)");
     r.draw(CardKind::Live, cycle * 6000 + 1000);
     hkLive(r.want, Team::Amerks, r.s, HkLine::Clock, "", 0);
@@ -7284,10 +7311,10 @@ void test_card_hockey_today_gameday_step() {
 void test_card_bills_peek_no_down_line_rails_on() {
   static CardRig r;
   setBills(r.k, GameState::In, 0);
-  r.k.b.bills = redzoneState();
+  BILLS(r.k.b) = redzoneState();
   r.k.freshMs[0] = 1000;
   r.p.update(r.k, sat(19), 1000);
-  const BillsState &s = r.k.b.bills;
+  const BillsState &s = BILLS(r.k.b);
   for (uint32_t ms : {0u, 700u, 3000u, 4500u, 5900u}) {
     r.draw(CardKind::Peek, Team::Bills, ms);
     screenLive(r.want, s, false);
@@ -7296,15 +7323,15 @@ void test_card_bills_peek_no_down_line_rails_on() {
   // Rails are on (the red-zone rails are lit at x0/x63).
   TEST_ASSERT_TRUE(r.got.get(0, 15) != 0);
   // Break: halftime. Stale: screenLiveStale.
-  strcpy(r.k.b.bills.q, "HALF");
+  strcpy(BILLS(r.k.b).q, "HALF");
   r.p.update(r.k, sat(19), 1000);
   r.draw(CardKind::Peek, Team::Bills, 0);
-  screenHalftime(r.want, r.k.b.bills);
+  screenHalftime(r.want, BILLS(r.k.b));
   assertSameFrame(r.want, r.got, "halftime peek");
-  strcpy(r.k.b.bills.q, "Q3");
+  strcpy(BILLS(r.k.b).q, "Q3");
   r.p.update(r.k, sat(19), 1000 + LIVE_STALE_MS + 1);
   r.draw(CardKind::Peek, Team::Bills, 0);
-  screenLiveStale(r.want, r.k.b.bills);
+  screenLiveStale(r.want, BILLS(r.k.b));
   assertSameFrame(r.want, r.got, "stale peek");
 }
 
@@ -7313,7 +7340,7 @@ void test_card_bills_live_matches_choose_screen() {
   const BillsState states[2] = {mockState(), redzoneState()};
   for (const BillsState &st : states) {
     setBills(r.k, GameState::In, 0);
-    r.k.b.bills = st;
+    BILLS(r.k.b) = st;
     r.k.freshMs[0] = 1000;
     r.p.update(r.k, sat(19), 1000);
     for (uint32_t ms = 0; ms < 13000; ms += 350) {
@@ -7327,16 +7354,16 @@ void test_card_bills_live_matches_choose_screen() {
     }
   }
   // Stale and halftime follow the selector too.
-  r.k.b.bills = mockState();
-  strcpy(r.k.b.bills.q, "HALF");
+  BILLS(r.k.b) = mockState();
+  strcpy(BILLS(r.k.b).q, "HALF");
   r.p.update(r.k, sat(19), 1000);
   r.draw(CardKind::Live, Team::Bills, 0);
-  screenHalftime(r.want, r.k.b.bills);
+  screenHalftime(r.want, BILLS(r.k.b));
   assertSameFrame(r.want, r.got, "halftime");
-  strcpy(r.k.b.bills.q, "Q3");
+  strcpy(BILLS(r.k.b).q, "Q3");
   r.p.update(r.k, sat(19), 1000 + LIVE_STALE_MS + 1);
   r.draw(CardKind::Live, Team::Bills, 0);
-  screenLiveStale(r.want, r.k.b.bills);
+  screenLiveStale(r.want, BILLS(r.k.b));
   assertSameFrame(r.want, r.got, "stale");
 }
 
@@ -7344,13 +7371,13 @@ void test_card_bills_final_today_next() {
   static CardRig r;
   BillsState s = mockState();
   s.state = GameState::Post;
-  r.k.b.bills = s;
+  BILLS(r.k.b) = s;
   r.draw(CardKind::Final, Team::Bills, 0);
   screenFinal(r.want, s);
   assertSameFrame(r.want, r.got, "final");
 
   s = idleMock();
-  r.k.b.bills = s;
+  BILLS(r.k.b) = s;
   const int64_t now = s.nextKickoff - 3 * 3600 - 17;
   renderCard(r.got, mkCard(CardKind::Today, Team::Bills), r.k, r.p, r.alt, now, 0);
   screenGameDay(r.want, s, 3 * 3600 + 17);
@@ -7394,21 +7421,21 @@ void test_scorer_line_rule_shared() {
   HockeyState s = hkGoalTailState(Team::Sabres);
   TEST_ASSERT_TRUE(hkScorerLine(Team::Sabres, s, a, sizeof a, color));
   TEST_ASSERT_EQUAL_STRING("THOMPSON", a);
-  TEST_ASSERT_EQUAL_UINT32(teamStyle(Team::Sabres).lettering, color);
+  TEST_ASSERT_EQUAL_UINT32(catalog(Team::Sabres).text, color);
   TEST_ASSERT_TRUE(hkScorerText(s.who, b, sizeof b));
   TEST_ASSERT_EQUAL_STRING(b, a);
   // Hyphen fallback and the no-fit / empty cases match hkScorerText.
   snprintf(s.who, sizeof s.who, "Smith-Pelly-Bo");
   TEST_ASSERT_EQUAL((int)hkScorerText(s.who, b, sizeof b), (int)hkScorerLine(Team::Amerks, s, a, sizeof a, color));
   TEST_ASSERT_EQUAL_STRING(b, a);
-  TEST_ASSERT_EQUAL_UINT32(teamStyle(Team::Amerks).lettering, color);
+  TEST_ASSERT_EQUAL_UINT32(catalog(Team::Amerks).text, color);
   s.who[0] = 0;
   TEST_ASSERT_FALSE(hkScorerLine(Team::Sabres, s, a, sizeof a, color));
   // The animation tail draws exactly that line (and the clock line when it is false).
   static Frame tail, direct;
   s = hkGoalTailState(Team::Sabres);
-  renderHockeyAnimTail(tail, AnimId::GoalSabres, Team::Sabres, s);
-  hkLive(direct, Team::Sabres, s, HkLine::Alt, "THOMPSON", teamStyle(Team::Sabres).lettering);
+  renderHockeyAnimTail(tail, AnimId::HockeyGoal, Team::Sabres, s);
+  hkLive(direct, Team::Sabres, s, HkLine::Alt, "THOMPSON", catalog(Team::Sabres).text);
   assertSameFrame(direct, tail, "tail");
   // The alternate uses it too: the Alt half of a live card equals the tail frame.
   static CardRig r;
@@ -7426,6 +7453,7 @@ struct EveSeg {
   uint32_t lenMs;      // how long it stayed (to the next segment or the scene end)
   AnimId anim;         // != None: an animation
   bool animFeatured;
+  Team animTeam;
   Card card;           // anim == None: the card (or the R6 hold peek)
 };
 
@@ -7449,10 +7477,10 @@ struct EveningRig {
     eveningBoard(scene, k);
     eveningStamp(k, ms, now);
     p.update(k, now, ms);
-    const Card card = d.tick(p, k.b.order, now, ms);
-    uint8_t mask = 0;
+    const Card card = d.tick(p, k.b.list(), now, ms);
+    uint64_t mask = 0;
     for (int i = 0; i < 3; i++)
-      if (d.isFeatured((Team)i)) mask |= (uint8_t)(1 << i);
+      if (d.isFeatured(THREE.t[i])) mask |= teamBit(THREE.t[i]);
     const bool wasActive = q.active();
     const AnimId wasAnim = q.currentAnim();
     q.onBoard(k, mask, ms, true);
@@ -7465,10 +7493,11 @@ struct EveningRig {
     alt.update(k, end, ms);
     brightness = brightnessForEpoch(now, p.liveEarly(now));
 
-    EveSeg s = {scene, el, 0, AnimId::None, false, Card()};
+    EveSeg s = {scene, el, 0, AnimId::None, false, Team::None, Card()};
     if (q.active()) {
       s.anim = q.currentAnim();
       s.animFeatured = (mask >> (int)q.currentTeam()) & 1;
+      s.animTeam = q.currentTeam();
     } else if (holding) {
       s.card.kind = CardKind::Peek;
       s.card.team = holdTeam;
@@ -7514,10 +7543,11 @@ static void assertSeg(const EveSeg &s, CardKind kind, Team team, uint32_t dwell,
   }
 }
 
-static void assertAnimSeg(const EveSeg &s, AnimId anim, bool featured, uint32_t len, const char *msg) {
+static void assertAnimSeg(const EveSeg &s, AnimId anim, Team team, bool featured, uint32_t len, const char *msg) {
   char m[96];
   snprintf(m, sizeof m, "%s: scene %s at %ums", msg, eveningScene(s.scene).name, (unsigned)s.startEl);
   TEST_ASSERT_EQUAL_MESSAGE((int)anim, (int)s.anim, m);
+  TEST_ASSERT_EQUAL_MESSAGE((int)team, (int)s.animTeam, m);
   TEST_ASSERT_EQUAL_MESSAGE((int)featured, (int)s.animFeatured, m);
   // The queue ends an animation on the first tick at or past its total: within one 100 ms tick.
   TEST_ASSERT_UINT32_WITHIN_MESSAGE(100, len, s.lenMs, m);
@@ -7547,12 +7577,12 @@ void test_evening_scene_table_and_synthetic_time() {
     eveningStamp(k, 12345, 777);
     TEST_ASSERT_EQUAL_INT64(777, k.b.ts);
     for (int t = 0; t < 3; t++) TEST_ASSERT_EQUAL_UINT32(12345, k.freshMs[t]);
-    TEST_ASSERT_TRUE(k.b.bills.valid && k.b.sabres.valid && k.b.roc.valid);
-    TEST_ASSERT_EQUAL_STRING("", k.b.roc.eventId);
-    TEST_ASSERT_EQUAL_STRING("", k.b.bills.eventId);
-    if (i < 4) TEST_ASSERT_EQUAL_STRING("", k.b.sabres.eventId);
-    else if (i < 6) TEST_ASSERT_EQUAL_STRING("GOAL", k.b.sabres.eventType);
-    else TEST_ASSERT_EQUAL_STRING("WIN", k.b.sabres.eventType);
+    TEST_ASSERT_TRUE(BILLS(k.b).valid && SABRES(k.b).valid && AMERKS(k.b).valid);
+    TEST_ASSERT_EQUAL_STRING("", AMERKS(k.b).eventId);
+    TEST_ASSERT_EQUAL_STRING("", BILLS(k.b).eventId);
+    if (i < 4) TEST_ASSERT_EQUAL_STRING("", SABRES(k.b).eventId);
+    else if (i < 6) TEST_ASSERT_EQUAL_STRING("GOAL", SABRES(k.b).eventType);
+    else TEST_ASSERT_EQUAL_STRING("WIN", SABRES(k.b).eventType);
   }
   eveningStamp(k, 0, 1);
   TEST_ASSERT_EQUAL_UINT32(1, k.freshMs[1]);   // 0 means never fresh
@@ -7587,7 +7617,7 @@ void test_evening_8_8_card_sequence() {
   assertSeg(r.segs[i + 2], CardKind::Live, Team::Amerks, LIVE2_F_MS, 0, "705 amerks again");
   // 7:20: SABRES GOAL (Sabres not featured: 5 s tail), then the Amerks card.
   i = r.first(4);
-  assertAnimSeg(r.segs[i], AnimId::GoalSabres, false, animTotalMs(*animFor(AnimId::GoalSabres), HK_GOAL_TAIL_UNFEATURED_MS),
+  assertAnimSeg(r.segs[i], AnimId::HockeyGoal, Team::Sabres, false, animTotalMs(*animFor(AnimId::HockeyGoal, Team::Sabres), HK_GOAL_TAIL_UNFEATURED_MS),
                 "720 goal");
   assertSeg(r.segs[i + 1], CardKind::Live, Team::Amerks, LIVE2_F_MS, 0, "720 back to amerks");
   TEST_ASSERT_EQUAL(i + 2, r.first(5));
@@ -7595,10 +7625,10 @@ void test_evening_8_8_card_sequence() {
   i = r.first(5);
   assertSeg(r.segs[i], CardKind::Live, Team::Sabres, LIVE2_F_MS, LIVE2_F_MS, "745 sabres");
   assertSeg(r.segs[i + 1], CardKind::Peek, Team::Amerks, LIVE2_PEEK_MS, LIVE2_PEEK_MS, "745 amerks peek");
-  TEST_ASSERT_TRUE(r.k.b.roc.valid);
+  TEST_ASSERT_TRUE(AMERKS(r.k.b).valid);
   // 9:40: SABRES WIN (full animation, final tail), then Amerks 20, Sabres final 8 in the peek slot.
   i = r.first(6);
-  assertAnimSeg(r.segs[i], AnimId::WinSabres, false, animTotalMs(*animFor(AnimId::WinSabres)), "940 win");
+  assertAnimSeg(r.segs[i], AnimId::HockeyWin, Team::Sabres, false, animTotalMs(*animFor(AnimId::HockeyWin, Team::Sabres)), "940 win");
   assertSeg(r.segs[i + 1], CardKind::Live, Team::Amerks, LIVE2_F_MS, LIVE2_F_MS, "940 amerks", 100);
   assertSeg(r.segs[i + 2], CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, 0, "940 sabres final peek");
   // 9:50: Amerks final alone: a loss holds 20 min (no endTs in the scenes: from the change seen at 9:50), so it is
@@ -7630,14 +7660,14 @@ void test_evening_8_8_card_sequence() {
 void test_evening_prime_for_scene_step() {
   static EveningRig r;
   r = EveningRig();
-  eveningPrime(6, r.p, r.q, r.alt);   // 9:40: the goal id is handled, the WIN is new
+  eveningPrime(6, r.p, r.q, r.alt, r.k);   // 9:40: the goal id is handled, the WIN is new
   r.play(6, 7);
-  assertAnimSeg(r.segs[0], AnimId::WinSabres, false, animTotalMs(*animFor(AnimId::WinSabres)), "p 940 win");
+  assertAnimSeg(r.segs[0], AnimId::HockeyWin, Team::Sabres, false, animTotalMs(*animFor(AnimId::HockeyWin, Team::Sabres)), "p 940 win");
   assertSeg(r.segs[1], CardKind::Live, Team::Amerks, LIVE2_F_MS, LIVE2_F_MS, "p 940 amerks", 100);
   assertSeg(r.segs[2], CardKind::Final, Team::Sabres, LIVE2_PEEK_MS, 0, "p 940 sabres final");
   TEST_ASSERT_EQUAL(1, r.animStarts);
   r = EveningRig();
-  eveningPrime(7, r.p, r.q, r.alt);   // 9:50: the WIN is handled; the Amerks go post here, so their final is held
+  eveningPrime(7, r.p, r.q, r.alt, r.k);   // 9:50: the WIN is handled; the Amerks go post here, so their final is held
   r.play(7, 9);
   assertSeg(r.segs[0], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 20000, "p 950 held");
   assertSeg(r.segs[1], CardKind::Final, Team::Amerks, HOLD_LOSS_MS, 45000, "p 953 still held");
@@ -7675,13 +7705,12 @@ void test_director_first_tick_on_first_board() {
 void test_unfeatured_hold_then_restart_at_featured() {
   static KeptBoard k;
   k = KeptBoard();
-  k.b.bills = mockState();   // Bills in play, no event yet
-  k.b.billsOk = true;
+  BILLS(k.b) = mockState();   // Bills in play, no event yet
   setLiveHockey(k, Team::Amerks, false, 1000);
   PhaseTracker p;
   Director d;
   EventQueue q(nullptr);
-  q.begin();
+  q.begin(THREE);
   UnfeaturedRestart gate;
   const int64_t now = sat(19, 30);
   uint32_t ms = 1000;
@@ -7689,15 +7718,15 @@ void test_unfeatured_hold_then_restart_at_featured() {
   Card c;
   for (; ms < 60000; ms += 100) {
     if (ms == 3000) {   // the FG lands 2 s into the Amerks F card (its 20 s run far from over)
-      k.b.bills = evState("F1", "FG");
+      BILLS(k.b) = evState("F1", "FG");
       fgStart = ms;
     }
-    k.freshMs[(int)Team::Bills] = k.freshMs[(int)Team::Amerks] = ms;
+    freshOf(k, Team::Bills) = freshOf(k, Team::Amerks) = ms;
     p.update(k, now, ms);
     c = d.tick(p, DEF_ORDER, now, ms);
-    uint8_t mask = 0;
+    uint64_t mask = 0;
     for (int i = 0; i < 3; i++)
-      if (d.isFeatured((Team)i)) mask |= (uint8_t)(1 << i);
+      if (d.isFeatured(THREE.t[i])) mask |= teamBit(THREE.t[i]);
     q.onBoard(k, mask, ms, false);
     q.update(mask, ms);
     Team holdTeam = Team::Amerks;
@@ -7836,12 +7865,12 @@ void test_final_win_replay_id_and_live_board() {
 void test_parse_end_ts() {
   BoardState b = parseLit(
       R"({"bills":{"state":"post","endTs":1796614800},"sabres":{"state":"post","endTs":1796610000},"roc":{"state":"post"}})");
-  TEST_ASSERT_EQUAL_INT64(1796614800, b.bills.endTs);
-  TEST_ASSERT_EQUAL_INT64(1796610000, b.sabres.endTs);
-  TEST_ASSERT_EQUAL_INT64(0, b.roc.endTs);   // missing (older relay)
+  TEST_ASSERT_EQUAL_INT64(1796614800, BILLS(b).endTs);
+  TEST_ASSERT_EQUAL_INT64(1796610000, SABRES(b).endTs);
+  TEST_ASSERT_EQUAL_INT64(0, AMERKS(b).endTs);   // missing (older relay)
   BoardState c = parseLit(R"({"bills":{"state":"post","endTs":"x"},"sabres":{"state":"post","endTs":-5}})");
-  TEST_ASSERT_EQUAL_INT64(0, c.bills.endTs);
-  TEST_ASSERT_EQUAL_INT64(0, c.sabres.endTs);
+  TEST_ASSERT_EQUAL_INT64(0, BILLS(c).endTs);
+  TEST_ASSERT_EQUAL_INT64(0, SABRES(c).endTs);
 }
 
 // A Sabres final ending at `end` (relay endTs), won or lost.
@@ -7887,9 +7916,9 @@ void test_phase_hold_from_endts_loss_and_win() {
   // Bills: the same rule from its own endTs
   KeptBoard b;
   setBills(b, GameState::Post, sun(13) + 7 * 86400, "FINAL");
-  b.b.bills.bufScore = 24;
-  b.b.bills.oppScore = 10;
-  b.b.bills.endTs = end;
+  BILLS(b.b).bufScore = 24;
+  BILLS(b.b).oppScore = 10;
+  BILLS(b.b).endTs = end;
   PhaseTracker r;
   r.update(b, end + FINAL_HOLD_LOSS_S, 1000);
   TEST_ASSERT_TRUE(r.view(Team::Bills).held);   // a win: 45 min
@@ -7933,7 +7962,7 @@ void test_director_live_preempts_hold_then_resumes() {
   // 5 min in, the Bills kick off: the hold is cut at once (not at the end of its 19 min dwell)
   setBills(k, GameState::In, 0, "Q1");
   ms += 240000;
-  k.freshMs[(int)Team::Bills] = ms;
+  freshOf(k, Team::Bills) = ms;
   p.update(k, end + 300, ms);
   c = d.tick(p, DEF_ORDER, end + 300, ms);
   TEST_ASSERT_TRUE(d.liveMode());
@@ -7980,7 +8009,7 @@ void test_live_final_with_endts_takes_peek_slot_not_hold() {
 void test_queue_win_replay_recorded_while_live() {
   FakeStore st;
   EventQueue q(&st);
-  q.begin();
+  q.begin(THREE);
   BillsState pre = mockState();
   pre.state = GameState::Pre;
   HockeyState fin = hkEv("2026020481-final", "WIN");
@@ -7990,21 +8019,23 @@ void test_queue_win_replay_recorded_while_live() {
   // the first WIN plays even with a live game (as before: 8.3 WIN animation, then the peek slot)
   BillsState live = mockState();   // Bills "in"
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(live, fin, none), M_BILLS, 1000, false));
-  TEST_ASSERT_EQUAL(AnimId::WinSabres, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::HockeyWin, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Sabres);
   q.stop();
   // +15 min, the Bills still live: r1 is recorded (persisted), never played
   HockeyState r1 = fin;
   snprintf(r1.eventId, sizeof r1.eventId, "%s", "2026020481-final-r1");
   TEST_ASSERT_EQUAL(EventDecision::Recorded, q.onBoard(board3(live, r1, none), M_BILLS, 2000, false));
   TEST_ASSERT_FALSE(q.active());
-  TEST_ASSERT_EQUAL_STRING("2026020481-final-r1", st.id[(int)Team::Sabres]);
+  TEST_ASSERT_EQUAL_STRING("2026020481-final-r1", st.id[Team::Sabres]);
   // the Bills game ends: r1 does not come back (already recorded)
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(pre, r1, none), M_SABRES, 3000, false));
   // +30 min, nothing live: r2 plays, once
   HockeyState r2 = fin;
   snprintf(r2.eventId, sizeof r2.eventId, "%s", "2026020481-final-r2");
   TEST_ASSERT_EQUAL(EventDecision::Started, q.onBoard(board3(pre, r2, none), M_SABRES, 4000, false));
-  TEST_ASSERT_EQUAL(AnimId::WinSabres, q.currentAnim());
+  TEST_ASSERT_EQUAL(AnimId::HockeyWin, q.currentAnim());
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Sabres);
   q.stop();
   TEST_ASSERT_EQUAL(EventDecision::Ignored, q.onBoard(board3(pre, r2, none), M_SABRES, 5000, false));
   // an Amerks home game in progress (ATGAME) is not live: a replay plays
@@ -8292,7 +8323,7 @@ int main() {
   RUN_TEST(test_clock_bills_matches_offseason);
   RUN_TEST(test_hk_final_line_fit_rule);
   RUN_TEST(test_hk_next_edges);
-  RUN_TEST(test_mock_query_shape);
+  RUN_TEST(test_board_url_shape);
   RUN_TEST(test_mock_query_parser);
   RUN_TEST(test_test_screen_timeout);
   RUN_TEST(test_hk_anims_match_gifs);

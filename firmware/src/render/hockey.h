@@ -1,16 +1,16 @@
 #pragma once
-// Hockey live-family screens (Sabres / Amerks), ported pixel-exactly from tools/mockups/hockey.py
+// Hockey screens for every hockey team in the catalog, ported pixel-exactly from tools/mockups/hockey.py
 // (hk_header, hk_scores, hk_live, hk_intermission, hk_shootout). SPEC sections 5.1-5.2.
 // Portable C++: no Arduino headers. Every screen function clears the frame first.
 #include <stddef.h>
 #include <stdint.h>
 
 #include "../model/hockey_state.h"
-#include "../model/team_style.h"
+#include "../model/team_map.h"
 #include "frame.h"
 
 // Status line (y24-31) of the live family.
-//   Clock    period (YELLOW, x1) + clock (WHITE, right edge x62); shootout group when s.per is "SO". Team Amerks: the
+//   Clock    period (YELLOW, x1) + clock (WHITE, right edge x62); shootout group when s.per is "SO". An AHL team: the
 //            period only (the HockeyTech clock moves only at whistles, SPEC 5.2)
 //   Alt      `alt` centered in `altColor` (PP/PK text, scorer, "SEA GOAL"); empty alt falls back to Clock
 //   End      "END 1ST" YELLOW centered (intermission)
@@ -83,8 +83,8 @@ void hkFinal(Frame &f, Team t, const HockeyState &s, HkFinalLine line);
 // Next-game bottom line (y24): Day = s.nextDay WHITE, Time = s.nextTime YELLOW, HomeAway = "HOME"/"AWAY" WHITE,
 // GameDay = "GAME DAY" YELLOW.
 enum class HkNextLine : uint8_t { Day, Time, HomeAway, GameDay };
-// Split header (x0-20 team / x21-63 opponent from s.nextAbbr / s.nextBg), "AT"/"VS" label centered on x42 (prefix
-// dropped when the label is wider than 41 px), the Bills countdown (drawCountdown) from s.nextStart - now at y11-22
+// Split header (x0-20 team, wider when our abbreviation needs it / the rest the opponent from s.nextAbbr / s.nextBg), "AT"/"VS"
+// label centered in the opponent's part (prefix dropped when the label does not fit), the Bills countdown (drawCountdown) from s.nextStart - now at y11-22
 // (negative clamps to 0:00:00; nextStart 0 = unknown: no countdown), and the bottom line.
 void hkNext(Frame &f, Team t, const HockeyState &s, int64_t now, HkNextLine line);
 
@@ -92,5 +92,6 @@ void hkNext(Frame &f, Team t, const HockeyState &s, int64_t now, HkNextLine line
 // s.home), "HOME GAME" / "AWAY GAME" WHITE y12 and "UNDERWAY" YELLOW y22.
 void hkAtGame(Frame &f, Team t, const HockeyState &s);
 
-// Clock card: "GO <WORD>" over the team divider and the local 12-hour time. Bills delegates to screenOffseason.
+// Clock card: "GO <NAME>" over the team's stripes and the local 12-hour time. The Bills keep screenOffseason; Team::None
+// (a board without teams) gives "SPORTS" over "BOARD" and the time.
 void hkClockCard(Frame &f, Team t, int hour24, int minute);

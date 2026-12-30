@@ -9,13 +9,15 @@
 #include "../render/screens.h"
 #include "bills_state.h"
 #include "hockey_state.h"
+#include "team_map.h"
 
 // event.type + optional event.kind -> animation. PAT -> ExtraPoint, 2PT -> TwoPoint. TAKEAWAY: kind INT -> "PICKED OFF", FUMBLE -> "FUMBLE",
 // missing/unknown kind -> generic "TAKEAWAY". AnimId::None for unknown types.
 AnimId animForEvent(const char *type, const char *kind);
 // Serial `a <type>`: td | pat | 2pt | fg | safety | int | fumble | take | win. AnimId::None if unknown.
 AnimId animForCommand(const char *arg);
-const Anim *animFor(AnimId id);   // nullptr for None
+// nullptr for None, and for a hockey id without a hockey team. The Bills ids do not need the team.
+const Anim *animFor(AnimId id, Team t = Team::None);
 // PAT / 2PT event ids are the TD play id + "-pat" / "-2pt" (SPEC 7.1.1). Writes that TD id into `out` and returns true
 // for such an id; false (out = "") otherwise.
 bool patTdId(const char *id, char *out, size_t n);
@@ -30,8 +32,8 @@ const char *takeawayWord(const char *kind);
 // touchdown (the new score), the final screen for bills_win. Falls back to the normal screen choice.
 void renderAnimTail(Frame &f, AnimTail tail, const BillsState &s, const SelectInput &in);
 
-// Hockey event.type -> animation for that team: GOAL -> Goal{Team}, WIN -> Win{Team}; None otherwise (and for
-// Team::Bills, whose events go through animForEvent).
+// Hockey event.type -> animation: GOAL -> HockeyGoal, WIN -> HockeyWin; None otherwise, and for a team that does not play
+// hockey (Bills events go through animForEvent).
 AnimId animForHockey(Team t, const char *eventType);
 
 // Draws the dynamic last frame of a hockey animation from the current state. Goal: the live screen with the new
@@ -40,14 +42,12 @@ AnimId animForHockey(Team t, const char *eventType);
 // Leaves `f` untouched for non-hockey ids.
 void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s);
 
-// The team an animation belongs to: Sabres / Amerks for the hockey ids, Bills for the rest (and None).
-Team teamForAnim(AnimId id);
-
 struct AnimPos {
   bool active = false;
   bool tail = false;        // in the dynamic last frame: renderAnimTail() / renderHockeyAnimTail()
   int frame = -1;           // baked frame index when !tail
   AnimId anim = AnimId::None;
+  Team team = Team::None;   // whose animation it is
 };
 
 // Draws the current position of an animation into `f`: the baked frame (blank if corrupt), or its dynamic last

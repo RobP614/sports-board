@@ -369,16 +369,16 @@ static CheckResult runCheck(bool force, bool manual, bool updateNow = false) {
     }
   }
 
-  static KeptBoard k;   // static: keeps the three-team copy off the OTA task stack (only this task calls it)
-  bool mock = false;
-  const bool have = relayGetBoard(k, &mock);
+  const int64_t clock = netClockPlausible() ? (int64_t)time(nullptr) : 0;
+  const RelayGate gate = relayGate(clock);
   OtaContext c;
   c.currentVersion = FW_VERSION;
   c.failedAttempts = otaAttemptCount(nvsGetAttempts(), m.version);
-  c.haveState = have && !mock;   // a ?mock= fixture is not real game state
+  c.haveState = gate.have && !gate.mock;   // a ?mock= fixture is not real game state
   c.lastPollGood = pollGood;
-  c.now = netClockPlausible() ? (int64_t)time(nullptr) : (have ? k.b.ts : 0);
-  if (have) otaBoardSummary(k.b, c.state, c.nextKickoff, c.now);   // any team in; earliest start of all teams
+  c.now = clock ? clock : gate.ts;
+  c.state = gate.state;   // any team in; earliest start of all teams
+  c.nextKickoff = gate.nextStart;
   c.force = force;
   nc.lastPollGood = pollGood;
   const OtaVerdict v = updateNow ? otaDecideNow(m, nc) : otaDecide(m, c);

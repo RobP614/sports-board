@@ -9,7 +9,7 @@ struct Item {
   int64_t key;
 };
 
-// Insertion sort by key (ascending), stable: equal keys keep Team order.
+// Insertion sort by key (ascending), stable: equal keys keep the list order.
 void sortItems(Item *it, int n) {
   for (int i = 1; i < n; i++) {
     const Item x = it[i];
@@ -24,18 +24,18 @@ void sortItems(Item *it, int n) {
 
 // Teams in phase `ph` (and passing `want`, if given), sorted by key.
 template <typename Key, typename Want>
-int collect(const PhaseTracker &p, Phase ph, Key key, Want want, Item out[3]) {
+int collect(const PhaseTracker &p, Phase ph, Key key, Want want, Item out[MAX_TEAMS]) {
   int n = 0;
-  for (int i = 0; i < 3; i++) {
-    const TeamView &v = p.view((Team)i);
-    if (v.phase == ph && want(v)) out[n++] = {(Team)i, key(v)};
+  for (Team t : p.teams()) {
+    const TeamView &v = p.view(t);
+    if (v.phase == ph && want(v)) out[n++] = {t, key(v)};
   }
   sortItems(out, n);
   return n;
 }
 
-int append(Card out[8], int n, const Item *it, int m, CardKind kind, uint32_t dwell) {
-  for (int i = 0; i < m && n < 8; i++) {
+int append(Card out[MAX_CARDS], int n, const Item *it, int m, CardKind kind, uint32_t dwell) {
+  for (int i = 0; i < m && n < MAX_CARDS; i++) {
     out[n].kind = kind;
     out[n].team = it[i].team;
     out[n].dwellMs = dwell;
@@ -51,15 +51,16 @@ bool isBreakOther(const Card &c, const PhaseTracker &p) {
   return c.kind == CardKind::Final && !p.view(c.team).peek;
 }
 
-Team nextTeam(Team t) { return (Team)(((int)t + 1) % 3); }
+// The team after `t` in the list; the first one when `t` is not in it, None when the list is empty.
+Team nextTeam(const TeamList &l, Team t) { return l.n ? l.t[(l.indexOf(t) + 1) % l.n] : Team::None; }
 
 }  // namespace
 
-int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[8]) {
+int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[MAX_CARDS]) {
   auto all = [](const TeamView &) { return true; };
   auto byStart = [](const TeamView &v) { return v.start; };
   auto newestFirst = [](const TeamView &v) { return -v.postSince; };
-  Item it[3];
+  Item it[MAX_TEAMS];
 
   // 1. Held final, nothing live: that card alone for the hold time left (8.5).
   if (!p.anyLive()) {
@@ -91,50 +92,38 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
   return n + 1;
 }
 
-int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs, int &othersCursor, Team &featured,
-                      Card out[8]) {
+int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t nowMs, int &othersCursor, Team &featured,
+                      Card out[MAX_CARDS]) {
   (void)nowMs;   // the peek window comes from the tracker's latest update
-  // The relay order, made a full permutation (a missing or repeated team is filled in Team order).
-  Team ord[3];
-  int no = 0;
-  bool seen[3] = {false, false, false};
-  for (int i = 0; i < 3; i++) {
-    const int t = (int)order[i];
-    if (t >= 0 && t < 3 && !seen[t]) {
-      seen[t] = true;
-      ord[no++] = (Team)t;
-    }
-  }
-  for (int t = 0; t < 3; t++)
-    if (!seen[t]) ord[no++] = (Team)t;
-
   auto inPlay = [&p](Team t) {
     const TeamView &v = p.view(t);
     return v.phase == Phase::Live && !v.brk && !v.stale;   // stale counts as a break (8.1)
   };
+  auto isLive = [&p](Team t) { return p.view(t).phase == Phase::Live; };
+  auto first = [&order](auto want) {
+    for (Team t : order)
+      if (want(t)) return t;
+    return Team::None;
+  };
   // F: first live in play in order, else first live in order. ATGAME is not LIVE (R5), so it never qualifies.
-  int fi = -1;
-  for (int i = 0; i < 3 && fi < 0; i++)
-    if (inPlay(ord[i])) fi = i;
-  for (int i = 0; i < 3 && fi < 0; i++)
-    if (p.view(ord[i]).phase == Phase::Live) fi = i;
-  if (fi < 0) return 0;
-  const Team F = ord[fi];
+  Team F = first(inPlay);
+  if (F == Team::None) F = first(isLive);
+  if (F == Team::None) return 0;
   featured = F;
 
   // Participants after F: the other live teams in order, then finals in their peek window (8.3 final in the peek slot).
-  Team rest[2];
-  bool restFinal[2];
+  Team rest[MAX_TEAMS];
+  bool restFinal[MAX_TEAMS];
   int nr = 0;
-  for (int i = 0; i < 3; i++)
-    if (ord[i] != F && p.view(ord[i]).phase == Phase::Live) {
-      rest[nr] = ord[i];
+  for (Team t : order)
+    if (t != F && isLive(t)) {
+      rest[nr] = t;
       restFinal[nr++] = false;
     }
-  for (int i = 0; i < 3; i++) {
-    const TeamView &v = p.view(ord[i]);
+  for (Team t : order) {
+    const TeamView &v = p.view(t);
     if (v.phase == Phase::Final && v.peek) {
-      rest[nr] = ord[i];
+      rest[nr] = t;
       restFinal[nr++] = true;
     }
   }
@@ -148,9 +137,9 @@ int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs
     // F in a break: one other card per cycle - other teams' Finals (newest first), Today, Next (soonest first).
     // F itself is LIVE, so it is never among them; AtGame and the clock are never "other" cards.
     auto all = [](const TeamView &) { return true; };
-    Item it[3];
-    Item others[3];
-    CardKind kinds[3];
+    Item it[MAX_TEAMS];
+    Item others[MAX_TEAMS];
+    CardKind kinds[MAX_TEAMS];
     int m = 0;
     auto add = [&](int cnt, CardKind kind) {
       for (int i = 0; i < cnt; i++) {
@@ -172,13 +161,14 @@ int buildLivePlaylist(const PhaseTracker &p, const Team order[3], uint32_t nowMs
     return 2;
   }
 
-  out[0].dwellMs = nr == 1 ? LIVE2_F_MS : LIVE3_F_MS;
+  out[0].dwellMs = nr == 1 ? LIVE2_F_MS : nr == 2 ? LIVE3_F_MS : LIVE4_F_MS;
   for (int i = 0; i < nr; i++) {
     Card &c = out[1 + i];
     c = Card();
     c.team = rest[i];
     c.kind = restFinal[i] ? CardKind::Final : CardKind::Peek;
     if (restFinal[i] || nr == 1) c.dwellMs = LIVE2_PEEK_MS;   // a final in the peek slot is always 8 s
+    else if (nr > 2) c.dwellMs = LIVE4_OTHER_MS;
     else c.dwellMs = i == 0 ? LIVE3_SECOND_MS : LIVE3_THIRD_MS;
   }
   return 1 + nr;
@@ -193,14 +183,14 @@ bool cardFits(const Card &c, const PhaseTracker &p) {
     case CardKind::Today: return ph == Phase::Today;
     case CardKind::AtGame: return ph == Phase::AtGame;
     case CardKind::Next: return ph == Phase::Next;
-    case CardKind::Clock: return true;
+    case CardKind::Clock: return p.teams().n ? p.teams().has(c.team) : c.team == Team::None;
     case CardKind::None: break;
   }
   return false;
 }
 
-int Director::buildPlaylist(bool live, const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs,
-                            Card out[8]) {
+int Director::buildPlaylist(bool live, const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs,
+                            Card out[MAX_CARDS]) {
   if (live) {
     const int n = buildLivePlaylist(p, order, nowMs, othersCursor_, featured_, out);
     if (n > 0) return n;
@@ -208,7 +198,7 @@ int Director::buildPlaylist(bool live, const PhaseTracker &p, const Team order[3
   return buildIdlePlaylist(p, now, clockTeam_, out);
 }
 
-const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t now, uint32_t nowMs) {
+const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs) {
   // A hold ends early when a game goes live (live wins; the hold resumes for what is left once nothing is live) or
   // when its window closed sooner than the dwell set at its start (e.g. the clock was set meanwhile).
   const bool holdOver = holding_ && (p.anyLive() || !p.view(cur_.team).held);
@@ -217,6 +207,7 @@ const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t n
   if (!boundary) return cur_;
 
   live_ = p.anyLive();
+  if (!p.teams().has(clockTeam_)) clockTeam_ = nextTeam(p.teams(), Team::None);   // first card, or the list changed
   n_ = buildPlaylist(live_, p, order, now, nowMs, list_);
 
   int next = 0;
@@ -243,7 +234,7 @@ const Card &Director::tick(const PhaseTracker &p, const Team order[3], int64_t n
   }
   const bool onlyClock = n_ == 1 && list_[0].kind == CardKind::Clock;
   if (!live_ && started_ && (wrapped || onlyClock)) {
-    clockTeam_ = nextTeam(clockTeam_);
+    clockTeam_ = nextTeam(p.teams(), clockTeam_);
     for (int i = 0; i < n_; i++)
       if (list_[i].kind == CardKind::Clock) list_[i].team = clockTeam_;
   }

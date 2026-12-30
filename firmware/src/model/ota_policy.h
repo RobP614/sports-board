@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "bills_state.h"
+#include "board_v2.h"
 
 // ---- Manifest (SPEC section 4): {"version","url","sha256"[,"now"]} ----------------------------------
 struct OtaManifest {
@@ -68,8 +68,8 @@ OtaVerdict otaDecideNow(const OtaManifest &m, const OtaNowContext &c);
 uint32_t otaNowCheckDelayMs(uint32_t random);
 
 // The OTA gate's view of the whole board (SPEC 9: no update while any game is "in" or within 3 h of a start).
-// `state` = In when any valid team block is "in", else None. `nextStart` = the earliest start still ahead among the
-// Bills nextKickoff and both hockey nextStart (valid blocks, known starts only), 0 if none. "Still ahead" keeps
+// `state` = In when any valid team block is "in", else None. `nextStart` = the earliest next start still ahead among the
+// valid blocks (known starts only), 0 if none. "Still ahead" keeps
 // otaDecide's delayed-start window: a start counts until 1 h after it (start > now - 3600). With `now` 0 (no
 // clock) every known start counts.
 void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, int64_t now = 0);

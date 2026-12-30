@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "../model/localtime.h"
-#include "../model/team_style.h"
 #include "colors.h"
 #include "config.h"
 #include "hockey.h"
@@ -12,11 +11,11 @@
 
 namespace {
 
-bool isHockey(Team t) { return t == Team::Sabres || t == Team::Amerks; }
+bool isAhl(Team t) { return isLeague(t, League::Ahl); }
 
 // Bills Live / Peek / Final / Today / Next. The selector is given inputs that never pick a system screen.
 void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, int64_t now, uint32_t ms) {
-  const BillsState &s = k.b.bills;
+  const BillsState &s = billsOf(k.b);
   SelectInput in;
   in.now = now;
   in.phaseMs = ms;
@@ -49,14 +48,14 @@ void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, i
 
 void hockeyLive(Frame &f, Team t, const HockeyState &kept, const TeamView &v, const AltTracker &alt, uint32_t ms,
                 uint32_t slotStartMs) {
-  // The Amerks' power play is inferred from the ppc counts (the relay's pp is always null for them), never with a time.
-  HockeyState amerks;
-  if (t == Team::Amerks) {
-    amerks = kept;
-    amerks.pp = alt.inferredPp(t);
-    amerks.ppClock[0] = 0;
+  // An AHL power play is inferred from the ppc counts (the relay's pp is always null for them), never with a time.
+  HockeyState ahl;
+  if (isAhl(t)) {
+    ahl = kept;
+    ahl.pp = alt.inferredPp(t);
+    ahl.ppClock[0] = 0;
   }
-  const HockeyState &s = t == Team::Amerks ? amerks : kept;
+  const HockeyState &s = isAhl(t) ? ahl : kept;
   if (v.brk) {
     HockeyState h = s;
     if (v.stale) h.clock[0] = 0;   // a frozen intermission clock is not shown: IntClock falls back to End
@@ -102,8 +101,8 @@ void hockeyLive(Frame &f, Team t, const HockeyState &kept, const TeamView &v, co
   uint32_t colors[2] = {0, 0};
   hkPpText(s, lines[0], sizeof lines[0], colors[0]);
   if (alt.scorer(t, now)) hkScorerLine(t, s, lines[1], sizeof lines[1], colors[1]);
-  // The Amerks show their shots on the status row all the time, so SOG is not in their rotation (SPEC 5.2).
-  const bool have[3] = {lines[0][0] != 0, lines[1][0] != 0, s.sogKnown && t != Team::Amerks};
+  // AHL teams show their shots on the status row all the time, so SOG is not in their rotation (SPEC 5.2).
+  const bool have[3] = {lines[0][0] != 0, lines[1][0] != 0, s.sogKnown && !isAhl(t)};
   const int pick = hkAltPick(have, ms / (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS));
   if (pick < 0 || ms % (HK_ALT_CLOCK_MS + HK_ALT_LINE_MS) < HK_ALT_CLOCK_MS) hkLive(f, t, s, HkLine::Clock, "", 0);
   else if (pick == 2) hkLive(f, t, s, HkLine::Sog, "", 0);
@@ -146,17 +145,23 @@ void hockeyNext(Frame &f, Team t, const HockeyState &s, int64_t now, uint32_t ms
   int n = 0;
   steps[n++] = today ? HkNextLine::GameDay : HkNextLine::Day;
   steps[n++] = HkNextLine::Time;
-  if (t == Team::Amerks) steps[n++] = HkNextLine::HomeAway;
+  if (isAhl(t)) steps[n++] = HkNextLine::HomeAway;
   hkNext(f, t, s, now, steps[(ms / NEXT_LINE_MS) % (uint32_t)n]);
 }
 
 }  // namespace
 
 void AltTracker::update(const KeptBoard &k, const EventEnd &e, uint32_t nowMs) {
-  for (int i = 1; i < 3; i++) {
-    const Team t = (Team)i;
-    Track &tr = t_[i];
-    const HockeyState &s = hockeyOf(k.b, t);
+  const TeamList teams = k.b.list();
+  keepOnly(teams.t, teams.n);
+  static const HockeyState none;
+  const HockeyState *ahl = &none;
+  for (int i = 0; i < k.b.n; i++) {
+    const Team t = k.b.blocks[i].team;
+    if (!isHockey(t)) continue;
+    Track &tr = t_.get(t);
+    const HockeyState &s = k.b.blocks[i].hk;
+    if (isAhl(t)) ahl = &s;
     if (!s.valid || s.state != GameState::In) {
       tr.seen = false;
       continue;
@@ -170,24 +175,22 @@ void AltTracker::update(const KeptBoard &k, const EventEnd &e, uint32_t nowMs) {
     snprintf(tr.prevAbbr, sizeof tr.prevAbbr, "%s", s.oppAbbr);
     tr.prevOpp = s.oppScore;
   }
-  rocPp_.step(hockeyOf(k.b, Team::Amerks), nowMs);
-  if (e.valid && isHockey(e.team) && (e.anim == AnimId::GoalSabres || e.anim == AnimId::GoalAmerks)) {
-    Track &tr = t_[(int)e.team];
-    tr.scorerOn = true;
-    tr.scorerEndMs = e.endMs;
+  ahlPp_.step(*ahl, nowMs);
+  Track *scored = e.valid && e.anim == AnimId::HockeyGoal ? t_.find(e.team) : nullptr;
+  if (scored) {
+    scored->scorerOn = true;
+    scored->scorerEndMs = e.endMs;
   }
 }
 
 bool AltTracker::oppGoal(Team t, uint32_t nowMs) const {
-  if (!isHockey(t)) return false;
-  const Track &tr = t_[(int)t];
-  return tr.goalOn && (uint32_t)(nowMs - tr.goalStartMs) < HK_OPP_GOAL_MS;
+  const Track *tr = t_.find(t);
+  return tr && tr->goalOn && (uint32_t)(nowMs - tr->goalStartMs) < HK_OPP_GOAL_MS;
 }
 
 bool AltTracker::scorer(Team t, uint32_t nowMs) const {
-  if (!isHockey(t)) return false;
-  const Track &tr = t_[(int)t];
-  return tr.scorerOn && (uint32_t)(nowMs - tr.scorerEndMs) < HK_SCORER_WINDOW_MS;
+  const Track *tr = t_.find(t);
+  return tr && tr->scorerOn && (uint32_t)(nowMs - tr->scorerEndMs) < HK_SCORER_WINDOW_MS;
 }
 
 void SlotClock::update(const Card &c, bool brk, uint32_t nowMs) {
@@ -200,7 +203,7 @@ void SlotClock::update(const Card &c, bool brk, uint32_t nowMs) {
 
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
                 uint32_t ms, uint32_t slotStartMs) {
-  if (c.kind == CardKind::None) {
+  if (c.kind == CardKind::None || (c.kind != CardKind::Clock && !isTeam(c.team))) {
     f.clear();
     return;
   }
@@ -210,7 +213,7 @@ void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker 
     return;
   }
   const TeamView &v = p.view(c.team);
-  if (c.team == Team::Bills) {
+  if (isLeague(c.team, League::Nfl)) {
     billsCard(f, c, k, v, now, ms);
     return;
   }

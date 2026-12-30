@@ -3,11 +3,10 @@
 #include <string.h>
 
 #include "../gen/anims_gen.h"
+#include "../gen/hockey_anims_gen.h"
 #include "../render/hockey.h"
-#include "team_style.h"
 
-static_assert((int)AnimId::GoalSabres == ANIM_TABLE_COUNT, "hockey AnimIds follow the Bills table");
-static_assert((int)AnimId::WinAmerks == ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT - 1, "one AnimId per hockey anim");
+static_assert((int)AnimId::HockeyGoal == ANIM_TABLE_COUNT, "the hockey AnimIds follow the Bills table");
 
 static bool eq(const char *a, const char *b) { return a && b && !strcmp(a, b); }
 
@@ -41,12 +40,9 @@ AnimId animForCommand(const char *arg) {
   return AnimId::None;
 }
 
-const Anim *animFor(AnimId id) {
-  const int i = (int)id;
-  if (id == AnimId::None || i < 0) return nullptr;
-  if (i < ANIM_TABLE_COUNT) return ANIM_TABLE[i];
-  if (i < ANIM_TABLE_COUNT + HOCKEY_ANIM_TABLE_COUNT) return HOCKEY_ANIM_TABLE[i - ANIM_TABLE_COUNT];
-  return nullptr;
+const Anim *animFor(AnimId id, Team t) {
+  if (id == AnimId::HockeyGoal || id == AnimId::HockeyWin) return hockeyAnim(t, id == AnimId::HockeyWin);
+  return (int)id < ANIM_TABLE_COUNT ? ANIM_TABLE[(int)id] : nullptr;
 }
 
 bool patTdId(const char *id, char *out, size_t n) {
@@ -87,15 +83,14 @@ void renderAnimTail(Frame &f, AnimTail tail, const BillsState &s, const SelectIn
 }
 
 AnimId animForHockey(Team t, const char *eventType) {
-  if (t != Team::Sabres && t != Team::Amerks) return AnimId::None;
-  const bool sabres = t == Team::Sabres;
-  if (eq(eventType, "GOAL")) return sabres ? AnimId::GoalSabres : AnimId::GoalAmerks;
-  if (eq(eventType, "WIN")) return sabres ? AnimId::WinSabres : AnimId::WinAmerks;
+  if (!isHockey(t)) return AnimId::None;
+  if (eq(eventType, "GOAL")) return AnimId::HockeyGoal;
+  if (eq(eventType, "WIN")) return AnimId::HockeyWin;
   return AnimId::None;
 }
 
 void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s) {
-  const Anim *a = animFor(id);
+  const Anim *a = animFor(id, t);
   if (!a) return;
   if (a->tail == AnimTail::HockeyGoal) {
     char who[24];
@@ -107,19 +102,13 @@ void renderHockeyAnimTail(Frame &f, AnimId id, Team t, const HockeyState &s) {
   }
 }
 
-Team teamForAnim(AnimId id) {
-  if (id == AnimId::GoalSabres || id == AnimId::WinSabres) return Team::Sabres;
-  if (id == AnimId::GoalAmerks || id == AnimId::WinAmerks) return Team::Amerks;
-  return Team::Bills;
-}
-
 void renderAnimPos(Frame &f, const AnimPos &pos, const BillsState &s, const SelectInput &in, const HockeyState &h) {
-  const Anim *a = pos.active ? animFor(pos.anim) : nullptr;
+  const Anim *a = pos.active ? animFor(pos.anim, pos.team) : nullptr;
   if (!a) {
     f.clear();
   } else if (pos.tail) {
     if (a->tail == AnimTail::HockeyGoal || a->tail == AnimTail::HockeyWin) {
-      renderHockeyAnimTail(f, pos.anim, teamForAnim(pos.anim), h);
+      renderHockeyAnimTail(f, pos.anim, pos.team, h);
     } else {
       renderAnimTail(f, a->tail, s, in);
     }
