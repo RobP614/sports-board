@@ -2,8 +2,8 @@
 
 ESP32-S3 firmware for the 64x32 Sports Board. It started as a copy of the Bills Board firmware
 (renamed: WiFi SSID `SPORTS-BOARD`, hostname `sports-board`, relay `sports-board-relay`); the Bills
-screens, event animations, OTA, watchdog and safe mode are unchanged for now. Later tasks add the
-hockey screens. The firmware already polls the relay's `/board` and reads its `bills` block.
+screens, event animations, OTA, watchdog and safe mode came with it. It shows up to six picked teams from the
+catalog (`src/teams.cpp`, a fixed list for now), polled from the relay's `/v2/board`.
 
 PlatformIO, Arduino framework (pioarduino platform), ESP32-S3 (Waveshare ESP32-S3-RGB-Matrix, N32R16:
 32 MB OPI flash, 16 MB OPI PSRAM).
@@ -75,8 +75,8 @@ Good to know:
   the SSID that connected; erasing WiFi clears it.)
 
 ## What it does
-- Polls `https://sports-board-relay.robp614.workers.dev/board` (`RELAY_URL` in `include/config.h`) over HTTPS
-  with certificate checking (the Arduino core's built-in CA bundle) and reads the `bills` block. It obeys the relay's
+- Polls `/v2/board?teams=<ids>` at `RELAY_BASE` (`include/config.h`) over HTTPS with certificate checking (the
+  Arduino core's built-in CA bundle). It obeys the relay's
   `poll` seconds (clamped 5 s to 6 h). Errors back off 10, 20, 40 ... 300 s and the last good data stays on screen.
 - Time: NTP, in the time zone from the settings (default Eastern); if NTP is not reachable the clock is set from the
   relay's `ts`. The relay's Eastern next-game day and time are rewritten in that zone.
@@ -124,12 +124,12 @@ Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with E
 | Key | Action |
 |---|---|
 | `h` | help |
-| `s` | status: one line per team (`bills`, `sabres`, `roc`), e.g. `bills pre next=SUN 4:25 PM phase=next`, `sabres in 2ND 8:42 2-1 fresh=12s phase=live` (`(stale)` after 3 min without a fresh block), `roc (no data)`; then the card on screen (`card=live sabres for 6s of 20s F=sabres mode=live anim=-`), WiFi, the evening scene while `E` runs, safe mode and brightness, and the poll line (polls, last result, http, fails, last good, next poll, mock on/off, uptime, heap) |
+| `s` | status: one line per team on the board, e.g. `nfl.buf pre next=SUN 4:25 PM phase=next`, `nhl.buf in 2ND 8:42 2-1 fresh=12s phase=live` (`(stale)` after 3 min without a fresh block), `ahl.roc (no data)`; then the card on screen (`card=live nhl.buf for 6s of 20s F=nhl.buf mode=live anim=-`), WiFi, the evening scene while `E` runs, safe mode and brightness, and the poll line (polls, last result, http, fails, last good, next poll, mock on/off, uptime, heap) |
 | `S` | soak stats (one screen): uptime, reset reason, safe mode, min free heap, max loop gap, polls / failures, longest poll; then `stack headroom: loop=<n> B relay=<n> B` (the least free stack each task has had since boot) and, in safe mode, the minutes left |
 | `P` / `H` | **dev builds only** (`BB_DEV_TOOLS`): `P` crashes (abort -> panic reset), `H` hangs the loop 40 s to trip the task watchdog. Three crashes within 10 min enter safe mode |
 | `r` | poll the relay now |
-| `m <name>` / `m team=case ...` | show a relay mock board. A bare `<name>` is a Bills case (`bills=<name>`); `bills=`, `sabres=` and `roc=` tokens compose, e.g. `m roc=live_away sabres=live`; omitted teams are `none`. Fetches `/board?mock=1&bills=..&sabres=..&roc=..` once (the parser is `src/model/mock_query.*`; stays until `m live` or reboot; its clocks use the fixture's own `ts`, frozen, and it never goes stale). Mock events play but are never saved |
-| `m list` | print the relay's mock case tables, one line per team: `mock cases (bills): ...`, `mock cases (sabres): ...`, `mock cases (roc): ...`. Amerks cases: `none pre_away live_away int_away final_w final_so final_home live_home web_next` |
+| `m <id>=<case> ...` / `m <name>` | show a relay mock board with exactly these teams (up to 6, in this order, whatever is picked), e.g. `m ahl.roc=live_away nhl.chi=live`. A bare `<name>` is a Bills case (`nfl.buf=<name>`). The web page takes at most 127 characters. Fetches `/v2/board?mock=1&teams=..&cases=..` once (the parser is `src/model/mock_query.*`; stays until `m live` or reboot; its clocks use the fixture's own `ts`, frozen, and it never goes stale). Mock events play but are never saved |
+| `m list` | print the relay's mock case tables, one line per league: `mock cases (nfl): ...`, `mock cases (nhl): ...`, `mock cases (ahl): ...`. AHL cases: `none pre_away live_away int_away final_w final_so final_home live_home web_next` |
 | `m live` | leave mock mode and go back to real data (the tracker and director return to their pre-mock state) |
 | `a <type>` | play an animation now: `td`, `fg`, `safety`, `int`, `fumble`, `take` (generic takeaway), `win`. Uses the current data for the last frame; never stored |
 | `d` | toggle demo mode: loops every screen and every animation with built-in sample data (the mockup data), no network needed. `d` again returns to the real screens |
@@ -215,7 +215,7 @@ Do not raise it without measuring.
 - `src/watchdog.*` - task watchdog setup and `WdtBlocking`; `src/health.*` - reset reason, RTC crash record, soak stats (Arduino-only)
 - `src/model/crash_guard.*`, `brightness.*`, `block_guard.h`, `soak_stats.*` - portable safe-mode decision, night dimming + fader, blocked-task supervision, stats formatting (host-tested)
 - `src/model/ota_policy.*`, `src/model/semver.*` - portable OTA logic: manifest validation, should-update decision, schedule window, rollback gate, SemVer 2.0 precedence (host-tested)
-- `src/model/` - relay contract parser (`BillsState`, ArduinoJson), `relay_url.*` (`/board` and mock URLs), quarter/down-line text helpers, `localtime.*` (the US time zones and pure local time / DST conversion), `settings.*` and `settings_api.*` (the settings document and `/api`), `boot_button.*`, `address_timer.h`, `event_player.*` (which event animation plays, queueing, timeline, persisted-id logic; storage is injected) and `demo.*` (demo steps + sample data)
+- `src/model/` - relay contract parser (`BillsState`, ArduinoJson), `board_v2.*`, `board_merge.*`, `same_game.*` (the picked teams' blocks), `relay_url.*` (`/v2/board` and mock URLs), quarter/down-line text helpers, `localtime.*` (the US time zones and pure local time / DST conversion), `settings.*` and `settings_api.*` (the settings document and `/api`), `boot_button.*`, `address_timer.h`, `event_player.*` (which event animation plays, queueing, timeline, persisted-id logic; storage is injected) and `demo.*` (demo steps + sample data)
 - `src/display.*` - HUB75 panel wrapper (double-buffered; `displayPresent(Frame)`)
 - `src/settings_store.*` - settings in NVS and brightness preview; `src/webctl.*` - web server: settings page, `/api`, `/dev`
 - `src/net.*` - WiFiManager portal, BOOT button, NTP; `src/relay.*` - background poller task

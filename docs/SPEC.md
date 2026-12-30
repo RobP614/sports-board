@@ -90,7 +90,8 @@ spacing. Usable line width 62 px (x1-x62). Header bars are drawn at 35%.
 | Next game: Sabres, worst-case width, Amerks away / home | `hk_next_sabres.png`, `hk_next_sabres_worst.png`, `hk_next_amerks_away.png`, `hk_next_amerks_home.png` |
 | Game day (hockey) | `hk_gameday_sabres.png` |
 | Amerks at-game card; away with no live feed | `roc_at_game.png`, `roc_away_nofeed.png` |
-| Clock cards | `clock_sabres.png`, `clock_amerks.png`, `clock_bills_ref.png` |
+| Clock cards | `clock_sabres.png`, `clock_amerks.png`, `clock_bills_ref.png`; no teams picked: `clock_none.png` |
+| Every catalog team | `assets/mockups/teams/` (from `team_sheet.py`) |
 | Goal animations | `goal_sabres.gif`, `goal_amerks.gif` |
 | Win animations | `win_sabres.gif`, `win_amerks.gif` |
 | System | `sys_wifi.png` (`JOIN WIFI`, SSID `SPORTS-BOARD`), `sys_safe.png`; NO INTERNET and UPDATING as Bills |
@@ -106,6 +107,9 @@ YELLOW, no bar (from `end1` / `end3` / `end4`). Live status line priority: halft
 stoppage label > clock / down line. Peeks stay stills (no label).
 
 ### 5.1 Team identity
+Labels, colors, piping and names come from the team catalog (7.7); the board draws every team with the same code. The three
+hand-tuned originals:
+
 | Team | Label | Bar base (at 35%) | Lettering | Live-header piping | Animation colors |
 |---|---|---|---|---|---|
 | Bills | `BUF` | BLUE 0,72,235 -> 0,25,82 | WHITE | timeout dots (existing) | RED / BLUE |
@@ -224,7 +228,8 @@ alone in the same color. No record (amerks.com fallback): `WIN` / `LOSS` / `OT L
 ### 5.5 Idle and shared cards
 **Next game, hockey** (`hk_next_*`, `hk_gameday_sabres`): header split **x0-20 team / x21-63 opponent** (every NHL/AHL
 abbreviation is 3 letters; `AT MTL` is 37 px), label at (2,1), `AT SEA` / `VS SEA` WHITE centered on x42; if a label is wider than
-41 px drop `AT `/`VS `. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
+41 px drop `AT `/`VS `. A team whose abbreviation is wider than 17 px gets a wider bar, to `2 + width + 1`; the opponent's label
+then centers in what is left (`(bar end + 1 + 63) / 2`) and drops `AT `/`VS ` when wider than `63 - bar end - 2`. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
 3 s per step: Sabres `SUN 12/6` WHITE -> `8:00 PM` YELLOW; Amerks `FRI 12/11` -> `7:00 PM` -> `HOME`/`AWAY` WHITE; from 08:00 on
 game day the day step becomes `GAME DAY` YELLOW. Bills next screen: the header (`BUF` | `VS CHI`) comes from `next.abbr` / `next.bg` (the last game's opponent stays in `opp` after a final; older relay without them: `opp.abbr` / `opp.bg`), and the split header is `BUF` at x2, `AT`/`VS` centered on the bar split (x = 32 - (w+1)/2, so x26) and the team abbreviation centered in x39-63 (`CHI` at x43; every NFL abbreviation fits, the widest `WSH` is 19 px, so nothing is dropped; the Bills Board's design, its commit 7e2bebb; mockups `next_game_vs_chi.png` / `next_game_at_wsh.png` in `raw/bills/`). The same layout does not fit hockey: `BUF`/`ROC` run to x18 and `AT`/`VS` centered on x21 would start at x15; the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; the label is centered on x48 and drops AT/VS when wider than 30 px; `BILLS` runs to x29, so the centered-VS layout above does not fit here), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
 
@@ -233,7 +238,9 @@ WHITE y12-19, `UNDERWAY` YELLOW y22-29.
 
 **Clock card:** the Bills off-season screen with a per-team top half: `GO BILLS` (existing); `GO SABRES` (GO SGOLD at x7, SABRES BLUE at
 x23; divider x0-31 blue, x32-63 SGOLD); `GO AMERKS` (GO WHITE at x6, AMERKS RED at x22; divider x0-20 red, x21-42 white, x43-63 blue).
-Time B12 white + B8 yellow AM/PM, bottom y29.
+Time B12 white + B8 yellow AM/PM, bottom y29. Every other team: `GO <NAME>` centered, `GO` in catalog color `a` and the name in
+`b` (swapped with `goSwap`), the divider split evenly into the team's 2 or 3 stripe colors. **No teams picked** (`clock_none`):
+`SPORTS` YELLOW at y0 and `BOARD` WHITE at y9, centered, the time group bottom-aligned at y31.
 
 **System:** WiFi setup `JOIN WIFI` / `SPORTS-` / `BOARD`; safe mode `SPORTS` / tri-color divider / `BOARD`; splash, NO INTERNET, UPDATING as Bills.
 
@@ -363,7 +370,7 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   from changes in the counts (5.2); `pp` stays null for the Amerks.
 - ESPN fallback for the Sabres: goal id synthesized as `{espnEventId}-g{ourScore}`. **When a block's `src` changes between polls the
   board records the event id without animating**, so a source flip never replays a goal.
-- Overturned goals may be celebrated, then waved off; accepted.
+- Overturned goals may be celebrated, then waved off; accepted. The return to the goal before is not celebrated (8.4).
 
 ### 7.3 Poll schedule
 Each block computes its own `poll`; the top-level `poll` is the minimum (relay and board clamp 3..21600).
@@ -404,16 +411,20 @@ during the TV timeout after a Bills TD (`isRedZone` true, `possession` BUF, no s
 | Relay | Board |
 |---|---|
 | Current game per team; state mapping; `detail`; `endTs` | Phases (TODAY, held FINAL, ATGAME), the post-game hold, countdowns, 06:00 cutoff |
-| Priority `order` | Featured game from `order` + play/break, dwell times, rotation |
+| The picked teams' blocks, in the order asked | The team list and its order; two picked teams in one game (8.1); featured game from the order + play/break, dwell times, rotation |
 | Period/clock/break/PP/shootout normalization | All pixels and fit rules (scorer, record, header label) |
 | Events and ids | Whether to animate (id change, boot priming, source flip), queueing |
 | Opponent abbr and bar color | Our teams' labels, colors, piping |
 | `poll` | Clamp, backoff, staleness |
 
 The relay ranks, the board rotates; the relay never names a single featured game.
-**v1 `order` is fixed: `roc`, `bills`, `sabres`** (Rob's priority: Amerks away > Bills > Sabres; Amerks home games are
-`detail:false` and never compete for a live slot). It stays in the contract so a later rule (e.g. "close and late") needs
-no firmware change.
+The priority is the order of the picked teams (today fixed in the firmware, `src/teams.cpp`: Amerks > Bills > Sabres; Amerks home
+games are `detail:false` and never compete for a live slot). `/board` still sends its fixed `order` for older boards.
+
+**Merge on the board.** The kept data holds exactly the picked teams in the picked order. A changed list drops the teams that left,
+with their data, keeps the others' and polls at once; a reply asked for with the old list is merged by id under the new one. Per team
+a fresh block replaces the kept one, except that a `stale` block never replaces kept data, and an empty one (`none`, no next game)
+only does when the kept game is over or after 6 h of empties.
 
 ### 7.6 Dev endpoints and OTA
 `GET /board?mock=1&bills=<case>&sabres=<case>&roc=<case>` composes per-team fixture cases so every overlap is testable.
@@ -474,6 +485,13 @@ kept. Missing, empty or all unknown: 200 with `teams: []` and `poll: 900`, no up
   60. One team failing leaves the others fresh. Within one request the standings, the ESPN scoreboard and a shared game's
   landing are fetched once.
 - **Stateless:** the relay learns nothing about a board beyond its team list.
+- **Board side:** a reply is good with `"v": 2` and a `teams` array, an empty one included (it also validates a new image, 9). A
+  block with an unknown id or a bad `state` is skipped alone. The board polls without teams too.
+
+**Mocks** (dev, `ALLOW_MOCK`): `GET /v2/board?mock=1&teams=<ids>&cases=<cases>` pairs the cases with the teams by position; a missing
+case is `none`. Unlike the real endpoint it answers 400 with `{ error, valid: { nfl, nhl, ahl } }` (the case names) for an unknown
+team or case, a repeated team, or more than 6. The NHL cases are recorded Buffalo games: `nhl.buf` and that game's opponent get the
+same game from their own side, any other NHL team stands in for Buffalo in a game of its own.
 
 ## 8. Rotation and priority rules (Director)
 ### 8.1 Per-team phase (computed on the board)
@@ -490,6 +508,11 @@ A `LIVE` block stale > 3 minutes keeps its screen, hides the clock, and counts a
 All hours and dates in this section are in the board's time zone (9). The relay still ends `post` at 06:00 ET, so west of
 Eastern a final card goes when the relay sends `pre`, before 06:00 local.
 
+**Two picked teams in one game** (`model/same_game.*`): the same non-empty `gid`, or the same league with mirrored opponents and starts
+less than 6 h apart (one of them on the ESPN fallback). The higher team in the list keeps the game. The lower one gets no card for it,
+not even its final; its phase is that of its next game, if that is another one, and its events are recorded without playing.
+A next game both share is announced once too. Decided anew at every update, so reordering the list swaps the two at once.
+
 Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (8.4) interrupt either.
 
 ### 8.2 Idle playlist (rebuilt each cycle)
@@ -499,14 +522,15 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 | 2 | `TODAY` cards, soonest first | 15 s each | Bills = GAME DAY screen (split `BILLS` header, 5.5); hockey = next card in game-day form |
 | 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
-| 5 | Clock card | 10 s | slogan advances one team per cycle (GO BILLS / GO SABRES / GO AMERKS); if it is the only card, every 60 s |
+| 5 | Clock card | 10 s | slogan goes through the picked teams in order, one per cycle; if it is the only card, every 60 s. No teams: the `clock_none` card, always |
+- Equal times keep the list's order.
 - A team with a `FINAL` card shows no next card until 06:00.
 - **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each).
 - Typical quiet in-season day: 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
 - Deliberate departures from the Bills board, forced by sharing the screen: Bills next card 12 s (not 20 s); Bills GAME DAY shares the rotation until 30 min before kickoff.
 
 ### 8.3 Live playlist — featured + peeks
-Featured `F` = first team in the relay `order` among `LIVE` teams in `PLAY`; if all live games are in a break, the first in `order`
+Featured `F` = first of the picked teams, in their order, among `LIVE` teams in `PLAY`; if all live games are in a break, the first in `order`
 among them. `F` is re-evaluated at card boundaries only (events excepted).
 | Live games | Playlist |
 |---|---|
@@ -514,6 +538,7 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 | 1, in a break | `F` break screen 12 s (hockey: one intermission cycle from `END`, 5.2), then one other card 6 s (finals, TODAY, NEXT of other teams in turn; no clock card), repeat |
 | 2 | `F` 20 s, other 8 s |
 | 3 | `F` 16 s, second 10 s, third 8 s |
+| 4 to 6 | `F` 16 s, each of the others 8 s |
 - Break handover: an intermission/halftime in the top-priority game hands the 20 s slot to a game in play, and takes it back at the next card boundary after play resumes.
 - **Peeks are stills:** period + clock only (Bills peek: quarter + clock, red-zone rails on, no blinking bar, no down line); the featured screen keeps its alternation.
 - A final arriving while others are live: WIN animation if we won, then the final card takes that game's peek slot (8 s per cycle) for 3 min after its end (`FINAL_PEEK_S`), then leaves until `F` is in a break or the board goes idle; its post-game hold (8.5) applies only once nothing is live.
@@ -529,15 +554,25 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 - Bills `PAT` / `2PT` clips (`raw/bills/extra_point.gif`, `two_point.gif`, ported from the Bills repo's `pat.py`): extra point
   = goalposts, the ball through, uprights flash, `+1` (1.36 s); two-point = `2 PT` / `GOOD` flashing red/blue, `+2` (1.48 s);
   both then the live screen like the TD (1.5 s featured, 5 s not featured). **TD first:** when the board never played or
-  recorded the TD (the id without `-pat` / `-2pt` is not the team's last event id, e.g. ESPN logged the TD late so TD and try
+  recorded the TD (the id without `-pat` / `-2pt` is not among the team's remembered ids, e.g. ESPN logged the TD late so TD and try
   arrive together, or the board was offline, or the TD was still waiting in the queue), it plays the touchdown animation
   (its 1.5 s tail) and then the clip as one event; the PAT id is what is persisted.
 - Bills scoring animations (TD, FG, PAT, 2PT) play twice, then the tail once; every other animation plays once. A TD-first chain is TD x2 + tail, then PAT x2 + tail.
-- Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: last played event id per team in NVS (three keys).
+- Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: the last 8 played or recorded ids per team in RAM, the newest also in NVS (for now only for the three original teams).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
 - **WIN replays** (`-final-r1`, `-final-r2`, 7.2 / 8.5) play only when no game is `LIVE`; while one is, the replay id is recorded
   (persisted like a played id) without playing, so it never interrupts a live game. The first `-final` plays as before.
 - No events for `detail:false` games.
+- **Changed list:** a team that leaves loses its waiting event, and its running animation stops; reordering touches neither. Picked
+  again, it is primed like after a boot.
+- **Goals taken back** (hockey, `TakenBack` in `model/event_queue.*`): the feed then returns to the goal before, which must not be
+  celebrated. (1) A remembered id is ignored. (2) An unknown id is recorded without playing when our score has not risen since the
+  last block and is lower than it was with the previous id: this covers a restart during the game, and a score that changes one poll
+  before the id. (3) ESPN's ids are `<game>-g<score>`, so the next real goal repeats the lost goal's id: when our score falls, the
+  remembered `-g<n>` ids above it are forgotten, and that goal plays. (4) When the source changes and our score falls with it, the
+  new source is probably behind: for 2 min (`SOURCE_LAG_MS`) a goal that only restores the score is recorded. (5) A goal taken back
+  while its celebration waits is dropped. Within one source a real goal is lost only if goals are taken back and scored inside one
+  poll, so that the score does not rise.
 
 ### 8.5 Finals
 Hockey final alternates status A / B (4 s / 3 s). Bills final = existing still (`W 10-3`). Several finals each get a card, newest
@@ -649,14 +684,14 @@ Default settings, Eastern time.
   over 3000 bytes gets 413.
 - **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff 10 s doubling to a 60 s cap; keep last good data per team. A returning WiFi link polls at once.
 - **WiFi outage:** while down (saved network, no portal) `WiFi.begin()` is retried every 30 s; after 15 min down the board restarts (software reset, not a crash).
-- **OTA:** nightly 03:00 board time + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/board` first and
+- **OTA:** nightly 03:00 board time + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/v2/board` first and
   update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
 - **Update now (owner switch):** besides the nightly window the OTA task fetches the manifest every **5 min + 0-60 s**, only
-  after a good `/board` poll (not while a `?mock=` fixture is shown), never while the running image is pending verify and
+  after a good `/v2/board` poll (not while a `?mock=` fixture is shown), never while the running image is pending verify and
   never during a download (same task, off the render loop). Without `"now": true` this only logs one line, including the
   free heap and the heap low-water mark (`ESP.getMinFreeHeap`, each check is a TLS handshake). With it, the board installs
-  at once, ignoring the night window and the game / start-time guards (the `u!` path: same forced `/board` poll, which
+  at once, ignoring the night window and the game / start-time guards (the `u!` path: same forced poll, which
   must succeed, HTTPS download, SHA-256 check, attempt counter, reboot, 20 min rollback gate), but only if `version` is
   newer (SemVer) and that version has not used up its 3 install attempts (unlike `u!`, the limit is never ignored, so a
   version that keeps rolling back stops after 3; a flag left on for the installed version does nothing). A download that
@@ -667,7 +702,7 @@ Default settings, Eastern time.
   next tagged release rewrites it without `now`. A flip reaches boards within about 2 min (relay cache 60 s) plus up to
   6 min until their next check. `v` shows when the next update-now check is due.
 - **Channels:** dev unit = `beta`, Rob's unit = `stable`; releases go dev -> `beta` first, then `stable`.
-- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/board`; else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
+- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/v2/board` reply (also one without teams); else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
 - **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except
