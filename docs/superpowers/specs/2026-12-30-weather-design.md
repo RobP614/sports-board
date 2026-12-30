@@ -87,3 +87,34 @@ Without a ZIP the switch is off-limits and the help text says `Enter your ZIP co
 `Weather data by Open-Meteo.com`. Texts: `Looking up...`, `No town found for that ZIP code.`, `Could not look that up. Check
 your internet and try again.` Reset text: `Puts brightness, time zone, page colors and board name back to how they were when
 new, and removes all your teams and your ZIP code.`
+
+## Step 2: sun and moon
+Board and page only; the relay does not change.
+
+### Settings
+`"sky":{"show":true}`, a plain on/off row. Independent of `weather.show`: either can be on alone. Needs a saved place.
+
+### Math
+`src/model/astro.{h,cpp}` ported from ShackBoard with its U.S. Naval Observatory test cases; only what these screens use
+(sun crossing, moon phase). The place is the saved one, the local day and the shown times follow the board's time zone.
+Worked out when the local day, the place or the zone changes, not on every frame.
+
+### Card
+One idle card, 8 s, after the weather cards (or after NEXT without them) and before the clock, two pages of 4 s, sun first:
+- **Sun:** navy bar `SUN` in yellow; `RISE` yellow and `SET` amber at the left, times in white at the right (`7:46 AM`; when
+  that would touch the label or pass the edge, `10:46P`). Today's times; after today's sunset, tomorrow's. No such event
+  that day: `--`.
+- **Moon:** navy bar `MOON` in the moon color; the disc (18 px, lit side as seen from the north, unlit part dark grey);
+  `62%` white and `WAXING` / `WANING` grey. When the percentage rounds to 100: `FULL`, to 0: `NEW`, one white word centered
+  beside the disc, no percentage.
+- Shown with a place, `sky.show` on and a known clock. Never in held finals, the pre-game focus, live play, mocks, the
+  scripted evening or demo. A game going live, or the switch going off, ends it at once.
+- Pixel source: ShackBoard `v2.py` `moon_disc()` / `sun_moon()` page 2, and the approved sun page (`SUN` bar, two rows).
+
+### Log
+The `s` status gets `sky: on moon=62%` or why there is none. Sunrise and sunset times give the location away, so they are
+never logged, like the ZIP, the town and the coordinates.
+
+### Page
+Switch `Sun and moon` under `Weather`, help `Shows sunrise, sunset and the moon between games.`; without a ZIP it is
+off-limits with `Enter your ZIP code first.`, like `Weather`.
