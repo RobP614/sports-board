@@ -204,7 +204,7 @@ void EventQueue::keepOnly(const Team *list, int n) {
   const TeamList want(list, n);
   for (int i = qLen_ - 1; i >= 0; i--)
     if (!want.has(q_[i].team)) dropQueued(q_[i].team);
-  if (active() && !want.has(team_)) anim_ = next_ = AnimId::None;   // update() starts the next waiting one
+  if (active() && !direct_ && !want.has(team_)) anim_ = next_ = AnimId::None;   // update() starts the next waiting one
   if (lastEnd_.valid && !want.has(lastEnd_.team)) lastEnd_ = EventEnd();
 }
 
@@ -242,6 +242,7 @@ void EventQueue::startAnim(AnimId id, Team t, bool featured, uint32_t nowMs, uin
   anim_ = id;
   team_ = t;
   featured_ = featured;
+  direct_ = false;
   startMs_ = nowMs;
   tailMs_ = tailMs;
 }
@@ -371,6 +372,7 @@ void EventQueue::playDirect(AnimId id, uint32_t nowMs, uint16_t tailMs, Team t) 
   qLen_ = 0;
   next_ = AnimId::None;
   startAnim(id, t, true, nowMs, tailMs);
+  direct_ = true;
 }
 
 void EventQueue::stop() {

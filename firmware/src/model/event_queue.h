@@ -121,7 +121,8 @@ class EventQueue {
   // that is added later loads its id when it first appears on the board.
   void begin(const TeamList &list);
   // Forgets the teams that are not in the list: their memory, waiting event and running animation (the next waiting one
-  // starts at the next update). onBoard and skipAll do this with the teams of every real board.
+  // starts at the next update). onBoard and skipAll do this with the teams of every real board. An animation started by
+  // playDirect belongs to no picked team: it goes on.
   void keepOnly(const Team *list, int n);
 
   // Feeds every team's block. teamBit(team) in `featuredMask` = that team is featured (read when an event starts). `mock` = the board is a `m <name>` fixture (plays, never persisted, never primes). Returns the
@@ -219,6 +220,7 @@ class EventQueue {
   AnimId anim_ = AnimId::None;
   Team team_ = Team::None;
   bool featured_ = false;
+  bool direct_ = false;   // started by playDirect
   uint32_t startMs_ = 0;
   uint16_t tailMs_ = 0;   // dynamic tail override for the current animation (0 = Anim::tailMs)
   AnimId next_ = AnimId::None;   // TD-first: the PAT clip that starts when the touchdown ends

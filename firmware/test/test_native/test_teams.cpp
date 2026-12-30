@@ -1091,6 +1091,40 @@ void test_list_change_during_celebrations() {
   }
 }
 
+// Serial `a td` and the test page: an animation of a team that is not picked plays to its end; a real event waits for it.
+void test_direct_animation_of_a_team_not_picked() {
+  static KeptBoard k;
+  static Frame f;
+  EventQueue q;
+  q.begin({CHI});
+  goals(k, {CHI}, {});
+  uint32_t ms = 1000;
+  q.onBoard(k, 0, ms, false);
+  for (AnimId id : {AnimId::Touchdown, AnimId::FieldGoal, AnimId::BillsWin, AnimId::ExtraPoint, AnimId::HockeyGoal}) {
+    const Team t = id == AnimId::HockeyGoal ? VGK : Team::Bills;
+    q.playDirect(id, ms, 0, t);
+    const uint32_t start = ms;
+    while (q.active() && ms < start + 60000) {
+      ms += 20;
+      q.onBoard(k, 0, ms, false);
+      const TeamList l = {CHI};
+      q.keepOnly(l.t, l.n);
+      renderAnimPos(f, q.position(ms), billsOf(k.b), SelectInput(), hockeyOf(k.b, t));
+    }
+    TEST_ASSERT_TRUE_MESSAGE(ms - start > 1300, std::to_string((int)id).c_str());
+    TEST_ASSERT_FALSE(q.active());
+  }
+  q.playDirect(AnimId::Touchdown, ms);
+  goals(k, {CHI}, {CHI});
+  ASSERT_DECISION(Queued, q.onBoard(k, 0, ms + 20, false));
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Bills);
+  while (q.currentTeam() == Team::Bills) q.onBoard(k, 0, ms += 20, false);
+  TEST_ASSERT_TRUE(q.active() && q.currentTeam() == CHI);
+  // That one is a real event again: it stops when its team leaves.
+  q.keepOnly(nullptr, 0);
+  TEST_ASSERT_FALSE(q.active());
+}
+
 // A card of a team that has just left: replaced at once, and drawing it anyway leaves no crash behind.
 void test_list_change_replaces_the_card() {
   static KeptBoard k;
@@ -1319,6 +1353,7 @@ void runTeamTests() {
   RUN_TEST(test_stale_reply_during_a_game);
   RUN_TEST(test_ota_when_the_relay_has_no_block);
   RUN_TEST(test_list_change_during_celebrations);
+  RUN_TEST(test_direct_animation_of_a_team_not_picked);
   RUN_TEST(test_list_change_replaces_the_card);
   RUN_TEST(test_four_to_six_live_games);
   RUN_TEST(test_idle_order_follows_the_list);
