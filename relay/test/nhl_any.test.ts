@@ -18,6 +18,7 @@ import board1228 from "./fixtures/nhl-any/espn-scoreboard-20261228.json";
 import schedTbl from "./fixtures/nhl-any/schedule-TBL.json";
 import schedNsh from "./fixtures/nhl-any/schedule-NSH.json";
 import live628 from "./fixtures/nhl-any/landing-LIVE-628.json";
+import liveCapture631 from "./fixtures/nhl-any/landing-LIVE-631.json";
 
 const s = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
 const clone = <T>(x: T): T => structuredClone(x);
@@ -156,6 +157,19 @@ describe("mapNhl: a real game in progress (NSH at TBL, 1st period, TBL 1-0)", ()
   it("the goal is an event for the scoring team only", () => {
     expect(tbl().block.event).toEqual({ id: "2026020628-75", type: "GOAL", who: "MERCURI" });
     expect(nsh().block.event).toBeNull();
+  });
+});
+
+describe("mapNhl: the real VGK at CHI game in progress (1st period, CHI 1-0)", () => {
+  const now = s("2026-12-30T01:20:56Z");
+
+  it("both picked teams, mirrored, the goal for CHI only", () => {
+    const h = mapNhl(CHI, clone(schedChi), liveCapture631, standings, now, keepUntil6Hawaii);
+    const a = mapNhl(VGK, clone(schedVgk), liveCapture631, standings, now, keepUntil6Hawaii);
+    expect(h).toMatchObject({ gid: "nhl:2026020631", block: { state: "in", home: true, us: { score: 1 }, opp: { abbr: "VGK", score: 0 }, per: "1ST", clock: "11:21", sog: { us: 3, opp: 1 } } });
+    expect(a).toMatchObject({ gid: "nhl:2026020631", block: { state: "in", home: false, us: { score: 0 }, opp: { abbr: "CHI", score: 1 }, sog: { us: 1, opp: 3 } } });
+    expect(h.block.event).toEqual({ id: "2026020631-304", type: "GOAL", who: "DONATO" });
+    expect(a.block.event).toBeNull();
   });
 });
 
