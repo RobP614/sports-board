@@ -65,6 +65,8 @@ constexpr uint16_t TD_TAIL_UNFEATURED_MS = 5000;
 constexpr uint32_t EVENT_END_KEEP_MS = 10UL * 60 * 1000;
 
 constexpr int EVENT_MEMORY = 8;   // ids remembered per team
+// An ESPN id (`<game>-g<our score>`) above a score that fell: back within this it was an out-of-date reply, later a new goal.
+constexpr uint32_t SCORE_ID_LOST_MS = 60000;
 // After a change of source with a lower score, how long the new source may be behind the old one.
 constexpr uint32_t SOURCE_LAG_MS = 120000;
 
@@ -76,7 +78,9 @@ constexpr uint32_t SOURCE_LAG_MS = 120000;
 //   comes with a lower score than the id before it did, and with no rise since the last block, is not a goal.
 //
 //   ESPN (the fallback) has no goal ids: the relay makes `<game>-g<our score>`. After a goal is taken back the next real
-//   goal has the SAME id as the lost one. So when our score falls, the remembered `-g<n>` ids above it are forgotten.
+//   goal has the SAME id as the lost one. So when our score falls, the remembered `-g<n>` ids above it are lost: forgotten
+//   SCORE_ID_LOST_MS later. One that is back sooner was only missing from an out-of-date reply and stays known. (A real
+//   goal within that minute after a lost one is not celebrated.)
 //
 //   The source changes and our score falls with it: more likely the new source is behind than a goal was taken back at that
 //   very moment. For SOURCE_LAG_MS a goal that only brings the score back to where it was is not celebrated again.
@@ -154,7 +158,12 @@ class EventQueue {
   // What the queue knows of one team from real data.
   struct Known {
     char lastId[EVENT_ID_LEN] = "";                 // last id played or recorded (mirrors the store)
-    char ids[EVENT_MEMORY][EVENT_ID_LEN] = {};      // the last EVENT_MEMORY of them, oldest overwritten first
+    struct Id {
+      char id[EVENT_ID_LEN] = "";
+      bool lost = false;                            // our score fell below this ESPN id at lostMs
+      uint32_t lostMs = 0;
+    };
+    Id ids[EVENT_MEMORY];                           // the last EVENT_MEMORY of them, oldest overwritten first
     uint8_t nextSlot = 0;
     bool primed = false;
     char src[6] = "";                               // src of the last valid block (hockey)
@@ -162,7 +171,9 @@ class EventQueue {
 
     bool has(const char *id) const;
     void remember(const char *id);
-    void forgetScoreIdsAbove(int score);   // `<game>-g<n>` with n > score
+    void loseScoreIdsAbove(int score, uint32_t nowMs);   // `<game>-g<n>` with n > score
+    // `id` is in the feed with our score at `score`: not lost after all. The others are forgotten when their time is up.
+    void settleLost(const char *id, int score, uint32_t nowMs);
   };
   struct MockId {
     char id[EVENT_ID_LEN] = "";

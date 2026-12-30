@@ -571,7 +571,8 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
   celebrated. (1) A remembered id is ignored. (2) An unknown id is recorded without playing when our score has not risen since the
   last block and is lower than it was with the previous id: this covers a restart during the game, and a score that changes one poll
   before the id. (3) ESPN's ids are `<game>-g<score>`, so the next real goal repeats the lost goal's id: when our score falls, the
-  remembered `-g<n>` ids above it are forgotten, and that goal plays. (4) When the source changes and our score falls with it, the
+  remembered `-g<n>` ids above it are forgotten a minute later (`SCORE_ID_LOST_MS`), and that goal plays. An id that is back within
+  the minute was missing from one out-of-date reply and does not play again. (4) When the source changes and our score falls with it, the
   new source is probably behind: for 2 min (`SOURCE_LAG_MS`) a goal that only restores the score is recorded. (5) A goal taken back
   while its celebration waits is dropped. Within one source a real goal is lost only if goals are taken back and scored inside one
   poll, so that the score does not rise.

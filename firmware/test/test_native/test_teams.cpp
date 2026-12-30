@@ -566,13 +566,39 @@ void test_taken_back_espn_ids() {
   ASSERT_DECISION(Started, f.poll(1, "401-g1", "espn"));
   ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn"));
   ASSERT_DECISION(Ignored, f.poll(1, "401-g1", "espn"));
-  ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn"));
+  ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn", SCORE_ID_LOST_MS));
   ASSERT_DECISION(Ignored, f.poll(2, "401-g2", "espn"));
   ASSERT_DECISION(Ignored, f.poll(0, "", "espn"));
-  ASSERT_DECISION(Started, f.poll(1, "401-g1", "espn"));
+  ASSERT_DECISION(Started, f.poll(1, "401-g1", "espn", SCORE_ID_LOST_MS));
   f.reboot();
   ASSERT_DECISION(Ignored, f.poll(1, "401-g1", "espn"));
   ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn"));
+}
+
+// One out-of-date ESPN reply: the score falls and is back within a minute. That was no goal.
+void test_espn_old_copy_replays_nothing() {
+  Feed f;
+  f.poll(0, "", "espn");
+  for (int i = 1; i <= 3; i++) {
+    char id[16];
+    snprintf(id, sizeof id, "401-g%d", i);
+    ASSERT_DECISION(Started, f.poll(i, id, "espn"));
+  }
+  ASSERT_DECISION(Ignored, f.poll(2, "401-g2", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn", SCORE_ID_LOST_MS - 1));
+  // It stays: no goal later either, however long the feed goes on showing it.
+  for (int i = 0; i < 20; i++) ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  // Two old copies, each a little newer; another one of the first goal; and no goal at all.
+  ASSERT_DECISION(Ignored, f.poll(1, "401-g1", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(2, "401-g2", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(0, "", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  ASSERT_DECISION(Started, f.poll(4, "401-g4", "espn"));   // a new one is a new one
+  // Taken back, and scored again after more than a minute: a goal. The clock starts when the score falls.
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn", SCORE_ID_LOST_MS - 1));
+  ASSERT_DECISION(Started, f.poll(4, "401-g4", "espn", 1));
 }
 
 // The relay changes its source: the first block of the other one only records. If that one is behind, its catching up is
@@ -1039,6 +1065,7 @@ void runTeamTests() {
   RUN_TEST(test_taken_back_after_a_restart);
   RUN_TEST(test_taken_back_memory);
   RUN_TEST(test_taken_back_espn_ids);
+  RUN_TEST(test_espn_old_copy_replays_nothing);
   RUN_TEST(test_taken_back_source_changes);
   RUN_TEST(test_taken_back_only_within_a_game);
   RUN_TEST(test_taken_back_while_waiting);

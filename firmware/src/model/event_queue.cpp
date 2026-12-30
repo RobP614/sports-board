@@ -101,19 +101,31 @@ bool TakenBack::step(const TeamBlock &b, uint32_t nowMs, bool &dropped) {
 
 bool EventQueue::Known::has(const char *id) const {
   for (const auto &x : ids)
-    if (x[0] && eq(x, id)) return true;
+    if (x.id[0] && eq(x.id, id)) return true;
   return false;
 }
 
 void EventQueue::Known::remember(const char *id) {
   if (!id[0] || has(id)) return;
-  copyId(ids[nextSlot], sizeof ids[0], id);
+  ids[nextSlot] = Id();
+  copyId(ids[nextSlot].id, sizeof ids[nextSlot].id, id);
   nextSlot = (uint8_t)((nextSlot + 1) % EVENT_MEMORY);
 }
 
-void EventQueue::Known::forgetScoreIdsAbove(int score) {
-  for (auto &x : ids)
-    if (scoreId(x) > score) x[0] = 0;
+void EventQueue::Known::loseScoreIdsAbove(int score, uint32_t nowMs) {
+  for (auto &x : ids) {
+    if (x.lost || scoreId(x.id) <= score) continue;
+    x.lost = true;
+    x.lostMs = nowMs;
+  }
+}
+
+void EventQueue::Known::settleLost(const char *id, int score, uint32_t nowMs) {
+  for (auto &x : ids) {
+    if (!x.lost) continue;
+    if (elapsedMs(nowMs, x.lostMs) >= SCORE_ID_LOST_MS) x = Id();
+    else if (eq(x.id, id) && scoreId(id) <= score) x.lost = false;
+  }
 }
 
 EventQueue::Known &EventQueue::known(Team t) {
@@ -159,8 +171,9 @@ bool EventQueue::noteRealBlock(Known &k, const TeamBlock &b, const TeamEvent &e,
         break;
       }
     }
-    k.forgetScoreIdsAbove(e.score);
+    k.loseScoreIdsAbove(e.score, nowMs);
   }
+  k.settleLost(e.id, e.score, nowMs);
   return recordOnly;
 }
 
@@ -251,7 +264,7 @@ EventDecision EventQueue::feedTeam(const TeamBlock &b, const TeamEvent &e, bool 
   const char *id = e.id;
   if (recordOnly && !mock) {
     if (eq(id, lastPlayedId(t))) {
-      known(t).remember(id);   // may have been forgotten (forgetScoreIdsAbove)
+      known(t).remember(id);   // may have been forgotten (settleLost)
       return EventDecision::Ignored;
     }
   } else if (handled(t, id, mock)) {
