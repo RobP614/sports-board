@@ -105,13 +105,12 @@ The schedule memo and game days become per team (at most 32 entries); standings 
 interface V2Board { v: 2; ts: number; poll: number; stale?: true; teams: V2Team[] }
 type V2Team = ({ id: string; league: "nhl" | "ahl" } & V2Hockey) | ({ id: string; league: "nfl" } & V2Nfl);
 // common: gid: string; start: number   (the current game; "" / 0 when none or unknown)
-// next:   { gid, start, tbd?: true, home, abbr, bg, opp?, tv? } | null   (opp and tv: NFL only; no day/time text, the board makes its own)
+// next:   { gid, start, home, abbr, bg, opp?, tv? } | null   (opp and tv: NFL only; no day/time text, the board makes its own)
 // V2Hockey: HockeyBlock with that next.
 // V2Nfl: BillsResponse without v/ts, `buf` renamed `us`, `poss` "US" | "OPP" | null, brk "to_us" instead of "to_buf", with that next.
 ```
 - `teams`: comma-separated ids, lower-cased, unknown and repeated ids dropped, first 6 kept, order kept. Missing or empty: 200 with `teams: []`, `poll: 900`.
 - `poll` is the minimum of the blocks, clamped 3..21600. A `post` block whose `next.start` is within 3 h asks for 60 (the board may already have cleared the final).
-- `tbd` when today's relay gives a next-game time that is not a clock time.
 - Finals use `keepUntil6Hawaii` for the NHL. The Amerks keep today's rule: that feed is only for boards in Eastern time (add the reason as a comment).
 - Block cache keys are `v2-<id>`, never the `/board` keys. TTLs as today: NFL 1 s, NHL 8 s, AHL 20 s; 3 s deadline each, in parallel.
 - `stale: true` at the top only when there is at least one team and all are stale. Response headers as `/board`.
