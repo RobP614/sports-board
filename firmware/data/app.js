@@ -41,7 +41,8 @@ function queued(job) {
 var S = { settings: null, status: null, timeOffset: 0 };
 var FIELDS = {
   'brightness.day': 'day', 'brightness.night': 'night', 'brightness.dayStart': 'dayStart',
-  'brightness.nightStart': 'nightStart', 'brightness.stayBright': 'stayBright', 'clock.tz': 'tz', 'system.name': 'name'
+  'brightness.nightStart': 'nightStart', 'brightness.stayBright': 'stayBright', 'clock.tz': 'tz', 'system.name': 'name',
+  'page.theme': 'theme'
 };
 var editing = {}, pending = {};   // a control being changed or saved is not overwritten by a refresh
 
@@ -54,6 +55,7 @@ function say(key, text, kind) {
   f.classList.toggle('bad', kind === 'err');
 }
 function show(key, v) {
+  if (key === 'page.theme') return showTheme(v);   // a group of radios, not one control with a value
   var el = $(FIELDS[key]);
   if (el.type === 'checkbox') el.checked = !!v;
   else el.value = v;
@@ -75,6 +77,58 @@ function render() {
   showBrightness();
   renderTeams();
 }
+
+/* ---------- page colors ---------- */
+// In display order; the first is the default. The colors are in style.css.
+var THEMES = [
+  ['black-orange', 'Black and Orange'],
+  ['red-white-blue', 'Red, White and Blue'],
+  ['blue-gold', 'Blue and Gold'],
+  ['red-black', 'Red and Black'],
+  ['orange-blue', 'Orange and Blue'],
+  ['green-gold', 'Green and Gold'],
+  ['purple-gold', 'Purple and Gold'],
+  ['teal-white', 'Teal and White'],
+  ['blue-white', 'Blue and White'],
+  ['black-silver', 'Black and Silver'],
+  ['red-gold', 'Red and Gold'],
+  ['green-white', 'Green and White']
+];
+function themeName(id) {
+  var found = THEMES.filter(function (t) { return t[0] === id; })[0];
+  return found ? found[1] : '';
+}
+var radios = {};
+function showTheme(v) {
+  var id = themeName(v) ? v : THEMES[0][0], root = document.documentElement;
+  if (root) {
+    root.setAttribute('data-theme', id);
+    $('themeColor').content = getComputedStyle(root).getPropertyValue('--bg').trim();
+  }
+  try { localStorage.setItem('theme', id); } catch (e) {}   // for the next load, before the board answers
+  radios[id].checked = true;
+  $('themeName').textContent = themeName(id);
+}
+THEMES.forEach(function (t) {
+  var label = document.createElement('label'), input = radios[t[0]] = document.createElement('input'), chip = document.createElement('span');
+  label.className = 'swatch';
+  input.type = 'radio';
+  input.name = 'theme';
+  input.value = t[0];
+  input.setAttribute('aria-label', t[1]);
+  input.addEventListener('change', function () {
+    showTheme(this.value);
+    save('page.theme', this.value);
+  });
+  chip.className = 'chip';
+  chip.setAttribute('data-theme', t[0]);
+  chip.setAttribute('aria-hidden', 'true');
+  for (var i = 0; i < 3; i++) chip.appendChild(document.createElement('i'));
+  label.appendChild(input);
+  label.appendChild(chip);
+  $('swatches').appendChild(label);
+});
+showTheme(document.documentElement && document.documentElement.getAttribute('data-theme'));
 
 /* ---------- brightness in use, and "Use this now" ---------- */
 var LEVELS = { day: 'Day', night: 'Night' };

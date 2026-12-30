@@ -94,6 +94,7 @@ static void test_api_get_settings() {
   TEST_ASSERT_EQUAL(1, d["v"].as<int>());
   TEST_ASSERT_EQUAL(90, d["brightness"]["day"].as<int>());
   TEST_ASSERT_EQUAL_STRING("sports-board", d["system"]["name"]);
+  TEST_ASSERT_EQUAL_STRING("black-orange", d["page"]["theme"]);
 }
 
 static void test_api_post_settings() {
@@ -103,6 +104,7 @@ static void test_api_post_settings() {
   TEST_ASSERT_EQUAL(60, parse(r)["brightness"]["day"].as<int>());
   TEST_ASSERT_EQUAL(33, parse(r)["brightness"]["night"].as<int>());   // the whole document comes back
   assertError(call(p, "POST", "/api/settings", "{\"brightness\":{\"day\":5}}"), 400, "brightness.day");
+  assertError(call(p, "POST", "/api/settings", "{\"page\":{\"theme\":\"a b\"}}"), 400, "page.theme");
   assertError(call(p, "POST", "/api/settings", "{\"brightness\":"), 400, "");
   assertError(call(p, "POST", "/api/settings", ""), 400, "");
   assertError(call(p, "POST", "/api/settings", "[1]"), 400, "");

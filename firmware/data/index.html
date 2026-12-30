@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta id="themeColor" name="theme-color" content="#0a0a0c">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <link rel="icon" href="data:,">
 <title>Sports Board</title>
 <link rel="stylesheet" href="style.css">
@@ -86,6 +88,19 @@
     </div>
   </section>
 
+  <section aria-labelledby="colorsHead">
+    <h2 id="colorsHead">Page colors</h2>
+    <div class="field" data-key="page.theme">
+      <fieldset id="theme" disabled>
+        <legend class="sr">Page colors</legend>
+        <div id="swatches" class="swatches"></div>
+      </fieldset>
+      <p id="themeName" class="now"></p>
+      <p class="help">Changes this page only. The board keeps each team's own colors.</p>
+      <p class="state" role="status"></p>
+    </div>
+  </section>
+
   <section aria-labelledby="aboutHead">
     <h2 id="aboutHead">About</h2>
     <div class="field" data-key="system.name">
@@ -101,7 +116,7 @@
       <p id="updateMsg" class="state" role="status"></p>
     </div>
     <div class="field">
-      <p class="help">Puts brightness, time zone and board name back to how they were when new, and removes all your teams.</p>
+      <p class="help">Puts brightness, time zone, page colors and board name back to how they were when new, and removes all your teams.</p>
       <button id="reset" class="btn danger wide" type="button" disabled>Reset settings</button>
       <div id="confirm" hidden>
         <p><b>Are you sure? This also removes all your teams.</b></p>

@@ -38,7 +38,8 @@ var ZONES = [
 ];
 function defaults() {
   return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
-    clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, teams: { list: [] } };
+    clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, page: { theme: 'black-orange' },
+    teams: { list: [] } };
 }
 var settings = defaults();
 settings.teams.list = (STARTS[mode] || ['ahl.roc', 'nfl.buf', 'nhl.buf']).map(function (id) { return { id: id, on: true }; });
@@ -55,7 +56,9 @@ var RULES = {
   'brightness.stayBright': [function (v) { return typeof v === 'boolean'; }, 'This must be on or off.'],
   'clock.tz': [function (v) { return ZONES.some(function (z) { return z.id === v; }); }, 'Pick a time zone from the list.'],
   'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
-    'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.']
+    'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.'],
+  'page.theme': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
+    'Pick page colors from the list.']
 };
 // As the board refuses a team list (model/settings.cpp, same texts); '' = fine.
 var UNREADABLE = 'The board could not read that change.';
@@ -89,7 +92,7 @@ function patch(body) {
       var error = key === 'teams.list' ? teamsError(v) : rule && !rule[0](v) ? rule[1] : '';
       if (mode === 'refuse' && (rule || key === 'teams.list')) error = 'The board refused this change (mock).';
       if (!bad && error) bad = { key: key, error: error };
-      next[sec][k] = key === 'system.name' && typeof v === 'string' ? v.toLowerCase() : v;
+      next[sec][k] = (key === 'system.name' || key === 'page.theme') && typeof v === 'string' ? v.toLowerCase() : v;
     });
   });
   if (bad) return reply(400, bad);

@@ -20,6 +20,7 @@ struct Row {
   uint8_t Settings::*u8;             // Percent, Zone
   uint16_t Settings::*u16;           // Minutes
   bool Settings::*flag;              // Flag
+  char (Settings::*text)[25];        // Name
   const char *msg;
 };
 
@@ -29,6 +30,7 @@ const char MSG_FLAG[] = "This setting can only be on or off.";
 const char MSG_ZONE[] = "Pick a time zone from the list.";
 const char MSG_NAME[] = "Use 1 to 24 letters, numbers and dashes. A dash cannot be first or last.";
 const char MSG_READ[] = "The board could not read that change.";
+const char MSG_THEME[] = "Pick page colors from the list.";
 // The page's mock (firmware/webdev/mock-api.js) has the same texts.
 const char MSG_MANY[] = "The board can follow up to 6 teams.";
 const char MSG_TWICE[] = "That team is on the list twice.";
@@ -37,13 +39,14 @@ const char MSG_LOCKED[] = "The Rochester Americans are not offered on this board
 static_assert(MAX_TEAMS == 6, "MSG_MANY names the number");
 
 const Row ROWS[] = {
-    {"brightness", "day", Type::Percent, 10, 100, &Settings::dayPct, nullptr, nullptr, MSG_PCT},
-    {"brightness", "night", Type::Percent, 10, 100, &Settings::nightPct, nullptr, nullptr, MSG_PCT},
-    {"brightness", "dayStart", Type::Minutes, 0, 0, nullptr, &Settings::dayStartMin, nullptr, MSG_TIME},
-    {"brightness", "nightStart", Type::Minutes, 0, 0, nullptr, &Settings::nightStartMin, nullptr, MSG_TIME},
-    {"brightness", "stayBright", Type::Flag, 0, 0, nullptr, nullptr, &Settings::stayBright, MSG_FLAG},
-    {"clock", "tz", Type::Zone, 0, 0, &Settings::zone, nullptr, nullptr, MSG_ZONE},
-    {"system", "name", Type::Name, 0, 0, nullptr, nullptr, nullptr, MSG_NAME},
+    {"brightness", "day", Type::Percent, 10, 100, &Settings::dayPct, nullptr, nullptr, nullptr, MSG_PCT},
+    {"brightness", "night", Type::Percent, 10, 100, &Settings::nightPct, nullptr, nullptr, nullptr, MSG_PCT},
+    {"brightness", "dayStart", Type::Minutes, 0, 0, nullptr, &Settings::dayStartMin, nullptr, nullptr, MSG_TIME},
+    {"brightness", "nightStart", Type::Minutes, 0, 0, nullptr, &Settings::nightStartMin, nullptr, nullptr, MSG_TIME},
+    {"brightness", "stayBright", Type::Flag, 0, 0, nullptr, nullptr, &Settings::stayBright, nullptr, MSG_FLAG},
+    {"clock", "tz", Type::Zone, 0, 0, &Settings::zone, nullptr, nullptr, nullptr, MSG_ZONE},
+    {"system", "name", Type::Name, 0, 0, nullptr, nullptr, nullptr, &Settings::name, MSG_NAME},
+    {"page", "theme", Type::Name, 0, 0, nullptr, nullptr, nullptr, &Settings::theme, MSG_THEME},
 };
 
 // A JSON string without embedded NULs, else nullptr.
@@ -100,7 +103,7 @@ bool readRow(const Row &r, JsonVariantConst v, Settings &s) {
       s.*r.u8 = (uint8_t)z;
       return true;
     }
-    case Type::Name: return parseName(cleanString(v), s.name);
+    case Type::Name: return parseName(cleanString(v), s.*r.text);
   }
   return false;
 }
@@ -122,7 +125,7 @@ void writeRow(const Row &r, const Settings &s, JsonObject section) {
       section[r.key] = zones(n)[s.*r.u8].id;
       break;
     }
-    case Type::Name: section[r.key] = (const char *)s.name; break;
+    case Type::Name: section[r.key] = (const char *)(s.*r.text); break;
   }
 }
 

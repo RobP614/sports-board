@@ -129,7 +129,8 @@ static void test_upgrade_of_the_old_board() {
   TEST_ASSERT_EQUAL_STRING("ahl.roc nfl.buf nhl.buf ahl doc ", n.log.c_str());   // the document last
   assertList(b.running, "running");
   // the rest of the document is as it was
-  TEST_ASSERT_EQUAL_STRING((before.substr(0, before.size() - 1) + "," + UPGRADED + "}").c_str(), n.doc.c_str());
+  TEST_ASSERT_EQUAL_STRING((before.substr(0, before.size() - 1) + ",\"page\":{\"theme\":\"black-orange\"}," + UPGRADED + "}").c_str(),
+                           n.doc.c_str());
   TEST_ASSERT_EQUAL_STRING(textOf(b.running).c_str(), n.doc.c_str());
   assertUpgraded(n, "next start");
 }

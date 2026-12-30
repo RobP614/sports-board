@@ -13,7 +13,8 @@
 
 static const char DEFAULT_DOC[] =
     "{\"v\":1,\"brightness\":{\"day\":90,\"night\":33,\"dayStart\":\"07:00\",\"nightStart\":\"22:00\",\"stayBright\":true},"
-    "\"clock\":{\"tz\":\"America/New_York\"},\"system\":{\"name\":\"sports-board\"},\"teams\":{\"list\":[]}}";
+    "\"clock\":{\"tz\":\"America/New_York\"},\"system\":{\"name\":\"sports-board\"},\"page\":{\"theme\":\"black-orange\"},"
+    "\"teams\":{\"list\":[]}}";
 
 static bool load(SettingsDoc &d, const char *j) { return d.load(j, strlen(j)); }
 static bool patch(SettingsDoc &d, const char *j, SettingsError &e) { return d.patch(j, strlen(j), e); }
@@ -31,6 +32,7 @@ static void assertDefaults(const Settings &s, const char *what) {
   TEST_ASSERT_TRUE_MESSAGE(s.stayBright, what);
   TEST_ASSERT_EQUAL_UINT8_MESSAGE(0, s.zone, what);
   TEST_ASSERT_EQUAL_STRING_MESSAGE("sports-board", s.name, what);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("black-orange", s.theme, what);
 }
 
 static LocalTime at(int minute) {
@@ -262,6 +264,33 @@ static void test_settings_patch_bad_changes_nothing() {
   for (const char *j : {"", "[]", "7", "{\"brightness\":{\"day\":50}", "nope"}) assertRefused(j, "");
 }
 
+static void test_settings_theme() {
+  SettingsDoc d;
+  SettingsError e;
+  TEST_ASSERT_TRUE(load(d, "{\"v\":1,\"brightness\":{\"day\":60}}"));   // saved before there were page colors
+  TEST_ASSERT_EQUAL_STRING("black-orange", d.get().theme);
+  TEST_ASSERT_TRUE(text(d).find("\"page\":{\"theme\":\"black-orange\"}") != std::string::npos);
+  TEST_ASSERT_TRUE(patch(d, "{\"page\":{\"theme\":\"Red-White-Blue\"}}", e));
+  TEST_ASSERT_EQUAL_STRING("red-white-blue", d.get().theme);
+  TEST_ASSERT_TRUE(text(d).find("\"theme\":\"red-white-blue\"") != std::string::npos);
+  TEST_ASSERT_EQUAL_UINT8(60, d.get().dayPct);
+  d.reset();
+  TEST_ASSERT_EQUAL_STRING("black-orange", d.get().theme);
+  TEST_ASSERT_TRUE(text(d).find("\"theme\":\"black-orange\"") != std::string::npos);
+  // colors a newer version saved stay
+  TEST_ASSERT_TRUE(load(d, "{\"v\":1,\"page\":{\"theme\":\"neon-pink\"}}"));
+  TEST_ASSERT_EQUAL_STRING("neon-pink", d.get().theme);
+  TEST_ASSERT_TRUE(text(d).find("\"theme\":\"neon-pink\"") != std::string::npos);
+  for (const char *v : {"\"\"", "\"abcdefghijklmnopqrstuvwxy\"", "\"red white\"", "7", "null", "\"-red\""}) {
+    char j[120];
+    snprintf(j, sizeof j, "{\"brightness\":{\"day\":50},\"page\":{\"theme\":%s}}", v);
+    assertRefused(j, "page.theme");
+    SettingsDoc n;
+    TEST_ASSERT_FALSE(patch(n, j, e));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Pick page colors from the list.", e.msg, j);
+  }
+}
+
 static void test_settings_unknown_keys_kept() {
   SettingsDoc d;
   SettingsError e;
@@ -418,6 +447,7 @@ void runSettingsTests() {
   RUN_TEST(test_settings_load_bad_document);
   RUN_TEST(test_settings_load_bad_values);
   RUN_TEST(test_settings_name_rule);
+  RUN_TEST(test_settings_theme);
   RUN_TEST(test_settings_patch_leaves_others_alone);
   RUN_TEST(test_settings_patch_bad_changes_nothing);
   RUN_TEST(test_settings_unknown_keys_kept);

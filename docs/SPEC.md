@@ -660,7 +660,7 @@ Default settings, Eastern time.
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
   defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
   change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the
@@ -687,9 +687,15 @@ Default settings, Eastern time.
 - **Board name** (`system.name`, default `sports-board`): 1-24 letters, digits and dashes (no dash first or last), stored
   lower case; the address is `http://<name>.local`. A new name is announced at once; the router's list and the setup
   portal pick it up at the next restart.
+- **Page colors** (`page.theme`, default `black-orange`): the color theme of the settings page only; the board's screens
+  keep each team's own colors. The page has 12 themes (the list is in `firmware/data/app.js`, the colors in `style.css`).
+  The board stores any id of 1-24 letters, digits and dashes (no dash first or last), lower case, and knows no list; an
+  id the page does not know shows the default colors and is left as it is. Reset puts the default back. A bad value is
+  refused (400, `key` = `page.theme`): `Pick page colors from the list.` The green "saved" and red error colors are the
+  same in every theme. The phone remembers the last colors shown, so a reload does not flash the default.
 - **Settings page:** `http://<name>.local` (LAN only, no login): live picture, day / night brightness and start times,
   **My teams** (add, order, switch off, remove), stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
-  board name, version / address / signal / uptime, check for update, reset to defaults (which also removes the teams). Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
+  board name, version / address / signal / uptime, page colors, check for update, reset to defaults (which also removes the teams). Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
 - **Settings API** (`model/settings_api.h`):
 

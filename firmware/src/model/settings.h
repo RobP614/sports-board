@@ -4,7 +4,7 @@
 //
 //   {"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},
 //    "clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},
-//    "teams":{"list":[{"id":"nhl.chi","on":true}]}}
+//    "page":{"theme":"black-orange"},"teams":{"list":[{"id":"nhl.chi","on":true}]}}
 //
 // teams.list is the picked teams in priority order, at most MAX_TEAMS. An id this version does not know (saved by a newer
 // one, before a rollback) stays in the document in its place and is never shown.
@@ -25,6 +25,7 @@ struct Settings {
   bool stayBright = true;                              // day level while an early-starting game is live
   uint8_t zone = 0;                                    // index into zones()
   char name[25] = "sports-board";                      // http://<name>.local
+  char theme[25] = "black-orange";                     // the settings page's colors; the page knows the list
   TeamPick teams[MAX_TEAMS];                           // the saved list's teams this version knows, in its order
   uint8_t teamCount = 0;
   TeamList active;                                     // those of them that are switched on
