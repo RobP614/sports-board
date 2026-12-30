@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardResponse } from "../src/board";
 import worker from "../src/index";
 import type { V2Board, V2Team } from "../src/v2";
+import evening from "./fixtures/v2/mixed-evening.json";
 
 const get = (path: string, e: Cloudflare.Env = env) =>
   worker.fetch(new Request(`https://relay.test${path}`), e, { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext);
@@ -65,6 +66,11 @@ describe("/v2/board mocks", () => {
     const b = await mock("nhl.buf,nhl.chi,nhl.uta", "live,live,int");
     expect(new Set(b.teams.map((t) => t.gid)).size).toBe(3);
     for (const t of b.teams) expect(t.gid.length).toBeLessThan(24); // the board's buffer
+  });
+
+  it("the reply the firmware's parser tests read (firmware/tools/gen_expected.py)", async () => {
+    const b = await mock("nhl.chi,nfl.buf,nhl.buf,ahl.roc,nhl.sea,nhl.uta", "final_w,bills-td,live,live_away,live,pre");
+    expect(b).toEqual(evening);
   });
 
   it("a team without a case is none; no teams is an empty list", async () => {

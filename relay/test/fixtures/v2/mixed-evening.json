@@ -1,0 +1,267 @@
+{
+ "v": 2,
+ "ts": 1796598600,
+ "poll": 3,
+ "teams": [
+  {
+   "id": "nhl.chi",
+   "league": "nhl",
+   "gid": "nhl:2026020462-CHI",
+   "start": 1796436000,
+   "state": "post",
+   "detail": true,
+   "home": false,
+   "us": {
+    "score": 6,
+    "rec": "13-11-5"
+   },
+   "opp": {
+    "abbr": "VAN",
+    "score": 4,
+    "bg": "00843D"
+   },
+   "per": "",
+   "clock": "",
+   "brk": false,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 19,
+    "opp": 25
+   },
+   "perSum": null,
+   "ppc": null,
+   "event": {
+    "id": "2026020462-final",
+    "type": "WIN",
+    "who": ""
+   },
+   "fin": "",
+   "poll": 60,
+   "src": "nhl",
+   "endTs": 1796445600,
+   "next": {
+    "gid": "nhl:2026020481-CHI",
+    "start": 1796605200,
+    "home": false,
+    "abbr": "SEA",
+    "bg": "99D9D9"
+   }
+  },
+  {
+   "id": "nfl.buf",
+   "league": "nfl",
+   "gid": "espn:401873105",
+   "start": 1796592300,
+   "state": "in",
+   "opp": {
+    "abbr": "NE",
+    "name": "PATRIOTS",
+    "score": 13,
+    "to": 3,
+    "bg": "C60C30",
+    "fg": "FFFFFF"
+   },
+   "home": false,
+   "q": "Q3",
+   "clock": "8:00",
+   "dd": "1ST & 10",
+   "spot": "NE 25",
+   "redzone": false,
+   "event": {
+    "id": "401873105640",
+    "type": "TD"
+   },
+   "poll": 3,
+   "us": {
+    "score": 21,
+    "to": 2,
+    "rec": "10-1"
+   },
+   "poss": "OPP",
+   "next": {
+    "gid": "espn:401873122",
+    "start": 1797211200,
+    "home": false,
+    "abbr": "GB",
+    "bg": "969696",
+    "opp": "AT PACKERS",
+    "tv": "NBC"
+   }
+  },
+  {
+   "id": "nhl.buf",
+   "league": "nhl",
+   "gid": "nhl:2026020481",
+   "start": 1796605200,
+   "state": "in",
+   "detail": true,
+   "home": false,
+   "us": {
+    "score": 1,
+    "rec": "13-11-5"
+   },
+   "opp": {
+    "abbr": "SEA",
+    "score": 3,
+    "bg": "99D9D9"
+   },
+   "per": "3RD",
+   "clock": "17:45",
+   "brk": false,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 27,
+    "opp": 18
+   },
+   "perSum": null,
+   "ppc": null,
+   "event": {
+    "id": "2026020481-823",
+    "type": "GOAL",
+    "who": "QUINN"
+   },
+   "fin": "",
+   "poll": 10,
+   "src": "nhl",
+   "next": {
+    "gid": "nhl:2026020499",
+    "start": 1796947200,
+    "home": true,
+    "abbr": "EDM",
+    "bg": "FF4C00"
+   }
+  },
+  {
+   "id": "ahl.roc",
+   "league": "ahl",
+   "gid": "ht:1029424",
+   "start": 1796256000,
+   "state": "in",
+   "detail": true,
+   "home": false,
+   "us": {
+    "score": 4,
+    "rec": "14-8-0-1"
+   },
+   "opp": {
+    "abbr": "CLE",
+    "score": 2,
+    "bg": "C8102E"
+   },
+   "per": "2ND",
+   "clock": "8:05",
+   "brk": false,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 29,
+    "opp": 23
+   },
+   "perSum": null,
+   "ppc": {
+    "us": 6,
+    "opp": 5,
+    "usGoals": 0,
+    "oppGoals": 1
+   },
+   "event": {
+    "id": "1029424-155634",
+    "type": "GOAL",
+    "who": "MCDONOUGH"
+   },
+   "fin": "",
+   "poll": 20,
+   "src": "ht",
+   "next": {
+    "gid": "ht:1029448",
+    "start": 1796515200,
+    "home": true,
+    "abbr": "BEL",
+    "bg": "C52032"
+   }
+  },
+  {
+   "id": "nhl.sea",
+   "league": "nhl",
+   "gid": "nhl:2026020481",
+   "start": 1796605200,
+   "state": "in",
+   "detail": true,
+   "home": true,
+   "us": {
+    "score": 3,
+    "rec": "13-12-2"
+   },
+   "opp": {
+    "abbr": "BUF",
+    "score": 1,
+    "bg": "FCB514"
+   },
+   "per": "3RD",
+   "clock": "17:45",
+   "brk": false,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 18,
+    "opp": 27
+   },
+   "perSum": null,
+   "ppc": null,
+   "event": {
+    "id": "2026020481-562",
+    "type": "GOAL",
+    "who": "MONTOUR"
+   },
+   "fin": "",
+   "poll": 10,
+   "src": "nhl",
+   "next": {
+    "gid": "nhl:2026020499",
+    "start": 1796947200,
+    "home": false,
+    "abbr": "BUF",
+    "bg": "FCB514"
+   }
+  },
+  {
+   "id": "nhl.uta",
+   "league": "nhl",
+   "gid": "nhl:2026020481-UTA",
+   "start": 1796605200,
+   "state": "pre",
+   "detail": true,
+   "home": false,
+   "us": {
+    "score": 0,
+    "rec": "13-11-5"
+   },
+   "opp": {
+    "abbr": "SEA",
+    "score": 0,
+    "bg": "99D9D9"
+   },
+   "per": "",
+   "clock": "",
+   "brk": false,
+   "pp": null,
+   "so": null,
+   "sog": null,
+   "perSum": null,
+   "ppc": null,
+   "event": null,
+   "fin": "",
+   "poll": 900,
+   "src": "nhl",
+   "next": {
+    "gid": "nhl:2026020481-UTA",
+    "start": 1796605200,
+    "home": false,
+    "abbr": "SEA",
+    "bg": "99D9D9"
+   }
+  }
+ ]
+}

@@ -1,0 +1,333 @@
+{
+ "v": 2,
+ "ts": 1796614800,
+ "poll": 21600,
+ "stale": true,
+ "teams": [
+  {
+   "id": "nfl.buf",
+   "league": "nfl",
+   "gid": "espn:401872971",
+   "start": 1796605200,
+   "state": "in",
+   "us": {
+    "score": 100,
+    "to": 3,
+    "rec": "17-10-1"
+   },
+   "opp": {
+    "abbr": "WSH",
+    "name": "BUCCANEERS",
+    "score": 100,
+    "to": 3,
+    "bg": "FFFFFF",
+    "fg": "000000"
+   },
+   "home": false,
+   "q": "HALF",
+   "clock": "15:00",
+   "poss": "OPP",
+   "dd": "3RD & GOAL",
+   "spot": "WSH 50",
+   "redzone": false,
+   "brk": "to_opp",
+   "event": {
+    "id": "4018729714999-2pt",
+    "type": "TAKEAWAY",
+    "kind": "FUMBLE"
+   },
+   "endTs": 1796614800,
+   "next": {
+    "gid": "espn:401872972",
+    "start": 1797210000,
+    "home": false,
+    "abbr": "WSH",
+    "bg": "FFFFFF",
+    "opp": "AT BUCCANEERS",
+    "tv": "PARAMOU"
+   },
+   "poll": 21600,
+   "stale": true
+  },
+  {
+   "id": "ahl.roc",
+   "league": "ahl",
+   "gid": "nhl:2026030417",
+   "start": 1796605200,
+   "state": "in",
+   "detail": false,
+   "home": false,
+   "us": {
+    "score": 10,
+    "rec": "62-10-10"
+   },
+   "opp": {
+    "abbr": "CBJ",
+    "score": 10,
+    "bg": "FFFFFF"
+   },
+   "per": "3OT",
+   "clock": "20:00",
+   "brk": true,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 99,
+    "opp": 99
+   },
+   "perSum": {
+    "per": "2ND",
+    "goals": {
+     "us": 10,
+     "opp": 10
+    },
+    "sog": {
+     "us": 99,
+     "opp": 99
+    }
+   },
+   "ppc": {
+    "us": 10,
+    "opp": 10,
+    "usGoals": 10,
+    "oppGoals": 10
+   },
+   "event": {
+    "id": "2026030417-1234",
+    "type": "GOAL",
+    "who": "ABCDEFGHIJKLMNOP"
+   },
+   "fin": "",
+   "next": {
+    "gid": "nhl:2026030418",
+    "start": 1796778000,
+    "home": false,
+    "abbr": "CBJ",
+    "bg": "FFFFFF"
+   },
+   "poll": 21600,
+   "src": "espn",
+   "stale": true
+  },
+  {
+   "id": "nhl.cbj",
+   "league": "nhl",
+   "gid": "nhl:2026030417",
+   "start": 1796605200,
+   "state": "in",
+   "detail": false,
+   "home": false,
+   "us": {
+    "score": 10,
+    "rec": "62-10-10"
+   },
+   "opp": {
+    "abbr": "CBJ",
+    "score": 10,
+    "bg": "FFFFFF"
+   },
+   "per": "3OT",
+   "clock": "20:00",
+   "brk": true,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 99,
+    "opp": 99
+   },
+   "perSum": {
+    "per": "2ND",
+    "goals": {
+     "us": 10,
+     "opp": 10
+    },
+    "sog": {
+     "us": 99,
+     "opp": 99
+    }
+   },
+   "ppc": null,
+   "event": {
+    "id": "2026030417-1234",
+    "type": "GOAL",
+    "who": "ABCDEFGHIJKLMNOP"
+   },
+   "fin": "",
+   "next": {
+    "gid": "nhl:2026030418",
+    "start": 1796778000,
+    "home": false,
+    "abbr": "CBJ",
+    "bg": "FFFFFF"
+   },
+   "poll": 21600,
+   "src": "espn",
+   "stale": true
+  },
+  {
+   "id": "nhl.vgk",
+   "league": "nhl",
+   "gid": "nhl:2026030417",
+   "start": 1796605200,
+   "state": "in",
+   "detail": false,
+   "home": false,
+   "us": {
+    "score": 10,
+    "rec": "62-10-10"
+   },
+   "opp": {
+    "abbr": "CBJ",
+    "score": 10,
+    "bg": "FFFFFF"
+   },
+   "per": "3OT",
+   "clock": "20:00",
+   "brk": true,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 99,
+    "opp": 99
+   },
+   "perSum": {
+    "per": "2ND",
+    "goals": {
+     "us": 10,
+     "opp": 10
+    },
+    "sog": {
+     "us": 99,
+     "opp": 99
+    }
+   },
+   "ppc": null,
+   "event": {
+    "id": "2026030417-1234",
+    "type": "GOAL",
+    "who": "ABCDEFGHIJKLMNOP"
+   },
+   "fin": "",
+   "next": {
+    "gid": "nhl:2026030418",
+    "start": 1796778000,
+    "home": false,
+    "abbr": "CBJ",
+    "bg": "FFFFFF"
+   },
+   "poll": 21600,
+   "src": "espn",
+   "stale": true
+  },
+  {
+   "id": "nhl.wsh",
+   "league": "nhl",
+   "gid": "nhl:2026030417",
+   "start": 1796605200,
+   "state": "in",
+   "detail": false,
+   "home": false,
+   "us": {
+    "score": 10,
+    "rec": "62-10-10"
+   },
+   "opp": {
+    "abbr": "CBJ",
+    "score": 10,
+    "bg": "FFFFFF"
+   },
+   "per": "3OT",
+   "clock": "20:00",
+   "brk": true,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 99,
+    "opp": 99
+   },
+   "perSum": {
+    "per": "2ND",
+    "goals": {
+     "us": 10,
+     "opp": 10
+    },
+    "sog": {
+     "us": 99,
+     "opp": 99
+    }
+   },
+   "ppc": null,
+   "event": {
+    "id": "2026030417-1234",
+    "type": "GOAL",
+    "who": "ABCDEFGHIJKLMNOP"
+   },
+   "fin": "",
+   "next": {
+    "gid": "nhl:2026030418",
+    "start": 1796778000,
+    "home": false,
+    "abbr": "CBJ",
+    "bg": "FFFFFF"
+   },
+   "poll": 21600,
+   "src": "espn",
+   "stale": true
+  },
+  {
+   "id": "nhl.wpg",
+   "league": "nhl",
+   "gid": "nhl:2026030417",
+   "start": 1796605200,
+   "state": "in",
+   "detail": false,
+   "home": false,
+   "us": {
+    "score": 10,
+    "rec": "62-10-10"
+   },
+   "opp": {
+    "abbr": "CBJ",
+    "score": 10,
+    "bg": "FFFFFF"
+   },
+   "per": "3OT",
+   "clock": "20:00",
+   "brk": true,
+   "pp": null,
+   "so": null,
+   "sog": {
+    "us": 99,
+    "opp": 99
+   },
+   "perSum": {
+    "per": "2ND",
+    "goals": {
+     "us": 10,
+     "opp": 10
+    },
+    "sog": {
+     "us": 99,
+     "opp": 99
+    }
+   },
+   "ppc": null,
+   "event": {
+    "id": "2026030417-1234",
+    "type": "GOAL",
+    "who": "ABCDEFGHIJKLMNOP"
+   },
+   "fin": "",
+   "next": {
+    "gid": "nhl:2026030418",
+    "start": 1796778000,
+    "home": false,
+    "abbr": "CBJ",
+    "bg": "FFFFFF"
+   },
+   "poll": 21600,
+   "src": "espn",
+   "stale": true
+  }
+ ]
+}

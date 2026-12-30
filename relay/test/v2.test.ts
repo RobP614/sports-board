@@ -27,6 +27,7 @@ import schedUta from "./fixtures/nhl-any/schedule-UTA.json";
 import schedTbl from "./fixtures/nhl-any/schedule-TBL.json";
 import schedNsh from "./fixtures/nhl-any/schedule-NSH.json";
 import standingsAny from "./fixtures/nhl-any/standings.json";
+import sixTeams from "./fixtures/v2/six-teams.json";
 import board1229 from "./fixtures/nhl-any/espn-scoreboard.json";
 import live628 from "./fixtures/nhl-any/landing-LIVE-628.json";
 import htSchedule from "./fixtures/ahl/schedule-323.json";
@@ -572,5 +573,7 @@ describe("reply size", () => {
     const mixed = [maxNfl, inBreak("ahl.roc", "ahl"), ...ids.slice(0, 4).map((id) => inBreak(id))];
     const powerPlays = ids.map((id) => live(id, { pp: { side: "opp", clock: "10:00" }, so: { us: 10, opp: 10 } }));
     for (const teams of [breaks, mixed, powerPlays]) expect(size(teams)).toBeLessThanOrEqual(4096);
+    // The firmware's parser tests read this reply (firmware/tools/gen_expected.py).
+    expect(composeV2(mixed, 1796614800_000)).toEqual(sixTeams);
   });
 });
