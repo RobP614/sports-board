@@ -6,7 +6,7 @@ Source material: `docs/data-sources.md`, `fixtures/`. Reference for everything n
 (`/Users/robphillips/Documents/Bills`, read-only) and its `docs/SPEC.md`.
 
 ## 1. Goal
-A 64x32 LED board for Rob and his wife that follows up to six teams picked on its settings page: the **Buffalo Bills
+A 64x32 LED board that follows up to six teams picked on its settings page: the **Buffalo Bills
 (NFL)**, any NHL team and, where unlocked (§9), the **Rochester Americans (AHL)**. Shows live score, period/quarter, clock and key state; celebrates our scores;
 shows the next game when idle. One game on screen at a time, full size. Plug in, join WiFi once, no maintenance.
 
