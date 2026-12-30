@@ -93,6 +93,21 @@ void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, 
   }
 }
 
+void otaBoardContext(OtaContext &c, const BoardState &b, int listed, bool mock, bool pollGood, int64_t clock) {
+  c.haveState = !mock && (pollGood || b.anyValid() || listed == 0);
+  c.lastPollGood = pollGood;
+  c.now = clock ? clock : b.ts;
+  otaBoardSummary(b, c.state, c.nextKickoff, c.now);
+}
+
+bool otaPollProves(const BoardState &reply, const TeamList &asked) {
+  for (Team t : asked) {
+    const TeamBlock *b = reply.find(t);
+    if (b && b->valid()) return true;
+  }
+  return asked.n == 0;
+}
+
 const char *otaVerdictName(OtaVerdict v) {
   switch (v) {
     case OtaVerdict::Update: return "update";

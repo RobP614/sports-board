@@ -975,6 +975,53 @@ void test_stale_reply_during_a_game() {
   }
 }
 
+// ------------------------------------------------------------------ the updater and a list without blocks
+void test_ota_when_the_relay_has_no_block() {
+  static KeptBoard k;
+  static BoardState r;
+  OtaManifest m;
+  put(m.version, "9.0.0");
+  const TeamList l = {CHI}, both = {CHI, VGK}, none;
+  const auto verdict = [&](const TeamList &list, bool pollGood, bool mock = false, int64_t clock = NOW) {
+    OtaContext c;
+    c.currentVersion = "1.0.0";
+    otaBoardContext(c, k.b, list.n, mock, pollGood, clock);
+    return otaVerdictName(otaDecide(m, c));
+  };
+  const auto name = [](OtaVerdict v) { return otaVerdictName(v); };
+  k = KeptBoard();
+  keepTeams(k, l.t, l.n);
+  // Never reached: as before.
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipNoState), verdict(l, false));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipPollFailed), verdict(none, false));
+  // A good reply without any listed team: the update that may cure it can come.
+  TEST_ASSERT_TRUE(parse(R"({"v":2,"ts":1796605200,"poll":900,"teams":[]})", r));
+  mergeBoard(k, r, l.t, l.n, 1000, NOW);
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(l, true));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(l, true, false, 0));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipNoState), verdict(l, true, true));   // a mock is no game state
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(none, true));
+  // The games it knows of still count: a live one, a coming one, and one kept from before.
+  k = KeptBoard();
+  keepTeams(k, both.t, both.n);
+  k.b.blocks[1].hk = hk(GameState::In, 1, 0, "CHI");
+  mergeBoard(k, r, both.t, both.n, 2000, NOW);
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipInGame), verdict(both, true));
+  k.b.blocks[1].hk = hkNextGame(NOW + 3600, "STL");
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipNearKickoff), verdict(both, true));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipPollFailed), verdict(both, false));
+  k.b.blocks[1].hk = hkNextGame(NOW + 86400, "STL");
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(both, true));
+
+  // What proves a new image: a reply with a block of a listed team, or no team to have one of.
+  TEST_ASSERT_FALSE(otaPollProves(r, l));
+  TEST_ASSERT_TRUE(otaPollProves(r, none));
+  TEST_ASSERT_TRUE(parse(R"({"v":2,"teams":[{"id":"nhl.vgk","state":"none","stale":true},{"id":"nhl.chi","state":"bogus"}]})", r));
+  TEST_ASSERT_FALSE(otaPollProves(r, l));      // not listed, or not readable
+  TEST_ASSERT_TRUE(otaPollProves(r, both));    // one is enough
+  TEST_ASSERT_TRUE(otaPollProves(r, none));
+}
+
 // ------------------------------------------------------------------ the list changes while something plays
 void goals(KeptBoard &k, const TeamList &l, const TeamList &scored) {
   k = KeptBoard();
@@ -1270,6 +1317,7 @@ void runTeamTests() {
   RUN_TEST(test_bills_td_before_pat_uses_the_memory);
   RUN_TEST(test_stale_first_block_does_not_prime);
   RUN_TEST(test_stale_reply_during_a_game);
+  RUN_TEST(test_ota_when_the_relay_has_no_block);
   RUN_TEST(test_list_change_during_celebrations);
   RUN_TEST(test_list_change_replaces_the_card);
   RUN_TEST(test_four_to_six_live_games);

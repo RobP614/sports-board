@@ -131,7 +131,7 @@ static void tickRollback() {
       OtaAttempts none;
       nvsPutAttempts(none);   // validated: forget earlier install attempts
       otaStatePending = false;
-      setResult("image %s validated (screen + good /bills), rollback cancelled (%s)", FW_VERSION, esp_err_to_name(e));
+      setResult("image %s validated (screen + good poll), rollback cancelled (%s)", FW_VERSION, esp_err_to_name(e));
       break;
     }
     case RollbackGate::Action::Revert:
@@ -372,15 +372,10 @@ static CheckResult runCheck(bool force, bool manual, bool updateNow = false) {
   }
 
   const int64_t clock = netClockPlausible() ? (int64_t)time(nullptr) : 0;
-  const RelayGate gate = relayGate(clock);
   OtaContext c;
   c.currentVersion = FW_VERSION;
   c.failedAttempts = otaAttemptCount(nvsGetAttempts(), m.version);
-  c.haveState = gate.have && !gate.mock;   // a ?mock= fixture is not real game state
-  c.lastPollGood = pollGood;
-  c.now = clock ? clock : gate.ts;
-  c.state = gate.state;   // any team in; earliest start of all teams
-  c.nextKickoff = gate.nextStart;
+  relayOtaContext(c, pollGood, clock);
   c.force = force;
   nc.lastPollGood = pollGood;
   const OtaVerdict v = updateNow ? otaDecideNow(m, nc) : otaDecide(m, c);
@@ -467,7 +462,7 @@ void otaBegin() {
   gate.begin(millis(), otaStatePending, BB_FAIL_VALIDATION != 0);
 
   if (otaStatePending) {
-    Con.printf("ota: running a NEW image (%s), pending verify: needs a screen + one good /bills within %u s%s\n",
+    Con.printf("ota: running a NEW image (%s), pending verify: needs a screen + one good poll within %u s%s\n",
                   FW_VERSION, (unsigned)(OTA_VALIDATE_TIMEOUT_MS / 1000),
                   BB_FAIL_VALIDATION ? " -- BB_FAIL_VALIDATION build: will NOT validate, expect a rollback" : "");
   }

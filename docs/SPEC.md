@@ -693,7 +693,7 @@ Default settings, Eastern time.
 - **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff 10 s doubling to a 60 s cap; keep last good data per team. A returning WiFi link polls at once.
 - **WiFi outage:** while down (saved network, no portal) `WiFi.begin()` is retried every 30 s; after 15 min down the board restarts (software reset, not a crash).
 - **OTA:** nightly 03:00 board time + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/v2/board` first and
-  update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
+  update only if it succeeded that cycle (also when the reply has no block for any picked team: the update may be the cure); stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
 - **Update now (owner switch):** besides the nightly window the OTA task fetches the manifest every **5 min + 0-60 s**, only
   after a good `/v2/board` poll (not while a `?mock=` fixture is shown), never while the running image is pending verify and
@@ -710,7 +710,7 @@ Default settings, Eastern time.
   next tagged release rewrites it without `now`. A flip reaches boards within about 2 min (relay cache 60 s) plus up to
   6 min until their next check. `v` shows when the next update-now check is due.
 - **Channels:** dev unit = `beta`, Rob's unit = `stable`; releases go dev -> `beta` first, then `stable`.
-- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/v2/board` reply (also one without teams); else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
+- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/v2/board` reply in which it could read a block of at least one picked team (any good reply when no team is picked); else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
 - **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except

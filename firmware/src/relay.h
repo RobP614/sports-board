@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "model/board_merge.h"
+#include "model/ota_policy.h"
 
 struct RelayStatus {
   bool everOk = false;
@@ -25,15 +26,8 @@ void relaySetTeams(const TeamList &list);
 // whether it came from a ?mock= fixture (a mock replaces the whole board as is: no merge, never persisted).
 bool relayGetBoard(KeptBoard &out, bool *mock = nullptr);
 RelayStatus relayStatus();
-// What the updater needs to know about the games (otaBoardSummary), without a copy of the board.
-struct RelayGate {
-  bool have = false;   // there is board data (or no team to have data about)
-  bool mock = false;
-  int64_t ts = 0;      // relay time of the board, 0 = none
-  GameState state = GameState::None;
-  int64_t nextStart = 0;
-};
-RelayGate relayGate(int64_t now);   // `now` = epoch seconds, 0 = clock unknown (the board's ts is used)
+// What the updater needs to know about the games (otaBoardContext), without a copy of the board.
+void relayOtaContext(OtaContext &c, bool pollGood, int64_t clock);   // `clock` = epoch seconds, 0 = unknown
 // Minimum free stack of the relay task since boot, in bytes (uxTaskGetStackHighWaterMark); 0 before relayBegin.
 uint32_t relayStackHeadroom();
 void relayForcePoll();                   // poll as soon as possible (serial 'r')

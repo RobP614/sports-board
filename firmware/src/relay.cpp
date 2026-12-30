@@ -114,8 +114,10 @@ static void doPollInner() {
       status.polls++;
       status.lastGoodMs = now ? now : 1;
     }
-    nextPoll.after(now, (uint32_t)s.poll * 1000UL);
-    otaNoteGoodPoll();   // rollback gate: HTTP 200 and a /v2 body, also one without teams
+    uint32_t wait = (uint32_t)s.poll;
+    if (otaPollProves(s, polledTeams)) otaNoteGoodPoll();   // rollback gate
+    else if (otaPendingVerify() && wait > PENDING_VERIFY_BACKOFF_MAX_S) wait = PENDING_VERIFY_BACKOFF_MAX_S;
+    nextPoll.after(now, wait * 1000UL);
     logPoll("poll", code, &s, 0);
     return;
   }
@@ -292,14 +294,9 @@ void relaySetTeams(const TeamList &list) {
   keepTeams(mockActive ? realLatest : latest, list.t, list.n);   // a mock keeps its own teams
 }
 
-RelayGate relayGate(int64_t now) {
+void relayOtaContext(OtaContext &c, bool pollGood, int64_t clock) {
   Lock l;
-  RelayGate g;
-  g.mock = status.mock;
-  g.have = latest.b.anyValid() || teams.n == 0;
-  g.ts = latest.b.ts;
-  otaBoardSummary(latest.b, g.state, g.nextStart, now ? now : g.ts);
-  return g;
+  otaBoardContext(c, latest.b, teams.n, status.mock, pollGood, clock);
 }
 
 uint32_t relayStackHeadroom() { return pollTaskHandle ? (uint32_t)uxTaskGetStackHighWaterMark(pollTaskHandle) : 0; }
