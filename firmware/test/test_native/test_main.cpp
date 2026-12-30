@@ -51,6 +51,7 @@ void runLocaltimeTests(); // test_localtime.cpp
 void runSettingsTests();  // test_settings.cpp
 void runSettingsApiTests();   // test_settings_api.cpp
 void runCatalogTests();   // test_catalog.cpp
+void runBrightnessHoldTests();   // test_brightness_hold.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8406,5 +8407,6 @@ int main() {
   runSettingsTests();
   runSettingsApiTests();
   runCatalogTests();
+  runBrightnessHoldTests();
   return UNITY_END();
 }

@@ -52,11 +52,14 @@ static Override override_ = Override::None;
 static uint8_t calLevel = CAL_START;
 static uint32_t lastOnlineMs = 0;
 
-// Night dimming (SPEC 8.7): the target comes from the clock and the phase tracker (liveEarly), the fader walks the panel
-// there over ~2 s. `+` / `-` outside calibration take manual control until `x`.
+// Night dimming (SPEC 8.7): the target comes from a "use this now" hold, else the clock and the phase tracker
+// (liveEarly); the fader walks the panel there over ~2 s. `+` / `-` outside calibration take manual control until `x`.
 static BrightnessFader fader;
 static bool faderStarted = false;
 static bool manualBrightness = false;
+// What the schedule last ran on (scene time during the evening, a mock's frozen time during `m`).
+static int64_t scheduleEpoch = 0;
+static bool scheduleLive = false;
 
 // Address screen: a short BOOT press, or the first join of a WiFi network.
 static AddressTimer addressTimer;
@@ -791,9 +794,27 @@ static void runDemo(uint32_t now) {
   if (done) demoGoto(demoIdx + 1);
 }
 
-// Day/night brightness target (SPEC 8.7, from the settings), faded in over ~2 s. A slider being dragged on the settings
-// page comes first (on the real clock: `nowMs` is scene time during the evening); calibration and + / - beat both.
+// A hold, else the schedule. The hold runs on the real clock, never on the evening's or a mock's time.
+static BrightnessNow brightnessInUse() {
+  const int64_t realNow = netClockPlausible() ? (int64_t)time(nullptr) : 0;
+  return brightnessNow(settings(), scheduleEpoch, scheduleLive, brightnessHold(), realNow);
+}
+
+BrightnessNow boardBrightness() {
+  BrightnessNow b = brightnessInUse();
+  if (override_ != Override::None || manualBrightness) {
+    b.why = BrightnessWhy::Manual;
+    b.pct = (uint8_t)((currentBrightness() * 100 + BRIGHTNESS_CAP / 2) / BRIGHTNESS_CAP);
+  }
+  return b;
+}
+
+// Brightness target (SPEC 8.7), faded in over ~2 s. A slider being dragged on the settings page comes first (on the real
+// clock: `nowMs` is scene time during the evening), then a hold, then the schedule; calibration and + / - beat them all.
 static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
+  scheduleEpoch = epoch;
+  scheduleLive = liveEarly;
+  const uint8_t target = pctToLevel(brightnessInUse().pct);   // every pass, so a hold ends on time
   uint8_t level = 0;
   const bool previewing = brightnessPreviewActive(millis(), level);
   if (override_ != Override::None || manualBrightness) return;
@@ -803,7 +824,6 @@ static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
     if (level != currentBrightness()) setBrightnessCapped(level);
     return;
   }
-  const uint8_t target = brightnessForEpoch(settings(), epoch, liveEarly);
   if (!faderStarted) {   // first pass: no fade
     fader.begin(target);
     faderStarted = true;

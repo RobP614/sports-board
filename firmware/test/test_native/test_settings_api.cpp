@@ -17,6 +17,10 @@ struct FakePlatform : ApiPlatform {
   int previews = 0, lastPct = 0, checks = 0;
   Frame shown;
   ApiStatus st;
+  int holds = 0;
+  HoldMode held = HoldMode::None;
+  bool noClock = false;
+  BrightnessNow bright;
   FakePlatform() { shown.clear(); }
 
   size_t settingsJson(char *out, size_t n) override { return doc.toJson(out, n); }
@@ -37,6 +41,17 @@ struct FakePlatform : ApiPlatform {
     lastPct = pct;
   }
   void requestUpdateCheck() override { checks++; }
+  bool holdBrightness(HoldMode m) override {
+    if (noClock && m != HoldMode::None) return false;
+    holds++;
+    held = m;
+    bright.night = m == HoldMode::Night;
+    bright.why = m == HoldMode::None ? BrightnessWhy::Schedule : BrightnessWhy::Hold;
+    bright.pct = bright.night ? doc.get().nightPct : doc.get().dayPct;
+    bright.until = m == HoldMode::None ? 0 : 1796644800;
+    return true;
+  }
+  BrightnessNow brightness() override { return bright; }
   ApiStatus status() override { return st; }
   const Frame &frame() override { return shown; }
 };
@@ -235,7 +250,120 @@ static void test_api_unknown_paths() {
   TEST_ASSERT_EQUAL(0, p.checks);
 }
 
+static void assertBrightness(JsonVariantConst b, const char *use, int pct, const char *why, int64_t until) {
+  TEST_ASSERT_EQUAL(4, b.size());
+  TEST_ASSERT_EQUAL_STRING(use, b["use"] | "(none)");
+  TEST_ASSERT_EQUAL(pct, b["pct"].as<int>());
+  TEST_ASSERT_EQUAL_STRING(why, b["why"] | "(none)");
+  TEST_ASSERT_EQUAL_INT64(until, b["until"].as<int64_t>());
+}
+
+static void test_api_brightness_hold() {
+  FakePlatform p;
+  const char *path = "/api/brightness-hold";
+  Reply r = call(p, "POST", path, "{\"use\":\"night\"}");
+  TEST_ASSERT_EQUAL(200, r.status);
+  assertBrightness(parse(r).as<JsonVariantConst>(), "night", 33, "hold", 1796644800);
+  TEST_ASSERT_EQUAL((int)HoldMode::Night, (int)p.held);
+  r = call(p, "POST", path, "{\"use\":\"day\"}");
+  assertBrightness(parse(r).as<JsonVariantConst>(), "day", 90, "hold", 1796644800);
+  TEST_ASSERT_EQUAL((int)HoldMode::Day, (int)p.held);
+  r = call(p, "POST", path, "{\"use\":\"schedule\"}");
+  TEST_ASSERT_EQUAL(200, r.status);
+  assertBrightness(parse(r).as<JsonVariantConst>(), "day", 90, "schedule", 0);
+  TEST_ASSERT_EQUAL((int)HoldMode::None, (int)p.held);
+  TEST_ASSERT_EQUAL(3, p.holds);
+}
+
+static void test_api_brightness_hold_bad_requests() {
+  FakePlatform p;
+  const char *path = "/api/brightness-hold";
+  for (const char *b : {"{\"use\":\"dusk\"}", "{\"use\":\"Day\"}", "{\"use\":\"\"}", "{\"use\":\"day \"}", "{\"use\":1}",
+                        "{\"use\":true}", "{\"use\":null}", "{\"use\":[\"day\"]}", "{\"use\":{}}", "{}", "{\"pct\":40}",
+                        "[\"day\"]", "\"day\"", "", "{\"use\":\"day\""})
+    assertError(call(p, "POST", path, b), 400, "use");
+  assertError(call(p, "GET", path, "", ""), 405);
+  assertError(call(p, "POST", path, "{\"use\":\"day\"}", "text/plain"), 415);
+  assertError(call(p, "POST", path, "{\"use\":\"day\"}" + std::string(3000, ' ')), 413);
+  TEST_ASSERT_EQUAL(0, p.holds);
+}
+
+static void test_api_brightness_hold_without_a_clock() {
+  FakePlatform p;
+  p.noClock = true;
+  for (const char *b : {"{\"use\":\"day\"}", "{\"use\":\"night\"}"}) assertError(call(p, "POST", "/api/brightness-hold", b), 409);
+  TEST_ASSERT_EQUAL(0, p.holds);
+  TEST_ASSERT_EQUAL(200, call(p, "POST", "/api/brightness-hold", "{\"use\":\"schedule\"}").status);
+}
+
+static void test_api_reset_cancels_the_hold() {
+  FakePlatform p;
+  call(p, "POST", "/api/brightness-hold", "{\"use\":\"night\"}");
+  p.failSave = true;
+  assertError(call(p, "POST", "/api/settings/reset", "{}"), 500);
+  TEST_ASSERT_EQUAL((int)HoldMode::Night, (int)p.held);   // nothing was changed
+  p.failSave = false;
+  TEST_ASSERT_EQUAL(200, call(p, "POST", "/api/settings/reset", "{}").status);
+  TEST_ASSERT_EQUAL((int)HoldMode::None, (int)p.held);
+}
+
+// Saving settings leaves a hold alone.
+static void test_api_saving_keeps_the_hold() {
+  FakePlatform p;
+  call(p, "POST", "/api/brightness-hold", "{\"use\":\"night\"}");
+  call(p, "POST", "/api/settings", "{\"brightness\":{\"night\":14}}");
+  TEST_ASSERT_EQUAL((int)HoldMode::Night, (int)p.held);
+  TEST_ASSERT_EQUAL(1, p.holds);
+}
+
+static void test_api_status_brightness() {
+  FakePlatform p;
+  const struct { BrightnessWhy why; const char *name; } whys[] = {{BrightnessWhy::Schedule, "schedule"},
+                                                                 {BrightnessWhy::Game, "game"},
+                                                                 {BrightnessWhy::Hold, "hold"},
+                                                                 {BrightnessWhy::Manual, "manual"}};
+  for (const auto &w : whys) {
+    p.bright.why = w.why;
+    p.bright.pct = 14;
+    p.bright.night = true;
+    p.bright.until = w.why == BrightnessWhy::Hold ? 1796644800 : 0;
+    const Reply r = call(p, "GET", "/api/status", "", "");
+    TEST_ASSERT_EQUAL(200, r.status);
+    assertBrightness(parse(r)["brightness"], "night", 14, w.name, p.bright.until);
+  }
+}
+
+// The longest status still fits easily in the reply buffer.
+static void test_api_status_size() {
+  FakePlatform p;
+  const std::string version(48, 'v'), name(24, 'n');
+  p.st.version = version.c_str();
+  p.st.channel = "stable";
+  p.st.name = name.c_str();
+  p.st.ip = "255.255.255.255";
+  p.st.rssi = -127;
+  p.st.uptimeS = 4294967295u;
+  p.st.safeMode = false;
+  p.st.updating = false;
+  p.st.time = 9999999999LL;
+  p.bright.night = true;
+  p.bright.why = BrightnessWhy::Schedule;
+  p.bright.pct = 100;
+  p.bright.until = 9999999999LL;
+  const Reply r = call(p, "GET", "/api/status", "", "");
+  TEST_ASSERT_EQUAL(200, r.status);
+  TEST_ASSERT_TRUE(r.body.size() < API_REPLY_MAX / 4);
+  TEST_ASSERT_EQUAL_INT64(9999999999LL, parse(r)["brightness"]["until"].as<int64_t>());
+}
+
 void runSettingsApiTests() {
+  RUN_TEST(test_api_brightness_hold);
+  RUN_TEST(test_api_brightness_hold_bad_requests);
+  RUN_TEST(test_api_brightness_hold_without_a_clock);
+  RUN_TEST(test_api_reset_cancels_the_hold);
+  RUN_TEST(test_api_saving_keeps_the_hold);
+  RUN_TEST(test_api_status_brightness);
+  RUN_TEST(test_api_status_size);
   RUN_TEST(test_api_get_settings);
   RUN_TEST(test_api_post_settings);
   RUN_TEST(test_api_two_partial_posts_both_stick);

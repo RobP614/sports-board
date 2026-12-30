@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include <time.h>
+
 #include <memory>
 #include <new>
 
@@ -15,6 +17,7 @@
 static const char NS[] = "cfg", KEY[] = "doc";
 static SettingsDoc doc;
 static BrightnessPreview preview;
+static BrightnessHold hold;   // RAM only, never saved: a restart goes back to the schedule
 
 namespace {
 // nvs_set_str adds the new value before it drops the old one, so a power cut leaves one of the two.
@@ -89,3 +92,14 @@ void settingsPrint() {
 
 void brightnessPreview(int pct) { preview.set(pct, millis()); }
 bool brightnessPreviewActive(uint32_t nowMs, uint8_t &level) { return preview.active(nowMs, level); }
+
+bool brightnessHoldSet(HoldMode mode) {
+  if (!hold.start(mode, netClockPlausible() ? (int64_t)time(nullptr) : 0)) return false;
+  preview.cancel();
+  Con.println(mode == HoldMode::None    ? "brightness: back to the schedule"
+              : mode == HoldMode::Night ? "brightness: night level held until the day start time"
+                                        : "brightness: day level held until the night start time");
+  return true;
+}
+
+const BrightnessHold *brightnessHold() { return healthSafeMode() ? nullptr : &hold; }

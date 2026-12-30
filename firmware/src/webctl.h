@@ -5,8 +5,13 @@
 // closed.
 // Main-loop task only.
 
+#include "model/brightness.h"
+
 void webctlLoop();   // call every loop(); handlers run here, so commands run on the loop task like serial ones
 
 // Defined in main.cpp: the one command entry shared by serial and the web page ("m …", "a …", "u", "u!", "D …",
 // or a single-key command).
 void runCommand(const char *line);
+
+// Defined in main.cpp: the brightness in use and why, for the API.
+BrightnessNow boardBrightness();

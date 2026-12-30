@@ -52,7 +52,33 @@ ApiReply postSettings(ApiPlatform &p, const ApiRequest &r, Out o) {
   return applied(p, res, e, o);
 }
 
-ApiReply postReset(ApiPlatform &p, const ApiRequest &, Out o) { return applied(p, p.resetSettings(), SettingsError(), o); }
+ApiReply postReset(ApiPlatform &p, const ApiRequest &, Out o) {
+  const ApplyResult res = p.resetSettings();
+  if (res == ApplyResult::Ok) p.holdBrightness(HoldMode::None);   // back to new: no "use this now" either
+  return applied(p, res, SettingsError(), o);
+}
+
+void addBrightness(JsonObject e, const BrightnessNow &b) {
+  e["use"] = b.night ? "night" : "day";
+  e["pct"] = b.pct;
+  e["why"] = brightnessWhyName(b.why);
+  e["until"] = b.until;
+}
+
+ApiReply postHold(ApiPlatform &p, const ApiRequest &r, Out o) {
+  JsonDocument d;
+  const bool parsed = r.body && !deserializeJson(d, r.body, r.len);
+  const char *use = parsed ? d["use"].as<const char *>() : nullptr;   // nullptr unless it is a string
+  HoldMode mode = HoldMode::None;
+  if (use && !strcmp(use, "day")) mode = HoldMode::Day;
+  else if (use && !strcmp(use, "night")) mode = HoldMode::Night;
+  else if (!use || strcmp(use, "schedule")) return error(400, "Pick day, night or schedule.", o, "use");
+  if (!p.holdBrightness(mode))
+    return error(409, "The board does not know the time yet. Try again in a minute.", o);
+  JsonDocument reply;
+  addBrightness(reply.to<JsonObject>(), p.brightness());
+  return json(200, reply, o);
+}
 
 ApiReply postPreview(ApiPlatform &p, const ApiRequest &r, Out o) {
   JsonDocument d;
@@ -81,6 +107,7 @@ ApiReply getStatus(ApiPlatform &p, const ApiRequest &, Out o) {
   d["safeMode"] = s.safeMode;
   d["updating"] = s.updating;
   d["time"] = s.time;
+  addBrightness(d["brightness"].to<JsonObject>(), p.brightness());
   size_t n = 0;
   const ZoneInfo *z = zones(n);
   JsonArray a = d["zones"].to<JsonArray>();
@@ -107,6 +134,7 @@ const Route ROUTES[] = {
     {"POST", "/api/settings", postSettings},
     {"POST", "/api/settings/reset", postReset},
     {"POST", "/api/brightness-preview", postPreview},
+    {"POST", "/api/brightness-hold", postHold},
     {"POST", "/api/update-check", postUpdateCheck},
     {"GET", "/api/status", getStatus},
     {"GET", "/api/frame", getFrame},

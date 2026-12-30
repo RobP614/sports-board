@@ -11,6 +11,7 @@ function setReach(ok, now) {
   var was = fails >= 2;
   fails = ok ? 0 : (now ? 2 : fails + 1);
   $('offline').hidden = fails < 2;
+  holdButtons();
   if (ok && was) refresh();
 }
 // Resolves {ok, status, data}; rejects when the board does not answer. Every POST sends JSON, as the board requires.
@@ -71,7 +72,94 @@ function render() {
   });
   $('reset').disabled = false;
   showTime();
+  showBrightness();
 }
+
+/* ---------- brightness in use, and "Use this now" ---------- */
+var LEVELS = { day: 'Day', night: 'Night' };
+var holdBusy = false;
+function bright() { return S.status && S.status.brightness; }
+function heldLevel() { var b = bright(); return b && b.until ? b.use : ''; }
+function holdButtons() {
+  Object.keys(LEVELS).forEach(function (level) {
+    var btn = $(level + 'Use'), text = heldLevel() === level ? 'Go back to the schedule' : 'Use this now';
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.disabled = holdBusy || fails >= 2 || !bright();
+  });
+}
+function clock12(hhmm) {
+  var h = Number(hhmm.slice(0, 2));
+  return (h % 12 || 12) + ':' + hhmm.slice(3, 5) + (h < 12 ? ' AM' : ' PM');
+}
+function boardClock(epoch) {   // in the board's time zone, not the phone's
+  try {
+    return new Date(epoch * 1000).toLocaleTimeString('en-US', { timeZone: S.settings.clock.tz, hour: 'numeric', minute: '2-digit' });
+  } catch (e) { return ''; }
+}
+function nowText(b) {
+  if (b.why === 'manual') return "Now: set by hand on the board's test page.";
+  var text = 'Now: ' + b.use + ' brightness, ' + b.pct + '%';
+  if (b.why === 'game') text += ', because a game is on';
+  if (b.why === 'hold' && boardClock(b.until)) text += ', until ' + boardClock(b.until);
+  return text + '.';
+}
+function showBrightness() {
+  holdButtons();
+  var b = bright(), el = $('brightNow');
+  if (!b || !S.settings) return;
+  var text = nowText(b);
+  if (el.textContent !== text) el.textContent = text;   // unchanged text is not read out again
+  el.hidden = false;
+}
+// What to say after saving the day or night percentage.
+function savedText(level) {
+  var b = bright(), s = S.settings.brightness;
+  if (!b) return 'Saved';
+  if (b.why === 'manual') return "Saved. The board is set by hand on its test page right now.";
+  if (b.use === level) return 'Saved';
+  if (b.until) return 'Saved. The board stays on ' + b.use + ' brightness until ' + boardClock(b.until) + '.';
+  if (level === 'night' && s.dayStart === s.nightStart) return 'Saved. Night brightness is off because both start times are the same.';
+  if (level === 'night' && b.why === 'game') return 'Saved. Night brightness starts when the game ends.';
+  return 'Saved. ' + LEVELS[level] + ' brightness starts at ' + clock12(s[level + 'Start']) + '.';
+}
+// Asks for the status inside a queued job, so what the page says next matches the change just made.
+function withStatus(r) {
+  if (!r.ok) return r;
+  function failed() { r.noStatus = true; return r; }
+  return api('GET', '/api/status').then(function (s) {
+    if (!s.ok || !s.data) return failed();
+    showStatus(s.data);
+    return r;
+  }, failed);
+}
+function hold(level) {
+  var use = heldLevel() === level ? 'schedule' : level, key = 'brightness.' + level;
+  holdBusy = true;
+  holdButtons();
+  queued(function () { return api('POST', '/api/brightness-hold', { use: use }).then(withStatus); }).then(function (r) {
+    holdBusy = false;
+    setReach(true);
+    if (r.ok && r.data) {
+      if (S.status) S.status.brightness = r.data;
+      ['brightness.day', 'brightness.night'].forEach(function (k) {   // an earlier "Saved. ... starts at" is out of date
+        var f = fieldOf(k), old = f.querySelector('.state').textContent;   // a failed save stays on screen
+        if (!pending[k] && (!f.classList.contains('bad') || old.indexOf('Not changed') === 0)) say(k, '');
+      });
+      if (use !== 'schedule' && !r.data.until) say(key, 'Not used yet. The board is using standard settings for now.');
+    } else {
+      say(key, 'Not changed. ' + ((r.data && r.data.error) || 'The board did not accept that.'), 'err');
+    }
+    render();
+  }, function () {
+    holdBusy = false;
+    say(key, 'Not changed. The board did not answer.', 'err');
+    setReach(false, true);
+    render();
+  });
+}
+Object.keys(LEVELS).forEach(function (level) {
+  $(level + 'Use').addEventListener('click', function () { hold(level); });
+});
 
 function save(key, value) {
   var p = key.split('.'), body = {}, field = fieldOf(key);
@@ -86,13 +174,14 @@ function save(key, value) {
     field.classList.remove('saving');
     return true;
   }
-  queued(function () { return api('POST', '/api/settings', body); }).then(function (r) {
+  queued(function () { return api('POST', '/api/settings', body).then(withStatus); }).then(function (r) {
     setReach(true);
     var last = done();
     if (r.ok && r.data) {
       var renamed = key === 'system.name' && read(r.data, key) !== read(S.settings, key);
       S.settings = r.data;
-      if (last) say(key, 'Saved', 'ok');
+      var level = key === 'brightness.day' ? 'day' : key === 'brightness.night' ? 'night' : '';
+      if (last) say(key, level && !r.noStatus ? savedText(level) : 'Saved', 'ok');
       if (renamed) showAddress(r.data.system.name);
     } else if (last) {
       say(key, 'Not saved. ' + ((r.data && r.data.error) || 'The board did not accept that.'), 'err');
@@ -204,7 +293,7 @@ $('resetNo').addEventListener('click', function () { confirming(false); $('reset
 $('resetYes').addEventListener('click', function () {
   confirming(false);
   note('resetMsg', 'Resetting…');
-  queued(function () { return api('POST', '/api/settings/reset'); }).then(function (r) {
+  queued(function () { return api('POST', '/api/settings/reset').then(withStatus); }).then(function (r) {
     setReach(true);
     if (!r.ok || !r.data) { note('resetMsg', 'Not reset. ' + ((r.data && r.data.error) || 'The board did not accept that.'), 'err'); return; }
     var renamed = r.data.system.name !== S.settings.system.name;
@@ -254,13 +343,15 @@ function showStatus(st) {
   $('notice').textContent = msg;
   $('notice').hidden = !msg;
   if (!updateCooling) $('update').disabled = !!st.updating;
+  showBrightness();
 }
-// Status first (it carries the time zone list), then the settings, which another phone may have changed.
+// Status first (it carries the time zone list), then the settings, which another phone may have changed. Both are
+// queued, so an old answer never replaces what a save or a button just brought back.
 var refreshing = false;
 function refresh() {
   if (refreshing) return;
   refreshing = true;
-  api('GET', '/api/status').then(function (r) {
+  queued(function () { return api('GET', '/api/status'); }).then(function (r) {
     if (!r.ok || !r.data) throw new Error('bad reply');
     showStatus(r.data);
     return queued(function () { return api('GET', '/api/settings'); });

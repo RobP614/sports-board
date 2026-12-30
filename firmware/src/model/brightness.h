@@ -35,6 +35,7 @@ class BrightnessPreview {
  public:
   static constexpr uint32_t PREVIEW_MS = 5000;
   void set(int pct, uint32_t nowMs);
+  void cancel() { on_ = false; }   // "Use this now" was tapped: its level shows at once
   bool active(uint32_t nowMs, uint8_t &level) const;   // true: show `level`; false: `level` untouched
 
  private:
@@ -42,3 +43,39 @@ class BrightnessPreview {
   uint8_t level_ = 0;
   uint32_t setMs_ = 0;
 };
+
+// "Use this now" on the settings page: the day or the night level until the other one's start time next comes round (a
+// night hold ends at the next dayStart, a day hold at the next nightStart, board zone, strictly after it was set). The
+// end is worked out from the current settings each time. It holds a mode, not a number, so a changed percentage shows
+// at once. Kept in RAM only: after a restart the board is back on the schedule. `now` is always the real clock.
+enum class HoldMode : uint8_t { None, Day, Night };
+
+class BrightnessHold {
+ public:
+  bool start(HoldMode mode, int64_t now);   // None cancels. false (nothing changes): clock not known yet (now <= 0)
+  void cancel() { mode_ = HoldMode::None; }
+  // What is held at `now`. A hold that has ended is dropped for good.
+  HoldMode mode(const Settings &s, int64_t now) const;
+  int64_t until(const Settings &s, int64_t now) const;   // when the hold in place at `now` ends; 0 = not held
+
+ private:
+  mutable HoldMode mode_ = HoldMode::None;
+  int64_t setAt_ = 0;
+};
+
+// Which level is in use and why. Game: day level only because of stayBright while the schedule says night. Manual:
+// calibration, a test screen or + / - (only main.cpp knows about those).
+enum class BrightnessWhy : uint8_t { Schedule, Game, Hold, Manual };
+const char *brightnessWhyName(BrightnessWhy why);   // "schedule" | "game" | "hold" | "manual"
+
+struct BrightnessNow {
+  bool night = false;
+  BrightnessWhy why = BrightnessWhy::Schedule;
+  uint8_t pct = 90;    // percent of BRIGHTNESS_CAP
+  int64_t until = 0;   // end of the hold in place, 0 = none
+};
+
+// The hold if there is one, else the schedule at `epoch` (brightnessForEpoch). `epoch` may be scene or mock time,
+// `realNow` is the clock the hold runs on. `hold` nullptr: holds do not count (safe mode).
+BrightnessNow brightnessNow(const Settings &s, int64_t epoch, bool liveEarly, const BrightnessHold *hold,
+                            int64_t realNow);

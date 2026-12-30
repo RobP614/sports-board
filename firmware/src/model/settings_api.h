@@ -6,9 +6,14 @@
 //   POST /api/settings            partial document: 200 the whole document | 400 {"error","key"} | 500 {"error"}
 //   POST /api/settings/reset      200 the document | 500 {"error"}
 //   POST /api/brightness-preview  {"pct":40}: 204
+//   POST /api/brightness-hold     {"use":"day"|"night"|"schedule"}: 200 the brightness object | 400 | 409 clock unknown
 //   POST /api/update-check        202
-//   GET  /api/status              version, channel, name, ip, rssi, uptimeS, safeMode, updating, time, zones
+//   GET  /api/status              version, channel, name, ip, rssi, uptimeS, safeMode, updating, time, zones,
+//                                 brightness
 //   GET  /api/frame               4096 bytes: 64x32 RGB565, little-endian, the last frame shown
+//
+// The brightness object: {"use":"day"|"night","pct":90,"why":"schedule"|"game"|"hold"|"manual","until":0}
+// (model/brightness.h; `until` = epoch seconds the hold ends, 0 = not held).
 //
 // Every POST needs Content-Type: application/json, else 415: a browser never sends that to another site without asking
 // first (and the board never agrees), so other web sites cannot change the settings.
@@ -16,6 +21,7 @@
 #include <stdint.h>
 
 #include "../render/frame.h"
+#include "brightness.h"
 #include "settings.h"
 
 struct ApiStatus {
@@ -34,6 +40,8 @@ class ApiPlatform {
   virtual ApplyResult patchSettings(const char *json, size_t len, SettingsError &err) = 0;
   virtual ApplyResult resetSettings() = 0;
   virtual void previewBrightness(int pct) = 0;
+  virtual bool holdBrightness(HoldMode mode) = 0;   // None = back to the schedule. false: the clock is not set yet
+  virtual BrightnessNow brightness() = 0;
   virtual void requestUpdateCheck() = 0;
   virtual ApiStatus status() = 0;
   virtual const Frame &frame() = 0;
