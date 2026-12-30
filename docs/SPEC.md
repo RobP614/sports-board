@@ -6,8 +6,8 @@ Source material: `docs/data-sources.md`, `fixtures/`. Reference for everything n
 (`/Users/robphillips/Documents/Bills`, read-only) and its `docs/SPEC.md`.
 
 ## 1. Goal
-A 64x32 LED board for Rob and his wife that follows three teams: **Buffalo Bills (NFL)**, **Buffalo Sabres (NHL)**
-and **Rochester Americans (AHL)**. Shows live score, period/quarter, clock and key state; celebrates our scores;
+A 64x32 LED board for Rob and his wife that follows up to six teams picked on its settings page: the **Buffalo Bills
+(NFL)**, any NHL team and, where unlocked (§9), the **Rochester Americans (AHL)**. Shows live score, period/quarter, clock and key state; celebrates our scores;
 shows the next game when idle. One game on screen at a time, full size. Plug in, join WiFi once, no maintenance.
 
 ## 2. Architecture
@@ -418,8 +418,8 @@ during the TV timeout after a Bills TD (`isRedZone` true, `possession` BUF, no s
 | `poll` | Clamp, backoff, staleness |
 
 The relay ranks, the board rotates; the relay never names a single featured game.
-The priority is the order of the picked teams (today fixed in the firmware, `src/teams.cpp`: Amerks > Bills > Sabres; Amerks home
-games are `detail:false` and never compete for a live slot). `/board` still sends its fixed `order` for older boards.
+The priority is the order of the picked teams (the `teams.list` setting, §9; Amerks home games are `detail:false` and never
+compete for a live slot). `/board` still sends its fixed `order` for older boards.
 
 **Merge on the board.** The kept data holds exactly the picked teams in the picked order. A changed list drops the teams that left,
 with their data, keeps the others' and polls at once; a reply asked for with the old list is merged by id under the new one. Per team
@@ -558,7 +558,7 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
   arrive together, or the board was offline, or the TD was still waiting in the queue), it plays the touchdown animation
   (its 1.5 s tail) and then the clip as one event; the PAT id is what is persisted.
 - Bills scoring animations (TD, FG, PAT, 2PT) play twice, then the tail once; every other animation plays once. A TD-first chain is TD x2 + tail, then PAT x2 + tail.
-- Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: the last 8 played or recorded ids per team in RAM, the newest also in NVS (for now only for the three original teams).
+- Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: the last 8 played or recorded ids per team in RAM, the newest also in NVS (namespace `evt`, key = team id, §9).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
 - **WIN replays** (`-final-r1`, `-final-r2`, 7.2 / 8.5) play only when no game is `LIVE`; while one is, the replay id is recorded
   (persisted like a played id) without playing, so it never interrupts a live game. The first `-final` plays as before.
@@ -652,16 +652,36 @@ Default settings, Eastern time.
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
-  defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay.
-  Safe mode runs on the defaults (name included) and leaves the saved document alone. Serial / web `C` prints it.
+  defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
+  change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the
+  teams, which stay the saved ones**, and leaves the saved document alone. Serial / web `C` prints it.
+- **Teams** (`teams.list`): up to 6 `{"id","on"}` in priority order, ids from `catalog/teams.json`. The board follows the
+  entries that are on. A change sends the whole list, which replaces the saved one. A new board has an empty list. When
+  loading, an entry without a usable id (text, 1-15 characters), a repeat and everything past the sixth are dropped, and a
+  missing or bad `on` reads as on. An id this version does not know (saved by a newer one, before a rollback) stays in its
+  place, is listed on the page, and is never polled or shown. A change is refused (400, `key` = `teams.list`, nothing
+  changed) with: `The board can follow up to 6 teams.`, `That team is on the list twice.`, `The board does not know that
+  team.` (an unknown id that is not saved already), `The Rochester Americans are not offered on this board.` (locked, and
+  not saved already), or `The board could not read that change.` (not a list of `{"id","on"}`; `on` may be left out = on).
+- **Amerks unlock:** NVS `bb`/`ahl`, outside the settings, so Reset keeps it. Set by the upgrade below or by the USB-only
+  serial command `Y` (which also locks again; a saved Amerks entry stays and is still followed). The AHL feed is for the
+  owner's household only (§4): a board to be given away is fully erased before its last flash.
+- **Upgrade from the fixed list** (Amerks, Bills, Sabres), once, at boot, before the event ids are loaded
+  (`model/upgrade.*`): due when the saved document has no `teams` key (an unreadable document counts as none) and any of
+  the old event id keys `bb`/`evid`, `evid_s`, `evid_r` exists. It saves the list `ahl.roc`, `nfl.buf`, `nhl.buf` (all
+  on), unlocks the Amerks and copies the old ids to `evt` (never over an id already there). Brightness, zone and name are
+  untouched. The old keys stay, so a rollback works. Order of writes: ids, unlock, document last (the `teams` key marks it
+  done), so a power cut at any point leads to a retry. If a write fails, the board uses the list for this run and tries
+  again at the next boot; a settings change saved meanwhile carries the list (and writes what was still owed first).
+  Reset saves an empty list, so the upgrade does not run again.
 - **Board name** (`system.name`, default `sports-board`): 1-24 letters, digits and dashes (no dash first or last), stored
   lower case; the address is `http://<name>.local`. A new name is announced at once; the router's list and the setup
   portal pick it up at the next restart.
 - **Settings page:** `http://<name>.local` (LAN only, no login): live picture, day / night brightness and start times,
-  stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
-  board name, version / address / signal / uptime, check for update, reset to defaults. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
+  **My teams** (add, order, switch off, remove), stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
+  board name, version / address / signal / uptime, check for update, reset to defaults (which also removes the teams). Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
 - **Settings API** (`model/settings_api.h`):
 
@@ -673,7 +693,7 @@ Default settings, Eastern time.
   | `POST /api/brightness-preview` `{"pct":40}` | 204; 400 |
   | `POST /api/brightness-hold` `{"use":"day"\|"night"\|"schedule"}` | 200 the brightness object; 400; 409 clock unknown |
   | `POST /api/update-check` | 202; same guards as `u` |
-  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones`, `brightness` |
+  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones`, `brightness`, `ahl` (bool: the Amerks are offered) |
   | `GET /api/frame` | 4096 bytes, the last frame shown: 64x32 RGB565 little-endian |
 
   The brightness object is `{"use":"day","pct":90,"why":"game","until":0}`: `use` = `day` | `night`, `why` =
@@ -706,7 +726,7 @@ Default settings, Eastern time.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
 - **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except
-  `W`/`P`/`H`/`J`; console output mirrored (8 KB). On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
+  `W`/`Y`/`P`/`H`/`J`; console output mirrored (8 KB). On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
 - **Partitions:** as Bills `partitions_32mb.csv` (nvs/otadata offsets kept, two 8 MB OTA slots, coredump).
 - **Watchdog:** 30 s task WDT over loop, poll and OTA tasks; long blocking calls leave the WDT and are supervised (abort after 75 s).
 - **Safe mode:** 3 abnormal resets in 10 min -> static `SPORTS` / `BOARD` screen, WiFi/poll/OTA still run; ends after 30 min of clean uptime.

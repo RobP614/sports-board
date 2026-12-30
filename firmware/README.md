@@ -2,8 +2,8 @@
 
 ESP32-S3 firmware for the 64x32 Sports Board. It started as a copy of the Bills Board firmware
 (renamed: WiFi SSID `SPORTS-BOARD`, hostname `sports-board`, relay `sports-board-relay`); the Bills
-screens, event animations, OTA, watchdog and safe mode came with it. It shows up to six picked teams from the
-catalog (`src/teams.cpp`, a fixed list for now), polled from the relay's `/v2/board`.
+screens, event animations, OTA, watchdog and safe mode came with it. It shows up to six teams from the catalog, picked
+on its settings page, polled from the relay's `/v2/board`.
 
 PlatformIO, Arduino framework (pioarduino platform), ESP32-S3 (Waveshare ESP32-S3-RGB-Matrix, N32R16:
 32 MB OPI flash, 16 MB OPI PSRAM).
@@ -90,10 +90,10 @@ Good to know:
   `event.type` plays once (`TD` touchdown, `FG` field goal, `SAFETY` safety, `TAKEAWAY` takeaway with the word by
   `event.kind`: `INT` "PICKED OFF", `FUMBLE` "FUMBLE", missing kind "TAKEAWAY"; `WIN` bills win), then the normal
   screen returns. Polling keeps running during an animation; a newer event that arrives meanwhile is queued
-  (one slot, the latest wins) and plays afterwards. The id of the last animation is stored in flash (NVS namespace
-  `bb`, key `evid`, written only when an animation starts), so a reboot never replays the same event but a new
-  one still plays. The last frame of touchdown (live screen with the new score) and bills win (final screen) is
-  drawn from the current data for the same duration, not stored.
+  (one slot per team, the latest wins) and plays afterwards. The id of each team's last event is stored in flash (NVS
+  namespace `evt`, key = team id), so a reboot never replays the same event but a new one still plays. The last frame
+  of touchdown (live screen with the new score) and bills win (final screen) is drawn from the current data for the same
+  duration, not stored.
 - Mock fixtures (`m <name>`) trigger animations too (handy for testing) but never write the stored id; the same
   mock event plays once until `m live` (use `a <type>` to replay on demand).
 - Idle screens (state `pre` / `none`, all by the board's local time): kickoff within 21 days and not game day shows the
@@ -105,7 +105,7 @@ Good to know:
 - Settings page at `http://sports-board.local` (or the board's own name): **My teams** (up to 6 in order of priority,
   each with an on/off switch; add, move, remove with Undo; Rochester is offered only where the board says so), brightness
   and its times, time zone, board name, update check, reset (which also removes the teams), and a live picture of the
-  panel. The team names come from `/teams.json`. The API and storage are in SPEC section 9. The source is
+  panel. The team names come from `/teams.json`. The API, storage and the upgrade are in SPEC section 9. The source is
   `data/`, gzipped into the firmware at every build (`tools/gen_webassets.py`).
 - A short press of **BOOT** shows the board's address for 20 s (press again to close); the first join of a WiFi network
   shows it once for 60 s.
@@ -118,7 +118,7 @@ No board needed. From `firmware/`: `python3 -m http.server 8000 --bind 127.0.0.1
 
 ## Web command page (`/dev`)
 `http://<name>.local/dev` (not linked from the settings page) has buttons for the serial commands, a command box and a
-live copy of the console. `W`, `P`, `H` and `J` are USB only.
+live copy of the console. `W`, `Y`, `P`, `H` and `J` are USB only.
 
 ## Serial commands (115200)
 Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with Enter. Every card change prints `[<s>s] card <kind> <team> <dwell>s (<live|idle>, F=<team>)`.
@@ -139,6 +139,7 @@ Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with E
 | `E` | scripted overlap evening (SPEC 8.8): ten scenes of a Sabres + Amerks evening on synthetic time, about 5 min, run as a mock (nothing saved, no relay reads). Each scene prints `evening: <scene>`; card changes print as usual. `E` again, or the last scene ending, returns to live data and automatic brightness. Disabled in safe mode |
 | `n` / `p` | in demo: next / previous step. While `E` runs: next / previous scene (each scene restarts from a clean model primed with the earlier scenes) |
 | `W` | erase saved WiFi and reboot into the setup portal (same as BOOT held 5 s) |
+| `Y` | **USB only.** Offer the Rochester Americans on the settings page; `Y` again stops offering them (a saved entry stays). Kept through Reset settings |
 | `t` | hardware test screens: ORIENTATION, then COLOR BARS, then off |
 | `w` | calibration: full-screen white at the calibration level (never above `BRIGHTNESS_CAP`) |
 | `+` / `-` | brightness +/- 8 (range 8..`BRIGHTNESS_CAP` in calibration, starts at 32); prints `brightness=<n> (<pct>%)`. Outside calibration it pauses automatic day/night dimming until `x` |
@@ -190,6 +191,12 @@ right. Press `d` again to return to the real screens.
   loop gap, poll count / failures, longest poll). The same numbers are logged as one `stats:` line every 10 minutes, so a
   captured serial log of a full game is enough to review. Every NVS read checks `isKey()` first, so there are no noisy
   `Preferences ... NOT_FOUND` errors.
+
+## Picked teams and the update from the fixed list
+The team list is a setting (**My teams**); a new or reset board follows no team. A board that followed the Amerks, Bills
+and Sabres before the picker comes up with that list, the Amerks unlocked and its last event ids kept (SPEC section 9,
+"Upgrade from the fixed list"). Before giving a board away, erase it fully and flash it again
+(`pio run -e rob -t erase`, then `-t upload`): a board that ran the old firmware unlocks the Amerks by itself.
 
 ## Setting BRIGHTNESS_CAP
 `BRIGHTNESS_CAP` in `include/config.h` is provisional (90, Waveshare's demo value, **not yet measured** with a USB meter).

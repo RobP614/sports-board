@@ -1,6 +1,7 @@
 # Sports Board
 
-A 64x32 HUB75 LED scoreboard for the Buffalo Bills (NFL), Sabres (NHL) and Amerks (AHL).
+A 64x32 HUB75 LED scoreboard that follows up to six teams picked on its settings page: the Buffalo Bills (NFL), any NHL
+team and, on boards where they are unlocked, the Rochester Americans (AHL).
 
 Status: **design only**. No firmware or relay code yet.
 
