@@ -35,6 +35,7 @@ class BrightnessPreview {
  public:
   static constexpr uint32_t PREVIEW_MS = 5000;
   void set(int pct, uint32_t nowMs);
+  void cancel() { on_ = false; }   // "Use this now" was tapped: its level shows at once
   bool active(uint32_t nowMs, uint8_t &level) const;   // true: show `level`; false: `level` untouched
 
  private:

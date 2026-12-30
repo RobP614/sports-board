@@ -95,6 +95,7 @@ bool brightnessPreviewActive(uint32_t nowMs, uint8_t &level) { return preview.ac
 
 bool brightnessHoldSet(HoldMode mode) {
   if (!hold.start(mode, netClockPlausible() ? (int64_t)time(nullptr) : 0)) return false;
+  preview.cancel();
   Con.println(mode == HoldMode::None    ? "brightness: back to the schedule"
               : mode == HoldMode::Night ? "brightness: night level held until the day start time"
                                         : "brightness: day level held until the night start time");

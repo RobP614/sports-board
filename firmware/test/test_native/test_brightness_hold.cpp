@@ -269,6 +269,20 @@ static void test_hold_ignores_scene_time() {
   assertUse(brightnessNow(s, dec(6, 23, 0), false, &h, dec(7, 7)), true, BrightnessWhy::Schedule, 0, "after");
 }
 
+// A tapped "Use this now" shows its level at once, not when the other slider's 5 s preview is over.
+static void test_preview_cancel() {
+  BrightnessPreview p;
+  uint8_t level = 77;
+  p.set(90, 1000);
+  TEST_ASSERT_TRUE(p.active(1100, level));
+  p.cancel();
+  level = 77;
+  TEST_ASSERT_FALSE(p.active(1200, level));
+  TEST_ASSERT_EQUAL_UINT8(77, level);
+  p.set(40, 1300);
+  TEST_ASSERT_TRUE(p.active(1400, level));
+}
+
 void runBrightnessHoldTests() {
   RUN_TEST(test_hold_night_lasts_to_the_morning_through_a_game);
   RUN_TEST(test_hold_day_lasts_to_the_next_night_start);
@@ -282,6 +296,7 @@ void runBrightnessHoldTests() {
   RUN_TEST(test_hold_needs_the_clock);
   RUN_TEST(test_hold_cancel_and_replace);
   RUN_TEST(test_hold_survives_a_preview);
+  RUN_TEST(test_preview_cancel);
   RUN_TEST(test_hold_uses_the_saved_percentage_of_the_moment);
   RUN_TEST(test_every_why);
   RUN_TEST(test_in_use_matches_the_schedule_without_a_hold);
