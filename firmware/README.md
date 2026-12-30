@@ -40,8 +40,11 @@ The `native` env compiles only `src/gen`, `src/render` and `src/model`.
 
 ## Generated files (run with Pillow, from the repo root or anywhere)
 - `python3 firmware/tools/gen_fonts.py`    -> `src/gen/fonts_gen.*` (from `tools/mockups/font_big.py`, `fonts.py`)
-- `python3 firmware/tools/gen_anims.py`    -> `src/gen/anims_gen.*` (from `tools/mockups/render.py`); rerun after editing
-  `render.py`, then rerun `gen_expected.py` and `pio test -e native`
+- `python3 tools/catalog/gen_catalog.py`   -> `src/gen/catalog_gen.*` and `data/teams.json` (from `catalog/teams.json`;
+  also the relay's table). Needs no Pillow; `--check` fails when one is out of date, and the release workflow runs it
+- `python3 firmware/tools/gen_anims.py`    -> `src/gen/anims_gen.*` (from `tools/mockups/render.py`, `hockey.py`) and
+  `src/gen/hockey_anims_gen.*` (goal and win of every hockey team in the catalog); rerun after editing `render.py`,
+  `hockey.py` or a team's lettering or colors, then rerun `gen_expected.py` and `pio test -e native`
 - `python3 firmware/tools/gen_expected.py` -> `test/gen/*` (golden frames from `assets/mockups/raw/`: Bills in `bills/`,
   system screens from `sys_wifi.png` / `sys_safe.png`; parser cases from `relay/test/fixtures/cases`)
 - `src/gen/mock_frames.h` is produced by `tools/mockups/export_frames.py` for the `mockview` env.

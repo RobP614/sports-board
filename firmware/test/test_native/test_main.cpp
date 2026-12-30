@@ -50,6 +50,7 @@ void runAhlPpTests();     // test_ahl_pp.cpp
 void runLocaltimeTests(); // test_localtime.cpp
 void runSettingsTests();  // test_settings.cpp
 void runSettingsApiTests();   // test_settings_api.cpp
+void runCatalogTests();   // test_catalog.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8404,5 +8405,6 @@ int main() {
   runLocaltimeTests();
   runSettingsTests();
   runSettingsApiTests();
+  runCatalogTests();
   return UNITY_END();
 }
