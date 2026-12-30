@@ -580,6 +580,13 @@ The day level runs from `dayStart` up to `nightStart`; rotation continues at nig
 day brightness at night, with one exception: a game that starts at **21:30 or later** (fixed, board time) stays at night
 brightness (animations still play, dim). A stale live game and an Amerks home game (`ATGAME`) never count.
 
+**Use this now** (settings page): holds the day or the night level, ignoring the schedule and `stayBright`. It holds a
+mode, not a number, so a saved percentage changes it at once. A night hold ends at the next `dayStart`, a day hold at the
+next `nightStart` (board time, strictly after it was set, worked out from the current settings); then the schedule
+returns. Priority: calibration, test screens and `+`/`-`, then a slider preview, then the hold, then the schedule. Kept
+in RAM only (a restart goes back to the schedule), cancelled by Reset settings, ignored in safe mode, refused while the
+clock is unknown. It runs on the real clock, also during the scripted evening and mocks.
+
 ### 8.8 Worked example (Saturday: Sabres 7:00 PM home, Amerks 7:05 PM at Hartford, Bills Sunday)
 Default settings, Eastern time.
 | Time | Screen |
@@ -616,8 +623,8 @@ Default settings, Eastern time.
   lower case; the address is `http://<name>.local`. A new name is announced at once; the router's list and the setup
   portal pick it up at the next restart.
 - **Settings page:** `http://<name>.local` (LAN only, no login): live picture, day / night brightness and start times,
-  stay bright during games, time zone, board name, version / address / signal / uptime, check for update, reset to
-  defaults. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
+  stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
+  board name, version / address / signal / uptime, check for update, reset to defaults. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
 - **Settings API** (`model/settings_api.h`):
 
@@ -627,9 +634,14 @@ Default settings, Eastern time.
   | `POST /api/settings` (partial document) | 200 the whole document; 400 `{"error","key"}`; 500 `{"error"}` not saved |
   | `POST /api/settings/reset` | 200 the document; 500 |
   | `POST /api/brightness-preview` `{"pct":40}` | 204; 400 |
+  | `POST /api/brightness-hold` `{"use":"day"\|"night"\|"schedule"}` | 200 the brightness object; 400; 409 clock unknown |
   | `POST /api/update-check` | 202; same guards as `u` |
-  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones` |
+  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones`, `brightness` |
   | `GET /api/frame` | 4096 bytes, the last frame shown: 64x32 RGB565 little-endian |
+
+  The brightness object is `{"use":"day","pct":90,"why":"game","until":0}`: `use` = `day` | `night`, `why` =
+  `schedule` | `game` (day level only because of `stayBright`) | `hold` | `manual` (calibration, test screen, `+`/`-`),
+  `until` = epoch seconds the hold ends, 0 when not held.
 
   Every POST needs `Content-Type: application/json` (else 415), so another web site cannot change the settings; a body
   over 3000 bytes gets 413.

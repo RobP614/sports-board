@@ -15,4 +15,5 @@ answering `/api/`. Changes live in memory and are gone after a reload.
 | `?mock=offline` | Stops answering after 6 seconds, comes back 20 seconds later |
 
 In the browser console, `mockBoard.offline = true` unplugs the mock and `false` plugs it back in; `mockBoard.log`
-lists what the page sent. The picture is a mock clock card; a real board sends its own.
+lists what the page sent. `mockBoard.game = true` puts a game on, `mockBoard.manual = true` acts as if `+` / `-` were
+used on the test page, `mockBoard.noClock = true` is a board that does not know the time yet. The picture is a mock clock card; a real board sends its own.

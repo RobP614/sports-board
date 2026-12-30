@@ -2,11 +2,12 @@
    ?mock=refuse    every settings change is refused (400)
    ?mock=savefail  every settings change and reset fails to save (500)
    ?mock=offline   the board stops answering after 6 s and comes back 20 s later
-   In the console, mockBoard.offline = true or false unplugs and replugs it. */
+   In the console, mockBoard.offline = true or false unplugs and replugs it. mockBoard.game = true is a game in
+   progress, mockBoard.manual = true is + / - on the test page, mockBoard.noClock = true a board without the time. */
 (function () {
 'use strict';
 var mode = new URLSearchParams(location.search).get('mock');
-var board = window.mockBoard = { offline: false, log: [] };
+var board = window.mockBoard = { offline: false, game: false, manual: false, noClock: false, log: [] };
 var t0 = Date.now();
 if (mode === 'offline') {
   setTimeout(function () { board.offline = true; }, 6000);
@@ -25,6 +26,7 @@ function defaults() {
 }
 var settings = defaults();
 var previewPct = 0, previewUntil = 0;
+var held = '', heldAt = 0;   // "use this now": 'day' or 'night', as the board keeps it
 
 function pct(v) { return Number.isInteger(v) && v >= 10 && v <= 100; }
 function time(v) { return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v); }
@@ -66,15 +68,45 @@ var CARDS = [['SABRES', GOLD, BLUE, GOLD], ['BILLS', BLUE, RED, BLUE], ['AMERKS'
 function glyph(font, ch) { var p = font[ch].split('/'); return { rows: p[0].split(','), w: Number(p[1]) }; }
 function width(font, s) { return s.split('').reduce(function (w, c) { return w + glyph(font, c).w + 1; }, -1); }
 function minutes(hhmm) { return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)); }
+
+/* ---------- the brightness in use (model/brightness.cpp) ---------- */
+function zoneClock() {
+  var f = new Intl.DateTimeFormat('en-US', { timeZone: settings.clock.tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+  return function (ms) {
+    var p = {};
+    f.formatToParts(new Date(ms)).forEach(function (x) { p[x.type] = Number(x.value); });
+    return { hour: p.hour, minute: p.minute };
+  };
+}
+// The first whole minute after `after` (ms) at which the board's clock reaches `target`.
+function nextTimeOfDay(after, target) {
+  var clock = zoneClock(), t = Math.floor(after / 60000) * 60000, c = clock(t), prev = c.hour * 60 + c.minute;
+  for (var i = 0; i < 3000; i++) {
+    t += 60000;
+    c = clock(t);
+    var now = c.hour * 60 + c.minute, step = (now - prev + 1440) % 1440, gap = (target - prev + 1440) % 1440 || 1440;
+    if (step <= 120 && gap <= step) return t;   // a bigger "step" is the fall change going back an hour
+    prev = now;
+  }
+  return after;
+}
+function brightness() {
+  var b = settings.brightness, clock = zoneClock()(Date.now()), now = clock.hour * 60 + clock.minute;
+  var from = minutes(b.dayStart), to = minutes(b.nightStart);
+  var day = board.noClock || from === to || (from < to ? now >= from && now < to : now >= from || now < to);
+  var use = day ? 'day' : 'night', why = 'schedule', until = 0;
+  if (!day && board.game && b.stayBright) { use = 'day'; why = 'game'; }
+  if (held) {
+    var end = nextTimeOfDay(heldAt, held === 'night' ? from : to);
+    if (Date.now() >= end) held = '';
+    else { use = held; why = 'hold'; until = Math.round(end / 1000); }
+  }
+  return { use: use, pct: b[use], why: board.manual ? 'manual' : why, until: until };
+}
 function frame() {
   var buf = new ArrayBuffer(4096), view = new DataView(buf);
-  var parts = {};
-  new Intl.DateTimeFormat('en-US', { timeZone: settings.clock.tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
-    .formatToParts(new Date()).forEach(function (p) { parts[p.type] = Number(p.value); });
-  var now = parts.hour * 60 + parts.minute, b = settings.brightness;
-  var from = minutes(b.dayStart), to = minutes(b.nightStart);
-  var day = from === to || (from < to ? now >= from && now < to : now >= from || now < to);
-  var level = (Date.now() < previewUntil ? previewPct : day ? b.day : b.night) / 100;
+  var parts = zoneClock()(Date.now());
+  var level = (Date.now() < previewUntil ? previewPct : brightness().pct) / 100;
   function set(x, y, c) {
     var r = Math.round(c[0] * level) >> 3, g = Math.round(c[1] * level) >> 2, bl = Math.round(c[2] * level) >> 3;
     view.setUint16((y * 64 + x) * 2, r << 11 | g << 5 | bl, true);
@@ -120,15 +152,22 @@ function handle(method, path, opt) {
     case 'POST /api/settings/reset':
       if (mode === 'savefail') return reply(500, { error: 'The board could not save that. Nothing was changed.' });
       settings = defaults();
+      held = '';
       return reply(200, settings);
     case 'POST /api/brightness-preview':
       previewPct = Math.min(100, Math.max(10, Number(body.pct) || 10));
       previewUntil = Date.now() + 5000;
       return reply(204);
+    case 'POST /api/brightness-hold':
+      if (['day', 'night', 'schedule'].indexOf(body.use) < 0) return reply(400, { error: 'Pick day, night or schedule.', key: 'use' });
+      if (body.use !== 'schedule' && board.noClock) return reply(409, { error: 'The board does not know the time yet. Try again in a minute.' });
+      held = body.use === 'schedule' ? '' : body.use;
+      heldAt = Date.now();
+      return reply(200, brightness());
     case 'POST /api/update-check': return reply(202, {});
     case 'GET /api/status': return reply(200, { version: '0.1.0', channel: 'beta', name: settings.system.name, ip: '192.168.100.100',
       rssi: -58, uptimeS: 93784 + Math.round((Date.now() - t0) / 1000), safeMode: false, updating: false,
-      time: Math.floor(Date.now() / 1000), zones: ZONES });
+      time: board.noClock ? 0 : Math.floor(Date.now() / 1000), zones: ZONES, brightness: brightness() });
     case 'GET /api/frame': return reply(200, frame());
   }
   return reply(404, { error: 'Not found.' });

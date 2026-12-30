@@ -25,11 +25,13 @@
 
   <section aria-labelledby="brightHead">
     <h2 id="brightHead">Brightness</h2>
-    <p class="help">While you drag a slider, the board shows that brightness. A few seconds later it goes back to normal. 100% is as bright as the board goes.</p>
+    <p id="brightNow" class="now" role="status" hidden></p>
+    <p class="help">While you drag a slider, the board shows that brightness for a few seconds. To keep it, tap Use this now. 100% is as bright as the board goes.</p>
 
     <div class="field" data-key="brightness.day">
       <label for="day">Day brightness</label>
       <div class="row"><input id="day" type="range" min="10" max="100" step="1" disabled><output id="dayOut" for="day" class="pct">&ndash;</output></div>
+      <button id="dayUse" class="btn wide use" type="button" disabled>Use this now</button>
       <p class="state" role="status"></p>
     </div>
     <div class="field" data-key="brightness.dayStart">
@@ -40,6 +42,7 @@
     <div class="field" data-key="brightness.night">
       <label for="night">Night brightness</label>
       <div class="row"><input id="night" type="range" min="10" max="100" step="1" disabled><output id="nightOut" for="night" class="pct">&ndash;</output></div>
+      <button id="nightUse" class="btn wide use" type="button" disabled>Use this now</button>
       <p class="state" role="status"></p>
     </div>
     <div class="field" data-key="brightness.nightStart">
