@@ -26,6 +26,7 @@ struct TeamBlock {
   bool isNfl() const { return isLeague(team, League::Nfl); }
   bool valid() const { return isNfl() ? nfl.valid : hk.valid; }
   bool stale() const { return isNfl() ? nfl.stale : hk.stale; }
+  void setStale() { (isNfl() ? nfl.stale : hk.stale) = true; }
   GameState state() const { return isNfl() ? nfl.state : hk.state; }
   // A game on now that the board shows live (SPEC 8.1 LIVE; a hockey game without detail is only ATGAME).
   bool live() const { return valid() && state() == GameState::In && (isNfl() || hk.detail); }

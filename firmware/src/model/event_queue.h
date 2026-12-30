@@ -8,6 +8,8 @@
 //    animation STARTS, so a reboot never replays it.
 //  - Priming (8.4): the first valid real block of each team after boot (or after the team was added to the list) records
 //    its event id and never plays (a hockey goal id stays in the feed all game).
+//  - A stale block (the relay could not build one, or sent an old copy) says nothing about now: no priming, no event, and
+//    TakenBack does not see it. The merge keeps one only until the team's first real block.
 //  - Goals taken back (7.2, TakenBack below): the feed falls back to the previous goal, which must not be celebrated.
 //  - Two picked teams in one game (same_game.h): the lower one in the list records its events without playing.
 //  - The board's list is the queue's list: a team that is no longer on a real board is forgotten, its waiting event dropped

@@ -560,6 +560,8 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 - Bills scoring animations (TD, FG, PAT, 2PT) play twice, then the tail once; every other animation plays once. A TD-first chain is TD x2 + tail, then PAT x2 + tail.
 - Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: the last 8 played or recorded ids per team in RAM, the newest also in NVS (for now only for the three original teams).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
+- **Stale blocks** (`stale` on the block or the body) neither play nor record: the first block that is not stale is the team's
+  first good one. A goal scored while the relay had nothing new plays when real data returns.
 - **WIN replays** (`-final-r1`, `-final-r2`, 7.2 / 8.5) play only when no game is `LIVE`; while one is, the replay id is recorded
   (persisted like a played id) without playing, so it never interrupts a live game. The first `-final` plays as before.
 - No events for `detail:false` games.

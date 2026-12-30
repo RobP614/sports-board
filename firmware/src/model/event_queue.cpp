@@ -45,6 +45,9 @@ static TeamEvent teamEvent(const TeamBlock &b) {
   return {h.eventId, h.eventType, h.src, animForHockey(b.team, h.eventType), !h.detail, h.usScore};
 }
 
+// A block the queue looks at: not missing, and not stale (a mock is shown as it is).
+static bool hasNews(const TeamBlock &b, bool mock) { return b.valid() && (mock || !b.stale()); }
+
 static bool hasEvent(const TeamEvent &e) { return e.id[0] && e.type[0] && e.anim != AnimId::None; }
 
 // "<game>-g<n>" (the relay's ids for the ESPN fallback): n, else -1.
@@ -294,7 +297,7 @@ EventDecision EventQueue::onBoard(const KeptBoard &k, uint64_t featuredMask, uin
   const bool anyLive = boardHasLiveGame(k);
   for (int i = 0; i < k.b.n; i++) {   // list order: events arriving in the same poll queue in display priority
     const TeamBlock &b = k.b.blocks[i];
-    if (!b.valid()) continue;   // missing / bad block: does not prime either
+    if (!hasNews(b, mock)) continue;   // does not prime either
     const TeamEvent e = teamEvent(b);
     const EventDecision d = feedTeam(b, e, sharedGames(k.b, i).current, featuredMask, nowMs, mock, anyLive);
     if (d != EventDecision::Ignored && log_) log_(b.team, e.type, e.id, d);
@@ -311,7 +314,7 @@ void EventQueue::skipAll(const KeptBoard &k, bool mock, uint32_t nowMs) {
   }
   for (int i = 0; i < k.b.n; i++) {
     const TeamBlock &b = k.b.blocks[i];
-    if (!b.valid()) continue;
+    if (!hasNews(b, mock)) continue;
     const TeamEvent e = teamEvent(b);
     bool takenBack;
     if (!mock) noteRealBlock(known(b.team), b, e, nowMs, takenBack);   // safe mode counts as this team's priming

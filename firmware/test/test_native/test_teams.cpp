@@ -2,6 +2,7 @@
 // two picked teams in one game, goals that are taken back, 4-6 live games, and the drawing of every catalog team.
 #include <stdio.h>
 #include <string.h>
+#include <string>
 #include <unity.h>
 
 #include "../gen/expected_anims.h"
@@ -435,22 +436,56 @@ const char *decisionText(EventDecision d) {
        : d == EventDecision::Recorded ? "Recorded" : "Ignored";
 }
 
-// The game of 2026-12-29 as recorded from the NHL API: Chicago's first goal was taken back after two minutes.
+// The game of 2026-12-29 as recorded from the NHL API, both teams, every change of score or goal. Chicago's first goal was
+// taken back after two minutes. Vegas's fifth: the score came a minute before the goal, whose id (259) is lower than the
+// ones before it: ids have no order.
+struct Recorded { int score; const char *id; EventDecision want; };
+constexpr Recorded CHI_GAME[] = {
+    {0, "", EventDecision::Ignored},
+    {1, "2026020631-304", EventDecision::Started},
+    {0, "", EventDecision::Ignored},
+    {1, "2026020631-364", EventDecision::Started},   // a real one, back to the same score
+    {2, "2026020631-824", EventDecision::Started},
+};
+constexpr Recorded VGK_GAME[] = {
+    {0, "", EventDecision::Ignored},
+    {1, "2026020631-689", EventDecision::Started},
+    {2, "2026020631-741", EventDecision::Started},
+    {3, "2026020631-995", EventDecision::Started},
+    {4, "2026020631-1005", EventDecision::Started},
+    {5, "2026020631-1005", EventDecision::Ignored},   // the score only
+    {5, "2026020631-259", EventDecision::Started},
+};
+
 void test_taken_back_recorded_game() {
   Feed f;
-  f.poll(0, "");
-  ASSERT_DECISION(Started, f.poll(1, "2026020631-304"));
-  ASSERT_DECISION(Ignored, f.poll(0, ""));
-  ASSERT_DECISION(Started, f.poll(1, "2026020631-364"));   // a real one, back to the same score
-  ASSERT_DECISION(Ignored, f.poll(1, "2026020631-364"));
-  ASSERT_DECISION(Started, f.poll(2, "2026020631-824"));
-  // Vegas in the same game: two plain goals.
+  for (const Recorded &r : CHI_GAME) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(decisionText(r.want), decisionText(f.poll(r.score, r.id, "nhl", 60000)), r.id);
+    ASSERT_DECISION(Ignored, f.poll(r.score, r.id));   // and the polls in between
+  }
   Feed v;
   v.t = VGK;
   v.q.begin({VGK});
-  v.poll(0, "");
-  ASSERT_DECISION(Started, v.poll(1, "2026020631-689"));
-  ASSERT_DECISION(Started, v.poll(2, "2026020631-741"));
+  for (const Recorded &r : VGK_GAME) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(decisionText(r.want), decisionText(v.poll(r.score, r.id, "nhl", 60000)), r.id);
+    ASSERT_DECISION(Ignored, v.poll(r.score, r.id));
+  }
+  // The end: Vegas won 5-2.
+  static KeptBoard k;
+  k = KeptBoard();
+  add(k, VGK, hk(GameState::Post, 5, 2, "CHI", "2026020631-final"), "nhl:2026020631", NOW);
+  ASSERT_DECISION(Started, v.q.onBoard(k, 0, v.ms += 241000, false));
+  TEST_ASSERT_TRUE(v.q.currentAnim() == AnimId::HockeyWin);
+  k = KeptBoard();
+  add(k, CHI, hk(GameState::Post, 2, 5, "VGK"), "nhl:2026020631", NOW);
+  ASSERT_DECISION(Ignored, f.q.onBoard(k, 0, f.ms += 241000, false));
+
+  // Restarted between the score and the goal: still a goal.
+  Feed w;
+  w.t = VGK;
+  w.q.begin({VGK});
+  ASSERT_DECISION(Recorded, w.poll(5, "2026020631-1005"));
+  ASSERT_DECISION(Started, w.poll(5, "2026020631-259"));
 }
 
 // The feed falls back to the goal before: nothing is celebrated, and the next real goal is, whether the score or the id
@@ -618,6 +653,107 @@ void test_bills_td_before_pat_uses_the_memory() {
   TEST_ASSERT_TRUE(q.currentAnim() == AnimId::ExtraPoint);
   ASSERT_DECISION(Started, poll("4010050-pat", "PAT"));   // its touchdown was never seen
   TEST_ASSERT_TRUE(q.currentAnim() == AnimId::Touchdown);
+}
+
+// ------------------------------------------------------------------ stale blocks
+// Relay replies through the merge, as the board gets them: one team, `us` : 1 with the goal `id`. `stale` marks the block,
+// `bodyStale` the whole body.
+struct Replies {
+  Store st;
+  EventQueue q{&st};
+  uint32_t ms = 1000;
+  Team t = CHI;
+  static KeptBoard &k() {
+    static KeptBoard b;
+    return b;
+  }
+  Replies() {
+    k() = KeptBoard();
+    q.begin({t});
+  }
+  EventDecision body(const char *json) {
+    static BoardState r;
+    TEST_ASSERT_TRUE(parse(json, r));
+    mergeBoard(k(), r, &t, 1, ms += 60000, r.ts);
+    const EventDecision d = q.onBoard(k(), 0, ms, false);
+    for (uint32_t el = 20; el < 200; el += 20) q.onBoard(k(), 0, ms + el, false);   // the loop runs on
+    q.stop();
+    return d;
+  }
+  EventDecision live(int us, const char *id, bool stale = false, bool bodyStale = false) {
+    char json[500];
+    snprintf(json, sizeof json,
+             R"({"v":2,"ts":%lld,"poll":10%s,"teams":[{"id":"nhl.chi","league":"nhl","gid":"nhl:9","start":%lld,"state":"in",)"
+             R"("detail":true%s,"us":{"score":%d},"opp":{"abbr":"VGK","score":1},"per":"3RD","event":{"id":"%s","type":"GOAL"},)"
+             R"("src":"nhl","next":null}]})",
+             (long long)NOW, bodyStale ? R"(,"stale":true)" : "", (long long)NOW - 7200, stale ? R"(,"stale":true)" : "", us, id);
+    return body(json);
+  }
+  // The relay could not build the block at all.
+  EventDecision nothing(bool blockStale = true) {
+    char json[300];
+    snprintf(json, sizeof json,
+             R"({"v":2,"ts":%lld,"poll":60,"stale":true,"teams":[{"id":"nhl.chi","league":"nhl","gid":"","start":0,"state":"none",)"
+             R"("detail":false,"src":"nhl"%s,"event":null,"next":null}]})",
+             (long long)NOW, blockStale ? R"(,"stale":true)" : "");
+    return body(json);
+  }
+};
+
+// A stale first block is not the priming one: the next real one is, and its old goal is only recorded.
+void test_stale_first_block_does_not_prime() {
+  for (int kind = 0; kind < 6; kind++) {
+    Replies r;
+    switch (kind) {
+      case 0: ASSERT_DECISION(Ignored, r.nothing()); break;
+      case 1: ASSERT_DECISION(Ignored, r.nothing(false)); break;            // only the body says so
+      case 2: ASSERT_DECISION(Ignored, r.live(4, "old-4", true)); break;    // a copy from days ago
+      case 3: ASSERT_DECISION(Ignored, r.live(4, "old-4", false, true)); break;
+      case 4: ASSERT_DECISION(Ignored, r.live(2, "9-200", true)); break;    // a copy from before the last goal
+      case 5:
+        r.nothing();
+        r.live(2, "9-200", true);
+        r.nothing(false);
+        break;
+    }
+    TEST_ASSERT_EQUAL(0, r.st.saves);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Recorded", decisionText(r.live(3, "9-300")), std::to_string(kind).c_str());
+    TEST_ASSERT_FALSE(Replies::k().b.blocks[0].stale());
+    ASSERT_DECISION(Ignored, r.live(3, "9-300"));
+    ASSERT_DECISION(Started, r.live(4, "9-100"));
+  }
+  // Safe mode: the same.
+  Replies r;
+  static BoardState stale;
+  stale = BoardState();
+  stale.stale = true;
+  stale.add(CHI)->hk = hk(GameState::In, 2, 0, "VGK", "9-200");
+  mergeBoard(r.k(), stale, &r.t, 1, 2000, NOW);
+  r.q.skipAll(r.k(), false, 2000);
+  ASSERT_DECISION(Recorded, r.live(3, "9-300"));
+}
+
+// During the game: what was known stays known, whatever the stale reply says, and a goal scored meanwhile plays as soon
+// as there is real data again.
+void test_stale_reply_during_a_game() {
+  for (int kind = 0; kind < 6; kind++) {
+    Replies r;
+    r.live(1, "9-100");
+    ASSERT_DECISION(Started, r.live(4, "9-1005"));
+    if (kind == 5) ASSERT_DECISION(Ignored, r.live(5, "9-1005"));   // the score is here, the goal is not
+    switch (kind) {
+      case 0: ASSERT_DECISION(Ignored, r.nothing()); break;
+      case 1: ASSERT_DECISION(Ignored, r.nothing(false)); break;
+      case 2: ASSERT_DECISION(Ignored, r.live(1, "9-100", true)); break;
+      case 3: ASSERT_DECISION(Ignored, r.live(1, "9-100", false, true)); break;
+      case 4: ASSERT_DECISION(Ignored, r.live(5, "9-259", true)); break;
+      case 5: ASSERT_DECISION(Ignored, r.live(4, "9-1005", true)); break;
+    }
+    TEST_ASSERT_FALSE(Replies::k().b.blocks[0].stale());   // the kept one is real
+    TEST_ASSERT_EQUAL(4 + (kind == 5), Replies::k().b.blocks[0].hk.usScore);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Started", decisionText(r.live(5, "9-259")), std::to_string(kind).c_str());
+    ASSERT_DECISION(Ignored, r.live(5, "9-259"));
+  }
 }
 
 // ------------------------------------------------------------------ the list changes while something plays
@@ -907,6 +1043,8 @@ void runTeamTests() {
   RUN_TEST(test_taken_back_only_within_a_game);
   RUN_TEST(test_taken_back_while_waiting);
   RUN_TEST(test_bills_td_before_pat_uses_the_memory);
+  RUN_TEST(test_stale_first_block_does_not_prime);
+  RUN_TEST(test_stale_reply_during_a_game);
   RUN_TEST(test_list_change_during_celebrations);
   RUN_TEST(test_list_change_replaces_the_card);
   RUN_TEST(test_four_to_six_live_games);

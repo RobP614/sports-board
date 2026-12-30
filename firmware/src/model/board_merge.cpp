@@ -21,7 +21,10 @@ static void mergeTeam(TeamBlock &kept, const TeamBlock &fresh, uint32_t &freshMs
   if (!fresh.valid()) return;
   const uint32_t stamp = nowMs ? nowMs : 1;
   if (fresh.stale() || bodyStale) {   // R2 (a block marked stale, or a body with top-level stale)
-    if (!kept.valid()) kept = fresh;
+    if (!kept.valid()) {
+      kept = fresh;
+      kept.setStale();
+    }
     return;
   }
   if (kept.valid() && blockEmpty(fresh)) {   // R1
