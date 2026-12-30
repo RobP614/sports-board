@@ -501,13 +501,15 @@ function setOptions(select, prompt, items) {
   select.value = items.some(function (it) { return it.id === was; }) ? was : '';
   select.setAttribute('data-key', key);
 }
-function leaguesLeft(list) {
+// Every league the board has, also one with nothing left to add: `teams` is what is left, `all` what there is.
+function leaguesOf(list) {
   var ahl = !!(S.status && S.status.ahl);
   return LEAGUES.map(function (l) {
-    var teams = catalog.filter(function (t) { return t.league === l[0] && place(list, t.id) < 0 && (l[0] !== 'ahl' || ahl); });
+    var all = catalog.filter(function (t) { return t.league === l[0] && (l[0] !== 'ahl' || ahl); });
+    var teams = all.filter(function (t) { return place(list, t.id) < 0; });
     teams.sort(function (a, b) { return a.name.localeCompare(b.name); });
-    return { id: l[0], name: l[1], teams: teams };
-  }).filter(function (l) { return l.teams.length; });
+    return { id: l[0], name: l[1], teams: teams, all: all };
+  }).filter(function (l) { return l.all.length; });
 }
 function showAdd(list) {
   var empty = !list.length, full = list.length >= MAX_TEAMS;
@@ -519,15 +521,16 @@ function showAdd(list) {
   $('addForm').hidden = !open;
   $('addCancel').hidden = empty;
   if (!open) return;
-  var leagues = leaguesLeft(list), one = leagues.length === 1, picked = byId[$('addPick').value];
-  $('addLeagueRow').hidden = one;
-  if (!one) {
-    setOptions($('addLeague'), 'Choose a league', leagues);
-    if (!$('addLeague').value && picked) $('addLeague').value = picked.league;
-  }
-  var league = one ? leagues[0] : leagues.filter(function (l) { return l.id === $('addLeague').value; })[0];
+  var leagues = leaguesOf(list), picked = byId[$('addPick').value];
+  setOptions($('addLeague'), 'Choose a league', leagues);
+  if (!$('addLeague').value && picked) $('addLeague').value = picked.league;
+  var league = leagues.filter(function (l) { return l.id === $('addLeague').value; })[0], none = !!league && !league.teams.length;
   setOptions($('addPick'), 'Choose a team', league ? league.teams : []);
-  $('addPick').disabled = !league;
+  $('addPick').disabled = !league || none;
+  $('addPickRow').hidden = none;
+  setText($('addNone'), !none ? '' : league.all.length > 1
+    ? 'All the ' + league.name + ' teams this board has are already on your list.'
+    : 'The ' + league.all[0].name + ' are already on your list. They are the only ' + league.name + ' team this board has so far.');
   $('addGo').disabled = !$('addPick').value;
 }
 function clearPicks() { $('addLeague').value = ''; $('addPick').value = ''; }
@@ -537,7 +540,7 @@ $('addOpen').addEventListener('click', function () {
   adding = true;
   clearPicks();
   renderTeams();
-  $($('addLeagueRow').hidden ? 'addPick' : 'addLeague').focus();
+  $('addLeague').focus();
 });
 $('addCancel').addEventListener('click', function () { adding = false; renderTeams(); $('addOpen').focus(); });
 $('addLeague').addEventListener('change', function () { $('addPick').value = ''; renderTeams(); });

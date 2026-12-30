@@ -19,6 +19,7 @@ main{max-width:760px;margin:0 auto;padding:0 12px}
 .field>label.switch{display:flex;margin-bottom:0}
 .help{color:var(--dim);font-size:16px;margin:4px 0 8px}
 .help b{color:var(--text)}
+#addNone:empty{margin:0}
 .state{margin:6px 0 0;font-size:17px;font-weight:600;color:var(--dim)}
 .state:empty{display:none}
 .bad .state,.state.err{color:var(--red)}
