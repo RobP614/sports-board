@@ -55,6 +55,7 @@ void runCatalogTests();   // test_catalog.cpp
 void runBrightnessHoldTests();   // test_brightness_hold.cpp
 void runTeamTests();   // test_teams.cpp
 void runTeamSettingsTests();   // test_team_settings.cpp
+void runUpgradeTests();   // test_upgrade.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8443,5 +8444,6 @@ int main() {
   runBrightnessHoldTests();
   runTeamTests();
   runTeamSettingsTests();
+  runUpgradeTests();
   return UNITY_END();
 }
