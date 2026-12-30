@@ -3,6 +3,25 @@
  * 45 min with the WIN celebration at the end and again at about +15 and +30 min. The board times the hold from the
  * block's `endTs`; the relay makes the replays as time-bucketed event ids, so it stays stateless. Pure, no I/O.
  */
+import { etDateKey, etHour } from "./et";
+
+/** Is a finished hockey game that started at `gameStartS` still the current one at `nowS`? */
+export type KeepFinal = (gameStartS: number, nowS: number) => boolean;
+
+/** /board: the game of today (ET), or of yesterday until 06:00 ET. */
+export const keepUntil6Et: KeepFinal = (gameStartS, nowS) => {
+  const day = etDateKey(gameStartS);
+  return day === etDateKey(nowS) || (etHour(nowS) < 6 && day === etDateKey(nowS - 86400));
+};
+
+/**
+ * /v2 (NHL): until 06:00 in Hawaii (16:00 UTC, no daylight saving) the day after the game's ET date, so a board in any
+ * US time zone still has the final at 06:00 its own time and clears it itself.
+ */
+export const keepUntil6Hawaii: KeepFinal = (gameStartS, nowS) => {
+  const [y, m, d] = etDateKey(gameStartS).split("-").map(Number);
+  return nowS < Date.UTC(y, m - 1, d + 1, 16) / 1000;
+};
 
 /** The board holds a lost or tied final this long after `endTs` (firmware FINAL_HOLD_LOSS_S). */
 export const FINAL_HOLD_LOSS_S = 20 * 60;
