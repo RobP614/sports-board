@@ -13,7 +13,16 @@ answering `/api/`. Changes live in memory and are gone after a reload.
 | `?mock=refuse` | Refuses every settings change |
 | `?mock=savefail` | Fails to save every settings change and reset |
 | `?mock=offline` | Stops answering after 6 seconds, comes back 20 seconds later |
+| `?mock=empty` | A new board: no teams, the Amerks not offered |
+| `?mock=full` | Six teams, the most a board follows |
+| `?mock=locked` | The Amerks are not offered (the list is Bills and Sabres) |
+| `?mock=unknown` | A saved team this version does not know |
+
+Without one of the last four, the board follows the Amerks, Bills and Sabres, and the Amerks are offered. Team changes are
+refused as the board refuses them: more than six, a team twice, a team that is neither in `data/teams.json` nor already
+saved, and the Amerks where they are not offered. Reset empties the list. `teams.json` comes from `data/`.
 
 In the browser console, `mockBoard.offline = true` unplugs the mock and `false` plugs it back in; `mockBoard.log`
 lists what the page sent. `mockBoard.game = true` puts a game on, `mockBoard.manual = true` acts as if `+` / `-` were
-used on the test page, `mockBoard.noClock = true` is a board that does not know the time yet. The picture is a mock clock card; a real board sends its own.
+used on the test page, `mockBoard.noClock = true` is a board that does not know the time yet, `mockBoard.ahl` says
+whether the Amerks are offered. The picture is a mock clock card; a real board sends its own.

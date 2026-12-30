@@ -102,8 +102,10 @@ Good to know:
   shows the GAME DAY countdown only (it stays at 0:00:00 while the relay still says `pre`). With no next game, or
   one more than 21 days away, it shows the clock screen only. The countdown ticks from the board's own clock
   (NTP, else the relay's `ts`), not from polls. The durations are `ROTATE_*` in `include/config.h`.
-- Settings page at `http://sports-board.local` (or the board's own name): brightness and its times, time zone, board
-  name, update check, reset, and a live picture of the panel. The API and storage are in SPEC section 9. The source is
+- Settings page at `http://sports-board.local` (or the board's own name): **My teams** (up to 6 in order of priority,
+  each with an on/off switch; add, move, remove with Undo; Rochester is offered only where the board says so), brightness
+  and its times, time zone, board name, update check, reset (which also removes the teams), and a live picture of the
+  panel. The team names come from `/teams.json`. The API and storage are in SPEC section 9. The source is
   `data/`, gzipped into the firmware at every build (`tools/gen_webassets.py`).
 - A short press of **BOOT** shows the board's address for 20 s (press again to close); the first join of a WiFi network
   shows it once for 60 s.

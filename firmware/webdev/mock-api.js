@@ -2,12 +2,28 @@
    ?mock=refuse    every settings change is refused (400)
    ?mock=savefail  every settings change and reset fails to save (500)
    ?mock=offline   the board stops answering after 6 s and comes back 20 s later
+   ?mock=empty     a new board: no teams, the Amerks not offered
+   ?mock=full      six teams
+   ?mock=locked    the Amerks not offered (Bills and Sabres)
+   ?mock=unknown   a saved team this version does not know
    In the console, mockBoard.offline = true or false unplugs and replugs it. mockBoard.game = true is a game in
    progress, mockBoard.manual = true is + / - on the test page, mockBoard.noClock = true a board without the time. */
 (function () {
 'use strict';
 var mode = new URLSearchParams(location.search).get('mock');
-var board = window.mockBoard = { offline: false, game: false, manual: false, noClock: false, log: [] };
+var board = window.mockBoard = { offline: false, game: false, manual: false, noClock: false, log: [],
+  ahl: mode !== 'locked' && mode !== 'empty' };
+var realFetch = window.fetch.bind(window);
+var knownIds = [];   // from the same list the page reads
+var catalog = realFetch('../data/teams.json').then(function (r) { return r.json(); })
+  .then(function (list) { knownIds = list.map(function (t) { return t.id; }); })
+  .catch(function () {});   // without the list the mock knows no team; the other settings still work
+var STARTS = {
+  empty: [],
+  full: ['ahl.roc', 'nfl.buf', 'nhl.buf', 'nhl.chi', 'nhl.vgk', 'nhl.cbj'],
+  locked: ['nfl.buf', 'nhl.buf'],
+  unknown: ['nhl.buf', 'nhl.xyz', 'nfl.buf']
+};
 var t0 = Date.now();
 if (mode === 'offline') {
   setTimeout(function () { board.offline = true; }, 6000);
@@ -22,9 +38,10 @@ var ZONES = [
 ];
 function defaults() {
   return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
-    clock: { tz: 'America/New_York' }, system: { name: 'sports-board' } };
+    clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, teams: { list: [] } };
 }
 var settings = defaults();
+settings.teams.list = (STARTS[mode] || ['ahl.roc', 'nfl.buf', 'nhl.buf']).map(function (id) { return { id: id, on: true }; });
 var previewPct = 0, previewUntil = 0;
 var held = '', heldAt = 0;   // "use this now": 'day' or 'night', as the board keeps it
 
@@ -40,6 +57,21 @@ var RULES = {
   'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
     'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.']
 };
+// As the board refuses a team list (model/settings.cpp); '' = fine.
+function teamsError(list) {
+  if (!Array.isArray(list)) return 'That is not a list of teams.';
+  if (list.length > 6) return 'The board can follow up to 6 teams.';
+  var saved = settings.teams.list.map(function (e) { return e.id; }), seen = [];
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i];
+    if (!e || typeof e.id !== 'string' || typeof e.on !== 'boolean') return 'That is not a list of teams.';
+    if (seen.indexOf(e.id) >= 0) return 'That team is on the list twice.';
+    if (knownIds.indexOf(e.id) < 0 && saved.indexOf(e.id) < 0) return 'The board does not know that team.';
+    if (e.id === 'ahl.roc' && !board.ahl) return 'The Rochester Americans are not offered on this board.';
+    seen.push(e.id);
+  }
+  return '';
+}
 function patch(body) {
   var next = JSON.parse(JSON.stringify(settings)), bad = null;
   Object.keys(body).forEach(function (sec) {
@@ -48,7 +80,9 @@ function patch(body) {
     next[sec] = next[sec] || {};
     Object.keys(part).forEach(function (k) {
       var key = sec + '.' + k, rule = RULES[key], v = part[k];
-      if (!bad && rule && (mode === 'refuse' || !rule[0](v))) bad = { key: key, error: mode === 'refuse' ? 'The board refused this change (mock).' : rule[1] };
+      var error = key === 'teams.list' ? teamsError(v) : rule && !rule[0](v) ? rule[1] : '';
+      if (mode === 'refuse' && (rule || key === 'teams.list')) error = 'The board refused this change (mock).';
+      if (!bad && error) bad = { key: key, error: error };
       next[sec][k] = key === 'system.name' && typeof v === 'string' ? v.toLowerCase() : v;
     });
   });
@@ -167,21 +201,22 @@ function handle(method, path, opt) {
     case 'POST /api/update-check': return reply(202, {});
     case 'GET /api/status': return reply(200, { version: '0.1.0', channel: 'beta', name: settings.system.name, ip: '192.168.100.100',
       rssi: -58, uptimeS: 93784 + Math.round((Date.now() - t0) / 1000), safeMode: false, updating: false,
-      time: board.noClock ? 0 : Math.floor(Date.now() / 1000), zones: ZONES, brightness: brightness() });
+      time: board.noClock ? 0 : Math.floor(Date.now() / 1000), zones: ZONES, brightness: brightness(), ahl: board.ahl });
     case 'GET /api/frame': return reply(200, frame());
   }
   return reply(404, { error: 'Not found.' });
 }
-var realFetch = window.fetch.bind(window);
 window.fetch = function (path, opt) {
-  if (String(path).indexOf('/api/') !== 0) return realFetch(path, opt);
+  var teams = String(path) === '/teams.json';   // the board serves it at the root; here it is in data/
+  if (!teams && String(path).indexOf('/api/') !== 0) return realFetch(path, opt);
   opt = opt || {};
   var method = opt.method || 'GET';
   return new Promise(function (resolve, reject) {
     setTimeout(function () {
       if (board.offline) return reject(new TypeError('Failed to fetch'));
+      if (teams) return resolve(realFetch('../data/teams.json'));
       if (method === 'POST') board.log.push({ at: Date.now(), path: path, body: opt.body });
-      resolve(handle(method, path, opt));
+      catalog.then(function () { resolve(handle(method, path, opt)); });
     }, 80);
   });
 };
