@@ -65,6 +65,9 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "tag=$TAG version=$VERSION prerelease=$PRERELEASE fail_validation=$FAIL_VALIDATION"
 
+      - name: Team catalog's generated files are current
+        run: python3 tools/catalog/gen_catalog.py --check
+
       - name: Host tests
         working-directory: firmware
         run: pio test -e native
