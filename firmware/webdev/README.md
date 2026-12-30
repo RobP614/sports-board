@@ -19,8 +19,9 @@ answering `/api/`. Changes live in memory and are gone after a reload.
 | `?mock=unknown` | A saved team this version does not know |
 
 Without one of the last four, the board follows the Amerks, Bills and Sabres, and the Amerks are offered. Team changes are
-refused as the board refuses them: more than six, a team twice, a team that is neither in `data/teams.json` nor already
-saved, and the Amerks where they are not offered. Reset empties the list. `teams.json` comes from `data/`.
+refused as the board refuses them, in the same words: more than six, a team twice, a list of the wrong shape, a team that
+is neither in `data/teams.json` nor already saved, and the Amerks where they are not offered and not already on the list.
+An entry without `on` is on. Reset empties the list. `teams.json` comes from `data/`.
 
 In the browser console, `mockBoard.offline = true` unplugs the mock and `false` plugs it back in; `mockBoard.log`
 lists what the page sent. `mockBoard.game = true` puts a game on, `mockBoard.manual = true` acts as if `+` / `-` were

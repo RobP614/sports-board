@@ -57,18 +57,20 @@ var RULES = {
   'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
     'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.']
 };
-// As the board refuses a team list (model/settings.cpp); '' = fine.
+// As the board refuses a team list (model/settings.cpp, same texts); '' = fine.
+var UNREADABLE = 'The board could not read that change.';
 function teamsError(list) {
-  if (!Array.isArray(list)) return 'That is not a list of teams.';
+  if (!Array.isArray(list)) return UNREADABLE;
   if (list.length > 6) return 'The board can follow up to 6 teams.';
   var saved = settings.teams.list.map(function (e) { return e.id; }), seen = [];
   for (var i = 0; i < list.length; i++) {
     var e = list[i];
-    if (!e || typeof e.id !== 'string' || typeof e.on !== 'boolean') return 'That is not a list of teams.';
+    if (!e || typeof e.id !== 'string' || !e.id || (e.on !== undefined && typeof e.on !== 'boolean')) return UNREADABLE;
     if (seen.indexOf(e.id) >= 0) return 'That team is on the list twice.';
-    if (knownIds.indexOf(e.id) < 0 && saved.indexOf(e.id) < 0) return 'The board does not know that team.';
-    if (e.id === 'ahl.roc' && !board.ahl) return 'The Rochester Americans are not offered on this board.';
     seen.push(e.id);
+    if (saved.indexOf(e.id) >= 0) continue;   // saved already: a newer version's team, or the Amerks on a locked board
+    if (knownIds.indexOf(e.id) < 0) return 'The board does not know that team.';
+    if (e.id === 'ahl.roc' && !board.ahl) return 'The Rochester Americans are not offered on this board.';
   }
   return '';
 }
@@ -76,6 +78,10 @@ function patch(body) {
   var next = JSON.parse(JSON.stringify(settings)), bad = null;
   Object.keys(body).forEach(function (sec) {
     var part = body[sec];
+    if (sec === 'teams' && (!part || typeof part !== 'object' || Array.isArray(part))) {
+      if (!bad) bad = { key: 'teams.list', error: UNREADABLE };
+      return;
+    }
     if (!part || typeof part !== 'object') { next[sec] = part; return; }
     next[sec] = next[sec] || {};
     Object.keys(part).forEach(function (k) {
@@ -88,6 +94,7 @@ function patch(body) {
   });
   if (bad) return reply(400, bad);
   if (mode === 'savefail') return reply(500, { error: 'The board could not save that. Nothing was changed.' });
+  next.teams.list.forEach(function (e) { if (e.on === undefined) e.on = true; });
   settings = next;
   return reply(200, settings);
 }
