@@ -386,7 +386,7 @@ Each block computes its own `poll`; the top-level `poll` is the minimum (relay a
 | `none` | 21600 s |
 
 Upstream cache TTL per source: ESPN NFL 1 s (the Bills block is also kept fresh 1 s; ESPN's own max-age is 3 s scoreboard, 7 s summary, so lower gains nothing); NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
-20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
+20 s, live away summary 5 min (60 s while it disagrees with the clock's goal count; dropped when that count falls), home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
 Bills `redzone` is true only while ESPN says `isRedZone`, the Bills have the ball, and the last play was not a score, kick or turnover, no
