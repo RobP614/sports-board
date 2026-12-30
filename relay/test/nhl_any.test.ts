@@ -72,6 +72,10 @@ describe("finals rules", () => {
     expect(keepUntil6Hawaii(start, s("2026-12-30T16:00:00Z"))).toBe(false);
   });
 
+  it("keepUntil6Hawaii: a game that starts later is never a final", () => {
+    expect(keepUntil6Hawaii(start, s("2026-12-28T12:00:00Z"))).toBe(false);
+  });
+
   it("keepUntil6Hawaii counts from the game's ET date, also in EDT and over a month end", () => {
     const oct = s("2026-10-31T23:00:00Z"); // 7 PM EDT Oct 31
     expect(keepUntil6Hawaii(oct, s("2026-11-01T15:59:00Z"))).toBe(true);

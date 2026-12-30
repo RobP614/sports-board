@@ -3,7 +3,7 @@
  * games. Gives next/last game and the final only: detail:false, no record, no live score. The parse is strict: any
  * surprise throws, so the caller serves last-good instead of a guess.
  */
-import { emptyHockey, type HockeyBlock } from "./board";
+import { emptyHockey, type GameIds, type HockeyBlock } from "./board";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { rocPoll } from "./ht";
 import { UPSTREAM_HEADERS } from "./http";
@@ -204,8 +204,9 @@ function nextOf(g: WebGame | undefined): HockeyBlock["next"] {
  * SPEC §7.1/§7.4 from the page: last game final and before 06:00 ET the next day -> post (scores, no event); else the
  * first listed game not 3 h past its start -> pre, or in (ATGAME, detail:false) from its start for 3 h. A listed game more
  * than 3 h past its start (the page not yet updated) is skipped. Poll is rocPoll's, but never under 60 s.
+ * `ids`, if given (/v2): the page has no game ids, and the last game has no real start time (only its date).
  */
-export function mapRocWeb(p: { last: WebGame | null; upcoming: WebGame[] }, nowS: number): HockeyBlock {
+export function mapRocWeb(p: { last: WebGame | null; upcoming: WebGame[] }, nowS: number, ids?: GameIds): HockeyBlock {
   const block = emptyHockey("web");
   const live = p.upcoming.filter((g) => nowS < g.startS + IN_WINDOW_S);
   const notStarted = live.filter((g) => g.startS > nowS);
@@ -223,6 +224,7 @@ export function mapRocWeb(p: { last: WebGame | null; upcoming: WebGame[] }, nowS
 
   const g = live[0];
   if (!g) return block; // none
+  if (ids) Object.assign(ids, { gid: "", start: g.startS, nextGid: "" });
   const state = nowS >= g.startS ? "in" : "pre";
   block.state = state;
   block.home = g.home;
@@ -299,7 +301,7 @@ async function load(nowS: number): Promise<ReturnType<typeof parseAmerksGames>> 
 }
 
 /** Amerks block from amerks.com. Throws on any failure (fetch, HTTP, parse; then "backing off" for 60 s) so the caller serves last-good. */
-export async function fetchRocWeb(nowS: number): Promise<HockeyBlock> {
+export async function fetchRocWeb(nowS: number, ids?: GameIds): Promise<HockeyBlock> {
   let parsed: ReturnType<typeof parseAmerksGames>;
   if (webCache && nowS >= webCache.atS && nowS < webCache.atS + ttlS(webCache.parsed, nowS)) {
     parsed = webCache.parsed;
@@ -314,5 +316,5 @@ export async function fetchRocWeb(nowS: number): Promise<HockeyBlock> {
     webCache = { parsed, atS: nowS };
     webFailedAtS = null;
   }
-  return mapRocWeb(parsed, nowS);
+  return mapRocWeb(parsed, nowS, ids);
 }

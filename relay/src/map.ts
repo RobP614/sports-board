@@ -569,7 +569,22 @@ export function emptyResponse(nowMs: number): BillsResponse {
   };
 }
 
+/** The /bills object plus what /v2 adds: the ESPN ids of the current and next game, its kickoff, the next game's side. */
+export interface BillsGame {
+  bills: BillsResponse;
+  gid: string; // "espn:<id>", "" when there is no current game
+  start: number; // epoch s, 0 when none or unknown
+  nextGid: string;
+  nextHome: boolean;
+}
+
+const gidOf = (id: string): string => (id ? `espn:${id}` : "");
+
 export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
+  return buildBillsGame(inputs, nowMs).bills;
+}
+
+export function buildBillsGame(inputs: BillsInputs, nowMs: number): BillsGame {
   const { scoreboard, team, schedule, summary } = inputs ?? ({} as BillsInputs);
   const out = emptyResponse(nowMs);
   const pick = findBufEvent(scoreboard, nowMs);
@@ -584,7 +599,7 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
       out.opp.name = next.oppName;
       out.home = next.home;
     }
-    return out;
+    return { bills: out, gid: "", start: 0, nextGid: gidOf(next?.id ?? ""), nextHome: next?.home ?? false };
   }
 
   const { event, buf, opp } = pick;
@@ -638,7 +653,8 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
 
   // Next game
   const current = parseGame(event);
-  out.next = nextOut(state === "pre" && current ? current : findNextGame(team, schedule, gameId));
+  const nextGame = state === "pre" && current ? current : findNextGame(team, schedule, gameId);
+  out.next = nextOut(nextGame);
 
   // Poll interval
   if (state === "in") out.poll = POLL.in;
@@ -665,5 +681,11 @@ export function buildBills(inputs: BillsInputs, nowMs: number): BillsResponse {
       : eventFromLastPlay(situation, bufId);
   }
 
-  return out;
+  return {
+    bills: out,
+    gid: gidOf(gameId),
+    start: current ? Math.floor(current.kickoffMs / 1000) : 0,
+    nextGid: gidOf(nextGame?.id ?? ""),
+    nextHome: nextGame?.home ?? false,
+  };
 }

@@ -45,6 +45,13 @@ export interface HockeyBlock {
   stale?: boolean;
 }
 
+/** Upstream ids of the game a block describes and of its `next`, for /v2; "" / 0 when none or unknown. */
+export interface GameIds {
+  gid: string;
+  start: number;
+  nextGid: string;
+}
+
 export interface BoardResponse {
   v: 1;
   ts: number;

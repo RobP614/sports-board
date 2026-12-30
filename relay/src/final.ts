@@ -16,11 +16,12 @@ export const keepUntil6Et: KeepFinal = (gameStartS, nowS) => {
 
 /**
  * /v2 (NHL): until 06:00 in Hawaii (16:00 UTC, no daylight saving) the day after the game's ET date, so a board in any
- * US time zone still has the final at 06:00 its own time and clears it itself.
+ * US time zone still has the final at 06:00 its own time and clears it itself. A game that has not started is never a
+ * final, whatever the schedule says.
  */
 export const keepUntil6Hawaii: KeepFinal = (gameStartS, nowS) => {
   const [y, m, d] = etDateKey(gameStartS).split("-").map(Number);
-  return nowS < Date.UTC(y, m - 1, d + 1, 16) / 1000;
+  return gameStartS <= nowS && nowS < Date.UTC(y, m - 1, d + 1, 16) / 1000;
 };
 
 /** The board holds a lost or tied final this long after `endTs` (firmware FINAL_HOLD_LOSS_S). */

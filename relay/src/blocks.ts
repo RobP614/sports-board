@@ -1,19 +1,18 @@
 /** Per-team block cache: fresh copy (short TTL) plus a 7-day last-good copy, each in isolate memory
  * and the Cache API (same two-layer pattern as cache.ts; memory covers workers.dev where the Cache API is a no-op). */
-import type { TeamKey } from "./board";
-
 export const LAST_GOOD_TTL_S = 7 * 24 * 3600;
 /** Upper bound on `poll` for a block served stale (R7). */
 export const STALE_MAX_POLL_S = 300;
-export const freshKey = (key: TeamKey): string => `https://relay.internal/board-${key}`;
-export const lastGoodKey = (key: TeamKey): string => `https://relay.internal/board-${key}-last-good`;
+/** `key` is a /board team key, or `v2-<team id>` for /v2 (never the same copy). */
+export const freshKey = (key: string): string => `https://relay.internal/board-${key}`;
+export const lastGoodKey = (key: string): string => `https://relay.internal/board-${key}-last-good`;
 
 interface Mem {
   fresh: { body: string; expiresMs: number } | null;
   lastGood: string | null;
 }
-const memory = new Map<TeamKey, Mem>();
-function memFor(key: TeamKey): Mem {
+const memory = new Map<string, Mem>();
+function memFor(key: string): Mem {
   let m = memory.get(key);
   if (!m) memory.set(key, (m = { fresh: null, lastGood: null }));
   return m;
@@ -73,7 +72,7 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
  * last-good with stale:true and poll <= 300, else empty() with stale:true. Never throws.
  */
 export async function getBlock<T>(
-  key: TeamKey,
+  key: string,
   freshTtlS: number,
   build: () => Promise<T>,
   empty: () => T,

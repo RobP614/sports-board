@@ -1,12 +1,13 @@
 import { fetchInputs } from "./espn";
 import { buildBills, emptyResponse } from "./map";
 import type { BillsResponse } from "./types";
-import { composeBoard, emptyHockey, type HockeyBlock } from "./board";
+import { composeBoard, emptyHockey, type GameIds, type HockeyBlock } from "./board";
 import { getBlock } from "./blocks";
 import { fetchSabres } from "./nhl";
 import { fetchSabresEspn } from "./espn_nhl";
 import { fetchRoc } from "./ht";
 import { fetchRocWeb } from "./web_roc";
+import { buildV2 } from "./v2";
 
 type Env = Cloudflare.Env;
 
@@ -38,12 +39,12 @@ async function buildSabres(nowS: number): Promise<HockeyBlock> {
  * HockeyTech, else amerks.com (SPEC §7.4 Amerks ladder). fetchRoc's messages are key-free by contract; never log a
  * HockeyTech URL. If both fail the error propagates and getBlock serves last-good.
  */
-async function buildRoc(nowS: number, env: Env): Promise<HockeyBlock> {
+async function buildRoc(nowS: number, env: Env, ids?: GameIds): Promise<HockeyBlock> {
   try {
-    return await fetchRoc(nowS, env.HOCKEYTECH_KEY, ROC_HT_BUDGET_MS);
+    return await fetchRoc(nowS, env.HOCKEYTECH_KEY, ROC_HT_BUDGET_MS, ids);
   } catch (err) {
     console.warn("roc: HockeyTech failed, trying amerks.com:", err instanceof Error ? err.message : "unknown error");
-    return fetchRocWeb(nowS);
+    return fetchRocWeb(nowS, ids);
   }
 }
 
@@ -64,6 +65,11 @@ async function handleBoard(url: URL, env: Env): Promise<Response> {
     getBlock<HockeyBlock>("roc", ROC_FRESH_TTL_S, () => buildRoc(nowS, env), () => ({ ...emptyHockey("ht"), poll: 60 })),
   ]);
   return json(composeBoard({ bills, sabres, roc }, nowMs)); // always 200 for the board
+}
+
+/** The picked teams (SPEC §7.7); always 200. */
+async function handleV2Board(url: URL, env: Env): Promise<Response> {
+  return json(await buildV2(url.searchParams.get("teams"), Date.now(), (nowS, ids) => buildRoc(nowS, env, ids)));
 }
 
 /** The mock fixtures (~1 MB) load on the first mock request only, never at isolate start (per-request CPU on /board). */
@@ -150,13 +156,14 @@ export default {
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     if (path === "/board") return handleBoard(url, env);
+    if (path === "/v2/board") return handleV2Board(url, env);
 
     const fw = /^\/firmware\/(beta|stable)\.json$/.exec(path);
     if (fw) return handleFirmware(fw[1] as "beta" | "stable", env);
 
     if (path === "/") {
       return json(
-        { name: "sports-board-relay", endpoints: ["/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/firmware/beta.json", "/firmware/stable.json"] },
+        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/firmware/beta.json", "/firmware/stable.json"] },
         200,
         "max-age=300",
       );

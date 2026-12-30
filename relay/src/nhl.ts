@@ -3,7 +3,7 @@
  * mapSabres / fetchSabres are the Buffalo, /board forms.
  */
 import { UPSTREAM_HEADERS } from "./http";
-import { emptyHockey, type HockeyBlock, type PerSum } from "./board";
+import { emptyHockey, type GameIds, type HockeyBlock, type PerSum } from "./board";
 import { etDateKey, etDay, etTime } from "./et";
 import { HOCKEY_END_FALLBACK_S, clampEnd, keepUntil6Et, postPoll, winEventId, type KeepFinal } from "./final";
 import { b8Name } from "./names";
@@ -17,12 +17,9 @@ export interface NhlTeam {
 }
 export const SABRES: NhlTeam = { nhl: "BUF", espn: "BUF" };
 
-/** A block with the upstream ids of the game it describes and of its `next`; "" / 0 when none or unknown. */
-export interface HockeyGame {
+/** A block with the upstream ids of the game it describes and of its `next`. */
+export interface HockeyGame extends GameIds {
   block: HockeyBlock;
-  gid: string;
-  start: number;
-  nextGid: string;
 }
 
 /**

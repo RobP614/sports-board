@@ -1,5 +1,5 @@
 /** Amerks block from HockeyTech (AHL) — parsers are pure; I/O lives below. */
-import { emptyHockey, type HockeyBlock, type PerSum } from "./board";
+import { emptyHockey, type GameIds, type HockeyBlock, type PerSum } from "./board";
 import { UPSTREAM_HEADERS } from "./http";
 import { etDateKey, etDay, etHour, etTime } from "./et";
 import { HOCKEY_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
@@ -359,7 +359,8 @@ export function rocPoll(state: HockeyBlock["state"], home: boolean, startS: numb
   return 900;
 }
 
-export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
+/** `ids`, if given, is filled with the described and next game's ids and the start (for /v2; the block is unchanged). */
+export function mapRoc(inp: RocInputs, nowS: number, ids?: GameIds): HockeyBlock {
   const block = emptyHockey("ht");
   block.us.rec = recordOf(inp.standings);
   const { current, next } = pickHtGames(inp.rows, nowS);
@@ -373,6 +374,7 @@ export function mapRoc(inp: RocInputs, nowS: number): HockeyBlock {
 
   // next card: a game not yet started is itself the next game (SPEC §7.1, §8.1 TODAY); otherwise the following one.
   const nextRow = state === "pre" ? game : next;
+  if (ids) Object.assign(ids, { gid: `ht:${game.gameId}`, start, nextGid: nextRow ? `ht:${nextRow.gameId}` : "" });
   if (nextRow) {
     const nc = clockFor(inp.nextClock, nextRow.gameId) ?? (nextRow === game ? clock : null);
     const iso = isoS(nc?.game_date_iso_8601);
@@ -686,7 +688,7 @@ function newestCached(prefix: string): Json | null {
  * a failing schedule answers the last cached one (up to 24 h old). Everything else is best-effort. The whole build is
  * bounded by `budgetMs` (default HT_BUDGET_MS; /board passes less so its amerks.com fallback still fits).
  */
-export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: number = HT_BUDGET_MS): Promise<HockeyBlock> {
+export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: number = HT_BUDGET_MS, ids?: GameIds): Promise<HockeyBlock> {
   if (!key) throw new Error("ht: no key");
   const deadlineMs = Date.now() + budgetMs;
   // parseSchedule once per body per build: the TTL check, the pre-cache validation and the mapping share it.
@@ -762,5 +764,5 @@ export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: 
       summary ??= newestCached(`summary:${game.gameId}:`);
     }
   }
-  return mapRoc({ rows, clock, nextClock, summary, standings }, nowS);
+  return mapRoc({ rows, clock, nextClock, summary, standings }, nowS, ids);
 }
