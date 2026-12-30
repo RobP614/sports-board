@@ -5,10 +5,16 @@
 
 #include "phase.h"
 
-// The longest playlist: one card per team and the clock.
-constexpr int MAX_CARDS = MAX_TEAMS + 1;
+// The longest playlist: one card per team, the two weather cards and the clock.
+constexpr int MAX_CARDS = MAX_TEAMS + 3;
 
-enum class CardKind : uint8_t { None, Live, Peek, Final, Today, AtGame, Next, Clock };
+enum class CardKind : uint8_t { None, Live, Peek, Final, Today, AtGame, Next, Clock, Weather, Forecast };
+
+// Idle cards that are not a team's: what there is to show now (fresh weather, and not a mock).
+struct IdleExtras {
+  bool weather = false;    // the weather now
+  bool forecast = false;   // the next days
+};
 
 // Two cards are the same card when kind and team are equal (dwell does not count).
 struct Card {
@@ -20,7 +26,8 @@ inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && 
 
 // Idle playlist, SPEC 8.2, into out[]; returns the count (always >= 1).
 // Normal order: Finals (phase Final only) newest postSince first, IDLE_FINAL_MS; Today soonest first, IDLE_TODAY_MS;
-// AtGame, IDLE_ATGAME_MS; Next soonest first, IDLE_NEXT_MS; the Clock card (team = clockTeam), IDLE_CLOCK_MS, or
+// AtGame, IDLE_ATGAME_MS; Next soonest first, IDLE_NEXT_MS; Weather and Forecast as `x` says (Team::None),
+// IDLE_WEATHER_MS; the Clock card (team = clockTeam), IDLE_CLOCK_MS, or
 // CLOCK_ONLY_MS when it is the only card. Ties keep the list order (p.teams()). Live teams get no idle card. No teams at
 // all: the clock card with Team::None.
 // Special cases, checked in this order:
@@ -28,7 +35,7 @@ inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && 
 //      when it ends the next held one, if any, holds for what it has left).
 //   2. Pre-game focus: any Today team whose start is ahead by at most PREGAME_FOCUS_S (needs a clock): only those
 //      teams' Today cards, soonest first, IDLE_TODAY_MS each.
-int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[MAX_CARDS]);
+int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[MAX_CARDS], IdleExtras x = {});
 
 // Live playlist, SPEC 8.3 / 8.5 / 8.6, into out[]; returns the count, 0 when no team is LIVE.
 // `order` = the picked teams in display priority.
@@ -51,8 +58,9 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
                       Card out[MAX_CARDS]);
 
 // Does the card still fit its team's phase? Live/Peek need Live, Final needs Final, Today needs Today, AtGame needs
-// AtGame, Next needs Next, Clock needs its team in the list (Team::None: an empty list), None never.
-bool cardFits(const Card &c, const PhaseTracker &p);
+// AtGame, Next needs Next, Clock needs its team in the list (Team::None: an empty list), None never. Weather and
+// Forecast need `x` to offer them and no team to be LIVE: a game going live takes them off the screen at once.
+bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x = {});
 
 class Director {
  public:
@@ -72,7 +80,7 @@ class Director {
   //   8. Live mode: F comes from buildLivePlaylist and changes only at a boundary; clockTeam never advances. After a
   //      live hold card (LIVE_HOLD_MS) the rebuilt list starts at index 0 (not a wrap). In a break list
   //      [F, other], wrapping from the other card back to F advances the other-card cursor (one other per cycle).
-  const Card &tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs);
+  const Card &tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs, IdleExtras x = {});
   void restartAtFeatured() { restart_ = true; }
   bool liveMode() const { return live_; }
   // Live mode: the featured game F (buildLivePlaylist). Idle mode: the team of the card on screen (clockTeam for
@@ -86,7 +94,7 @@ class Director {
  private:
   // The one mode seam: live -> buildLivePlaylist (idle as a fallback if it finds no LIVE team), else idle.
   int buildPlaylist(bool live, const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs,
-                    Card out[MAX_CARDS]);
+                    Card out[MAX_CARDS], IdleExtras x);
 
   Card cur_;
   Card list_[MAX_CARDS];

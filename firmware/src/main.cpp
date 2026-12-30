@@ -116,6 +116,7 @@ static constexpr uint64_t BILLS_FEATURED = teamBit(Team::Bills);   // demo steps
 // The Director (SPEC 8): per-team phases from the kept board, which card is on screen, and the hockey status-line
 // facts. One millis clock (`ms` in drawNormal) drives all of them, the event queue and the card renderer.
 static KeptBoard board;        // the loop's copy of the relay's kept board (static: off the stack)
+static LocalWx wx;             // and of its weather
 static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
@@ -168,6 +169,8 @@ static const char *cardKindName(CardKind k) {
     case CardKind::AtGame: return "atgame";
     case CardKind::Next: return "next";
     case CardKind::Clock: return "clock";
+    case CardKind::Weather: return "weather";
+    case CardKind::Forecast: return "forecast";
     default: return "none";
   }
 }
@@ -307,6 +310,9 @@ static void printStatus() {
                 (unsigned)(c.dwellMs / 1000),
                 teamName(director.featured()), director.liveMode() ? "live" : "idle",
                 player.active() ? teamName(player.currentTeam()) : "-");
+  char weatherLine[100];
+  relayWeatherStatus(weatherLine, sizeof weatherLine, netClockPlausible() ? (int64_t)time(nullptr) : 0);
+  Con.printf("%s\n", weatherLine);
   char net[200];
   netDescribe(net, sizeof net);
   Con.printf("%s\n", net);
@@ -855,6 +861,11 @@ static void logEvent(Team t, const char *type, const char *id, EventDecision d) 
 // event queue still holds of a team that left, even while no board can be shown. Everything else follows the teams of the
 // board it is given.
 static TeamList picked;
+// The weather's settings, once per loop pass: the relay task drops and refetches by itself when they change.
+static void syncWeather() {
+  const Settings &cfg = settings();   // safe mode: no place
+  relaySetWeather(cfg.place, cfg.weatherShow);
+}
 static void syncTeams() {
   Team t[MAX_TEAMS];
   const int n = activeTeams(t);
@@ -926,9 +937,14 @@ static void drawNormal() {
   const KeptBoard &kb = eveningOn ? eveningKept : board;
   curBoard = &kb;
 
-  // Phases, then the director (the held-final dwell is read from the tracker's latest update).
+  // Phases, then the director (the held-final dwell is read from the tracker's latest update). The weather cards are
+  // only for the real board (no mock, no evening) and only while the weather is fresh.
   tracker.update(kb, now, ms);
-  const Card card = director.tick(tracker, kb.b.list(), now, ms);
+  relayGetWeather(wx);
+  IdleExtras extras;
+  extras.weather = !mock && wxFresh(wx, now);
+  extras.forecast = extras.weather && wx.days > 0;
+  const Card card = director.tick(tracker, kb.b.list(), now, ms, extras);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
     // A held card restarting (same card) is not logged and resets nothing.
     Con.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(realMs / 1000),
@@ -996,7 +1012,7 @@ static void drawNormal() {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     renderCard(frame, drawn, kb, tracker, alt, now, ms, slotClock.startMs());
   } else {
-    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs());
+    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs(), &wx);
   }
   presentIfChanged();
 }
@@ -1027,6 +1043,7 @@ void setup() {
   for (Team x : picked) Con.printf("%s: last played event \"%s\"\n", teamName(x), player.lastPlayedId(x));
   netBegin();
   relayBegin(picked);
+  syncWeather();
   otaBegin();   // rollback gate + nightly update task
   lastOnlineMs = millis();
   lastPanelRestartMs = millis();
@@ -1043,6 +1060,7 @@ void loop() {
   webctlLoop();
   netLoop();
   syncTeams();
+  syncWeather();
   int otaPct = 0;
   const bool otaBusy = otaUpdating(&otaPct);
   if (otaBusy) {   // download in progress (own task): show the UPDATING screen

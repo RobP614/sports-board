@@ -108,6 +108,7 @@ ApiReply getStatus(ApiPlatform &p, const ApiRequest &, Out o) {
   d["updating"] = s.updating;
   d["time"] = s.time;
   d["ahl"] = s.ahl;
+  d["relay"] = s.relay;
   addBrightness(d["brightness"].to<JsonObject>(), p.brightness());
   size_t n = 0;
   const ZoneInfo *z = zones(n);

@@ -82,3 +82,37 @@ B12 = _digits(7, 12, 5)
 B12[" "] = ["...."] * 12
 B12[":"] = ["..", "..", "##", "##", "..", "..", "..", "..", "##", "##", "..", ".."]
 B12["+"] = ["......", "......", "..##..", "..##..", "..##..", "######", "######", "..##..", "..##..", "..##..", "......", "......"]
+# The degree sign (a 2x2 block at cap height) and '%' for the weather cards.
+B8["*"] = ["##", "##", "..", "..", "..", "..", "..", ".."]
+B8["%"] = ["##...##", "##..##.", "...##..", "...##..", "..##...", "..##...", ".##..##", "##...##"]
+B12["-"] = ["...."] * 5 + ["####"] * 2 + ["...."] * 5
+
+
+# B16: 10x16 digits with 3-px strokes, for one giant value (the temperature).
+def _digit16(segs):
+    w, h, mid, t = 10, 16, 6, 3
+    g = [["."] * w for _ in range(h)]
+
+    def fill(x0, y0, x1, y1):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                g[y][x] = "#"
+    r = w - t
+    if "a" in segs: fill(0, 0, w - 1, t - 1)
+    if "b" in segs: fill(r, 0, w - 1, mid + t - 1)
+    if "c" in segs: fill(r, mid, w - 1, h - 1)
+    if "d" in segs: fill(0, h - t, w - 1, h - 1)
+    if "e" in segs: fill(0, mid, t - 1, h - 1)
+    if "f" in segs: fill(0, 0, t - 1, mid + t - 1)
+    if "g" in segs: fill(0, mid, w - 1, mid + t - 1)
+    if segs == "1":                 # stem, flag and foot
+        fill(3, 0, 5, h - 1)
+        fill(0, 2, 2, 5)
+        fill(0, h - t, 8, h - 1)
+    return ["".join(row) for row in g]
+
+
+B16 = {k: _digit16(v) for k, v in _SEGS.items()}
+B16["1"] = _digit16("1")
+B16[" "] = ["....."] * 16
+B16["-"] = ["....."] * 7 + ["#####"] * 3 + ["....."] * 6

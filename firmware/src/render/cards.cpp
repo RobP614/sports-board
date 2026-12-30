@@ -1,6 +1,7 @@
 #include "cards.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../model/localtime.h"
@@ -140,6 +141,84 @@ void hockeyPeek(Frame &f, Team t, const HockeyState &s, const TeamView &v) {
   }
 }
 
+// ---------------------------------------------------------------- weather (tools/mockups/weather.py, 1:1)
+constexpr int WX_FEELS_MIN_DIFF = 3;   // feels-like shown when at least this far from the temperature
+constexpr int WX_WIND_GAP = 3;         // between "WIND", the speed and "MPH": with the font's space the line is 65 px
+constexpr int FC_ICON_X = 22, FC_HI_R = 48, FC_LO_R = 62;
+
+void drawIcon(Frame &f, WxIcon kind, int x, int y, int scale = 1) {
+  const Icon &icon = WX_ICONS[(int)kind];
+  for (int i = 0; i < icon.count; i++) {
+    const IconPx &p = icon.px[i];
+    f.rect(x + p.x * scale, y + p.y * scale, x + p.x * scale + scale - 1, y + p.y * scale + scale - 1, p.color);
+  }
+}
+
+// The icon at 2x, the temperature in B16 (B12 when wider than 23 px), degree and F in grey when they fit, and one line:
+// page 1 the wind, page 2 the feels-like temperature or the humidity (neither known: page 1 stays).
+void weatherNow(Frame &f, const LocalWx &w, int page) {
+  f.clear();
+  drawIcon(f, wmoKind(w.code, w.day), 1, 1, 2);
+  char temp[8];
+  snprintf(temp, sizeof temp, "%d", w.temp);
+  const bool big = textWidth(temp, FONT_B16, 1, 2) <= 23;
+  const Font &font = big ? FONT_B16 : FONT_B12;
+  const int sp = big ? 2 : 1;
+  int wide = textWidth(temp, font, 1, sp) + 2 + 2 + 1 + 5;
+  const bool unit = wide <= 34;
+  if (!unit) wide = textWidth(temp, font, 1, sp);
+  const int x = drawText(f, temp, 30 + (34 - wide) / 2, 2, COLOR_WHITE, font, 1, sp);   // wide <= 34 for any parsed value
+  if (unit) drawText(f, "*F", x, 2, COLOR_GRAY);
+
+  char line[24] = "";
+  if (page == 1) {
+    if (w.haveFeels && abs(w.feels - w.temp) >= WX_FEELS_MIN_DIFF) snprintf(line, sizeof line, "FEELS %d", w.feels);
+    else if (w.haveRh) snprintf(line, sizeof line, "HUMID %u%%", (unsigned)w.rh);
+  }
+  if (!line[0] && w.haveWind) {
+    char speed[8];
+    snprintf(speed, sizeof speed, "%d", w.wind);
+    const TextPart full[3] = {{"WIND", &FONT_B8, COLOR_WHITE, 0},
+                              {speed, &FONT_B8, COLOR_WHITE, WX_WIND_GAP},
+                              {"MPH", &FONT_B8, COLOR_WHITE, WX_WIND_GAP}};
+    if (textWidth("WIND") + textWidth(speed) + textWidth("MPH") + 2 * WX_WIND_GAP <= FRAME_W - 2) {
+      drawGroup(f, full, 3, 30);
+      return;
+    }
+    snprintf(line, sizeof line, "WIND %d", w.wind);   // three digits
+  }
+  drawTextCentered(f, line[0] ? line : "WIND --", 23, COLOR_WHITE);
+}
+
+// A row per day. Page 1: day, icon, high, low (a wide low pushes the high left, and a high close to the icon drops it).
+// Page 2, when a chance of precipitation is known for any day: the rain icon (snow on a snow day) and the chance.
+void forecast(Frame &f, const LocalWx &w, int page) {
+  f.clear();
+  bool anyPop = false;
+  for (int i = 0; i < w.days; i++) anyPop = anyPop || w.daily[i].pop >= 0;
+  for (int i = 0; i < w.days; i++) {
+    const WxDay &d = w.daily[i];
+    const int y = 1 + i * 11;
+    const WxIcon kind = wmoKind(d.code, true);
+    drawText(f, d.dow, 1, y, COLOR_GRAY);
+    if (page == 1 && anyPop) {
+      char pop[8] = "--";
+      if (d.pop >= 0) snprintf(pop, sizeof pop, "%d%%", d.pop);
+      drawIcon(f, kind == WxIcon::Snow ? WxIcon::Snow : WxIcon::Rain, FC_ICON_X, y - 1);
+      drawTextRight(f, pop, FC_LO_R, y, COLOR_WHITE);
+      continue;
+    }
+    char hi[8] = "--", lo[8] = "--";
+    if (d.haveHi) snprintf(hi, sizeof hi, "%d", d.hi);
+    if (d.haveLo) snprintf(lo, sizeof lo, "%d", d.lo);
+    int hiR = FC_LO_R + 1 - textWidth(lo) - 3;
+    if (hiR > FC_HI_R) hiR = FC_HI_R;
+    if (hiR + 1 - textWidth(hi) >= FC_ICON_X + ICON_W + 1) drawIcon(f, kind, FC_ICON_X, y - 1);
+    drawTextRight(f, hi, hiR, y, COLOR_WHITE);
+    drawTextRight(f, lo, FC_LO_R, y, COLOR_TEAL);
+  }
+}
+
 void hockeyNext(Frame &f, Team t, const HockeyState &s, int64_t now, uint32_t ms, bool today) {
   HkNextLine steps[3];
   int n = 0;
@@ -207,8 +286,26 @@ void SlotClock::update(const Card &c, bool brk, uint32_t nowMs) {
   have_ = true;
 }
 
+WxIcon wmoKind(int code, bool day) {
+  if (code == 0 || code == 1) return day ? WxIcon::Clear : WxIcon::ClearNight;
+  if (code == 2) return day ? WxIcon::Partly : WxIcon::PartlyNight;
+  if (code == 45 || code == 48) return WxIcon::Fog;
+  if (code >= 51 && code <= 57) return WxIcon::Drizzle;
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return WxIcon::Rain;
+  if ((code >= 71 && code <= 77) || code == 85 || code == 86) return WxIcon::Snow;
+  if (code >= 95 && code <= 99) return WxIcon::Thunder;
+  return WxIcon::Cloudy;   // 3 overcast, and anything unknown
+}
+
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms, uint32_t slotStartMs) {
+                uint32_t ms, uint32_t slotStartMs, const LocalWx *wx) {
+  if (c.kind == CardKind::Weather || c.kind == CardKind::Forecast) {
+    const int page = (uint32_t)(ms - slotStartMs) / WX_PAGE_MS % 2;
+    if (!wx || !wx->have) f.clear();
+    else if (c.kind == CardKind::Weather) weatherNow(f, *wx, page);
+    else forecast(f, *wx, page);
+    return;
+  }
   if (c.kind == CardKind::None || (c.kind != CardKind::Clock && !isTeam(c.team))) {
     f.clear();
     return;

@@ -31,6 +31,7 @@ static char pendingArg[280];   // a mock query with six teams and the longest ca
 static TeamList teams;              // guarded by mtx: the picked teams (relaySetTeams)
 static TeamList polledTeams;        // task-private: the list of the last poll; another one polls at once
 static BoardState reply;            // task-private: the reply being parsed (static: about 2.5 KB, off the task stack)
+static WxKeeper weather;            // guarded by mtx
 
 struct Lock {
   Lock() { xSemaphoreTake(mtx, portMAX_DELAY); }
@@ -38,8 +39,10 @@ struct Lock {
 };
 
 // One HTTPS GET. Returns the HTTP status (200 = ok) or a negative HTTPClient error. The body is kept for 200, and
-// for 400 when `keep400` is set (the relay answers an unknown mock name with 400 and the valid names).
-static int fetch(const char *url, bool insecure, String &body, bool keep400 = false) {
+// for 400 when `keep400` is set (the relay answers an unknown mock name with 400 and the valid names). A body over
+// `maxBody` is refused (-101). `timeoutMs` covers connecting and each read.
+static int fetch(const char *url, bool insecure, String &body, bool keep400 = false,
+                 uint32_t timeoutMs = HTTP_TIMEOUT_MS, size_t maxBody = 8192) {
   WdtBlocking blocking(WDT_SLOT_POLL);   // DNS + TLS + HTTP can outlast the 30 s feed interval: supervised instead
   NetworkClientSecure client;
   if (insecure) {
@@ -49,17 +52,20 @@ static int fetch(const char *url, bool insecure, String &body, bool keep400 = fa
   } else {
     client.useBuiltinCACertBundle();   // the Arduino core's embedded Mozilla CA bundle
   }
-  client.setTimeout(HTTP_TIMEOUT_MS / 1000);
+  client.setTimeout(timeoutMs / 1000);
+  if (timeoutMs < HTTP_TIMEOUT_MS) client.setHandshakeTimeout(timeoutMs / 1000);   // else the core's own, 120 s
   HTTPClient http;
-  http.setConnectTimeout(HTTP_TIMEOUT_MS);
-  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setConnectTimeout(timeoutMs);
+  http.setTimeout(timeoutMs);
   http.setReuse(false);
   http.setUserAgent("SportsBoard/" FW_VERSION);
   if (!http.begin(client, url)) return -100;
   int code = http.GET();
   if (code == HTTP_CODE_OK || (keep400 && code == HTTP_CODE_BAD_REQUEST)) {
-    if (http.getSize() > 8192) code = -101;   // six teams are under 4 KB (relay/test/v2.test.ts)
+    // Six teams are under 4 KB (relay/test/v2.test.ts). A reply without a length is checked once it is in.
+    if (http.getSize() > (int)maxBody) code = -101;
     else body = http.getString();
+    if (body.length() > maxBody) code = -101;
   }
   http.end();
   return code;
@@ -154,6 +160,39 @@ static void doPoll() {
   const uint32_t dur = millis() - t0;
   Lock l;
   if (dur > status.longestPollMs) status.longestPollMs = dur;
+}
+
+// The weather for the saved place, when it is due: after the score poll, never in place of one. Its own short timeout;
+// a failure only means asking again in 5 minutes.
+static void doWeather() {
+  int lat, lon;
+  uint32_t generation;
+  {
+    Lock l;
+    bool anyLive = false;
+    for (int i = 0; i < latest.b.n; i++) anyLive = anyLive || latest.b.blocks[i].live();
+    // status.lastOk: only after a good score poll.
+    if (!status.lastOk || !weather.mayFetch(mockActive, anyLive, millis())) return;
+    lat = weather.lat();
+    lon = weather.lon();
+    generation = weather.generation();
+  }
+  LocalReply r;
+  int code;
+  {
+    String body;
+    char url[128];
+    localUrl(url, sizeof url, RELAY_BASE, lat, lon);
+    code = fetch(url, false, body, false, WX_TIMEOUT_MS, WX_BODY_MAX);
+    if (code == HTTP_CODE_OK && !parseLocal(body.c_str(), body.length(), r)) code = -102;
+  }
+  {
+    Lock l;
+    weather.done(generation, code == HTTP_CODE_OK, r, millis());
+  }
+  // The URL holds the coordinates: it is never printed.
+  Con.printf("weather poll %s http=%d heap=%u\n", code == HTTP_CODE_OK ? (r.wx.have ? "ok" : "ok (none)") : "FAIL", code,
+             (unsigned)ESP.getFreeHeap());
 }
 
 static void doMock(const char *query) {
@@ -268,6 +307,9 @@ static void pollTask(void *) {
       if (teams != polledTeams) nextPoll.now();   // also when the list changed while a poll was under way
     }
     if (nextPoll.due(now)) doPoll();
+    // Right after a good poll, and also between polls when it comes due: with no game coming up the score polls are
+    // hours apart, and weather that old leaves the screen.
+    doWeather();
   }
 }
 
@@ -292,6 +334,21 @@ void relaySetTeams(const TeamList &list) {
   Lock l;
   teams = list;
   keepTeams(mockActive ? realLatest : latest, list.t, list.n);   // a mock keeps its own teams
+}
+
+void relaySetWeather(const Place &p, bool show) {
+  Lock l;
+  weather.set(p, show);
+}
+
+void relayGetWeather(LocalWx &out) {
+  Lock l;
+  out = weather.wx();
+}
+
+void relayWeatherStatus(char *out, size_t n, int64_t now) {
+  Lock l;
+  wxStatusLine(out, n, weather, now, millis());
 }
 
 void relayOtaContext(OtaContext &c, bool pollGood, int64_t clock) {

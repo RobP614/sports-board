@@ -5,8 +5,10 @@
 #include <stdint.h>
 
 #include "../model/ahl_pp.h"
+#include "../gen/icons_gen.h"
 #include "../model/director.h"
 #include "../model/event_queue.h"
+#include "../model/local_wx.h"
 #include "../model/phase.h"
 #include "frame.h"
 
@@ -59,8 +61,12 @@ class SlotClock {
   uint32_t start_ = 0;
 };
 
+// The pictogram for a WMO weather code.
+WxIcon wmoKind(int code, bool day);
+
 // Draws card `c`. `now` = epoch seconds (0 = unknown), `ms` = global millis. The status-line and final-line alternations
 // use `ms`, so a held card that restarts every second keeps alternating; the intermission cycle and the post-game hold's
-// final / GAME table alternation run from `slotStartMs` (SlotClock::startMs(); 0 = measure from ms 0).
+// final / GAME table alternation run from `slotStartMs` (SlotClock::startMs(); 0 = measure from ms 0), and so do the
+// two pages of the weather cards, which draw `wx` (nullptr or nothing in it: a blank frame).
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms, uint32_t slotStartMs = 0);
+                uint32_t ms, uint32_t slotStartMs = 0, const LocalWx *wx = nullptr);

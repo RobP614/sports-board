@@ -1,4 +1,4 @@
-/* Sports Board settings page. Plain JavaScript; talks only to the board's own /api. */
+/* Sports Board settings page. Plain JavaScript; talks to the board's own /api, and to the relay for ZIP codes. */
 (function () {
 'use strict';
 
@@ -42,11 +42,11 @@ var S = { settings: null, status: null, timeOffset: 0 };
 var FIELDS = {
   'brightness.day': 'day', 'brightness.night': 'night', 'brightness.dayStart': 'dayStart',
   'brightness.nightStart': 'nightStart', 'brightness.stayBright': 'stayBright', 'clock.tz': 'tz', 'system.name': 'name',
-  'page.theme': 'theme'
+  'page.theme': 'theme', 'place': 'zip', 'weather.show': 'weatherShow'
 };
 var editing = {}, pending = {};   // a control being changed or saved is not overwritten by a refresh
 
-function read(doc, key) { var p = key.split('.'); return (doc[p[0]] || {})[p[1]]; }
+function read(doc, key) { var p = key.split('.'); return p[1] ? (doc[p[0]] || {})[p[1]] : doc[p[0]]; }   // "place" is a whole group
 function fieldOf(key) { return $(FIELDS[key]).closest('.field'); }
 function say(key, text, kind) {
   var f = fieldOf(key), s = f.querySelector('.state');
@@ -56,6 +56,7 @@ function say(key, text, kind) {
 }
 function show(key, v) {
   if (key === 'page.theme') return showTheme(v);   // a group of radios, not one control with a value
+  if (key === 'place') return showPlace(v);
   var el = $(FIELDS[key]);
   if (el.type === 'checkbox') el.checked = !!v;
   else el.value = v;
@@ -73,6 +74,7 @@ function render() {
     show(key, read(S.settings, key));
   });
   $('reset').disabled = false;
+  showSky();
   showTime();
   showBrightness();
   renderTeams();
@@ -218,8 +220,8 @@ Object.keys(LEVELS).forEach(function (level) {
 
 function save(key, value) {
   var p = key.split('.'), body = {}, field = fieldOf(key);
-  body[p[0]] = {};
-  body[p[0]][p[1]] = value;
+  if (p[1]) (body[p[0]] = {})[p[1]] = value;
+  else body[p[0]] = value;
   editing[key] = false;
   pending[key] = (pending[key] || 0) + 1;
   field.classList.add('saving');
@@ -322,6 +324,59 @@ function showAddress(name) {
   $('newAddrLink').textContent = url;
   $('newAddr').hidden = false;
 }
+
+/* ---------- weather and sky ---------- */
+// The board never looks a ZIP code up: this page asks the relay for the town, then saves all of it in one change.
+var lookup = 0;   // goes up when an answer still on its way must no longer be saved
+var NO_PLACE = { zip: '', name: '', lat: 0, lon: 0 };
+function savedZip() { var p = S.settings && S.settings.place; return (p && p.zip) || ''; }
+function showPlace(v) {   // the box; the town under it follows the saved settings even while the box is being typed in
+  $('zip').value = (v && v.zip) || '';
+  $('zipSave').disabled = true;
+}
+function showSky() {
+  var none = !savedZip(), town = $('town');
+  setText(town, none ? '' : S.settings.place.name);   // the relay's words: text, never HTML
+  town.hidden = none;
+  $('zipRemove').hidden = none;
+  $('weatherShow').disabled = none;   // nothing to switch without a ZIP code
+  setText($('weatherHelp'), none ? 'Enter your ZIP code first.' : 'Shows the weather between games.');
+}
+$('zip').addEventListener('input', function () {
+  lookup++;
+  var changed = this.value.trim() !== savedZip();
+  editing.place = changed;
+  $('zipSave').disabled = !changed || !this.value.trim();
+  say('place', '');
+});
+function findPlace() {
+  if ($('zipSave').disabled) return;
+  var zip = $('zip').value.trim(), mine = ++lookup, relay = (S.status && S.status.relay) || '';
+  if (!/^[0-9]{5}$/.test(zip)) return say('place', 'Enter a 5-digit ZIP code.', 'err');
+  editing.place = true;
+  $('zipSave').disabled = true;
+  function failed(text) {
+    if (mine !== lookup) return;
+    $('zipSave').disabled = false;
+    say('place', text || 'Could not look that up. Check your internet and try again.', 'err');
+  }
+  if (!relay) return failed();   // the board's status has not come in yet
+  say('place', 'Looking up...');
+  api('GET', relay + '/v2/place?zip=' + zip).then(function (r) {
+    var d = r.data;
+    if (mine !== lookup) return;   // the box was edited, or the settings reset, while we asked
+    if (r.status === 404) return failed('No town found for that ZIP code.');
+    if (!r.ok || !d || typeof d.name !== 'string' || typeof d.lat !== 'number' || typeof d.lon !== 'number') return failed();
+    save('place', { zip: zip, name: d.name, lat: d.lat, lon: d.lon });
+  }, function () { failed(); });
+}
+$('zipSave').addEventListener('click', findPlace);
+$('zip').addEventListener('keydown', function (e) { if (e.key === 'Enter') findPlace(); });
+$('zipRemove').addEventListener('click', function () {
+  lookup++;
+  save('place', NO_PLACE);
+});
+$('weatherShow').addEventListener('change', function () { save('weather.show', this.checked); });
 
 /* ---------- my teams ---------- */
 var MAX_TEAMS = 6;
@@ -642,6 +697,7 @@ $('resetYes').addEventListener('click', function () {
     var renamed = r.data.system.name !== S.settings.system.name;
     S.settings = r.data;
     editing = {};
+    lookup++;
     Object.keys(FIELDS).forEach(function (k) { say(k, ''); });
     said = null;
     adding = false;

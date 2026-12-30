@@ -146,7 +146,7 @@ void settingsSafeModeEnded() { applyZone(); }
 void settingsPrint() {
   if (healthSafeMode()) Con.println("safe mode: the defaults are in use, not these");
   const auto text = textBuffer();
-  Con.println(text && doc.toJson(text.get(), TEXT_SIZE) ? text.get() : "settings: no memory to print them");
+  Con.println(text && doc.toLog(text.get(), TEXT_SIZE) ? text.get() : "settings: no memory to print them");
 }
 
 void brightnessPreview(int pct) { preview.set(pct, millis()); }

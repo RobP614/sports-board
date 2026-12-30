@@ -56,7 +56,7 @@ Team nextTeam(const TeamList &l, Team t) { return l.n ? l.t[(l.indexOf(t) + 1) %
 
 }  // namespace
 
-int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[MAX_CARDS]) {
+int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card out[MAX_CARDS], IdleExtras x) {
   auto all = [](const TeamView &) { return true; };
   auto byStart = [](const TeamView &v) { return v.start; };
   auto newestFirst = [](const TeamView &v) { return -v.postSince; };
@@ -86,6 +86,8 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
   n = append(out, n, it, collect(p, Phase::Today, byStart, all, it), CardKind::Today, IDLE_TODAY_MS);
   n = append(out, n, it, collect(p, Phase::AtGame, byStart, all, it), CardKind::AtGame, IDLE_ATGAME_MS);
   n = append(out, n, it, collect(p, Phase::Next, byStart, all, it), CardKind::Next, IDLE_NEXT_MS);
+  if (x.weather) out[n++] = {CardKind::Weather, Team::None, IDLE_WEATHER_MS};
+  if (x.forecast) out[n++] = {CardKind::Forecast, Team::None, IDLE_WEATHER_MS};
   out[n].kind = CardKind::Clock;
   out[n].team = clockTeam;
   out[n].dwellMs = n == 0 ? CLOCK_ONLY_MS : IDLE_CLOCK_MS;
@@ -174,7 +176,7 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
   return 1 + nr;
 }
 
-bool cardFits(const Card &c, const PhaseTracker &p) {
+bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x) {
   const Phase ph = p.view(c.team).phase;
   switch (c.kind) {
     case CardKind::Live:
@@ -184,31 +186,33 @@ bool cardFits(const Card &c, const PhaseTracker &p) {
     case CardKind::AtGame: return ph == Phase::AtGame;
     case CardKind::Next: return ph == Phase::Next;
     case CardKind::Clock: return p.teams().n ? p.teams().has(c.team) : c.team == Team::None;
+    case CardKind::Weather: return x.weather && !p.anyLive();
+    case CardKind::Forecast: return x.forecast && !p.anyLive();
     case CardKind::None: break;
   }
   return false;
 }
 
 int Director::buildPlaylist(bool live, const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs,
-                            Card out[MAX_CARDS]) {
+                            Card out[MAX_CARDS], IdleExtras x) {
   if (live) {
     const int n = buildLivePlaylist(p, order, nowMs, othersCursor_, featured_, out);
     if (n > 0) return n;
   }
-  return buildIdlePlaylist(p, now, clockTeam_, out);
+  return buildIdlePlaylist(p, now, clockTeam_, out, x);
 }
 
-const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs) {
+const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs, IdleExtras x) {
   // A hold ends early when a game goes live (live wins; the hold resumes for what is left once nothing is live) or
   // when its window closed sooner than the dwell set at its start (e.g. the clock was set meanwhile).
   const bool holdOver = holding_ && (p.anyLive() || !p.view(cur_.team).held);
   const bool boundary =
-      !started_ || restart_ || holdOver || !cardFits(cur_, p) || (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
+      !started_ || restart_ || holdOver || !cardFits(cur_, p, x) || (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
   if (!boundary) return cur_;
 
   live_ = p.anyLive();
   if (!p.teams().has(clockTeam_)) clockTeam_ = nextTeam(p.teams(), Team::None);   // first card, or the list changed
-  n_ = buildPlaylist(live_, p, order, now, nowMs, list_);
+  n_ = buildPlaylist(live_, p, order, now, nowMs, list_, x);
 
   int next = 0;
   bool wrapped = false;
@@ -230,7 +234,7 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
   // Live break list [F, other]: wrapping to F starts a new cycle, so the next other card comes up.
   if (live_ && started_ && wrapped && n_ == 2 && isBreakOther(list_[1], p)) {
     othersCursor_++;
-    n_ = buildPlaylist(live_, p, order, now, nowMs, list_);
+    n_ = buildPlaylist(live_, p, order, now, nowMs, list_, x);
   }
   const bool onlyClock = n_ == 1 && list_[0].kind == CardKind::Clock;
   if (!live_ && started_ && (wrapped || onlyClock)) {
@@ -250,5 +254,5 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
 
 bool Director::isFeatured(Team t) const {
   if (live_) return t == featured_;
-  return cur_.kind != CardKind::None && cur_.kind != CardKind::Clock && t == cur_.team;
+  return cur_.kind != CardKind::None && cur_.kind != CardKind::Clock && isTeam(t) && t == cur_.team;
 }

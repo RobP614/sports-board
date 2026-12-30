@@ -78,6 +78,23 @@
     </div>
   </section>
 
+  <section aria-labelledby="skyHead">
+    <h2 id="skyHead">Weather and sky</h2>
+    <div class="field" data-key="place">
+      <label for="zip">ZIP code</label>
+      <div class="row wrap"><input id="zip" type="text" inputmode="numeric" maxlength="5" autocomplete="postal-code" enterkeyhint="done" disabled><button id="zipSave" class="btn" type="button" disabled>Save</button></div>
+      <p id="town" class="now town" hidden></p>
+      <button id="zipRemove" class="btn wide" type="button" hidden>Remove</button>
+      <p class="state" role="status"></p>
+    </div>
+    <div class="field" data-key="weather.show">
+      <label class="switch" for="weatherShow"><span class="grow">Weather</span><input id="weatherShow" type="checkbox" disabled><span class="track" aria-hidden="true"></span></label>
+      <p id="weatherHelp" class="help">Enter your ZIP code first.</p>
+      <p class="state" role="status"></p>
+    </div>
+    <p class="help credit"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
+  </section>
+
   <section aria-labelledby="clockHead">
     <h2 id="clockHead">Clock</h2>
     <div class="field" data-key="clock.tz">
@@ -116,10 +133,10 @@
       <p id="updateMsg" class="state" role="status"></p>
     </div>
     <div class="field">
-      <p class="help">Puts brightness, time zone, page colors and board name back to how they were when new, and removes all your teams.</p>
+      <p class="help">Puts brightness, time zone, page colors and board name back to how they were when new, and removes all your teams and your ZIP code.</p>
       <button id="reset" class="btn danger wide" type="button" disabled>Reset settings</button>
       <div id="confirm" hidden>
-        <p><b>Are you sure? This also removes all your teams.</b></p>
+        <p><b>Are you sure? This also removes all your teams and your ZIP code.</b></p>
         <div class="row"><button id="resetYes" class="btn danger solid grow" type="button">Yes, reset</button><button id="resetNo" class="btn grow" type="button">Cancel</button></div>
       </div>
       <p id="resetMsg" class="state" role="status"></p>

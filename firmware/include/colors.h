@@ -20,6 +20,7 @@ constexpr uint32_t COLOR_AMBER  = rgb(255, 130, 0);
 constexpr uint32_t COLOR_GRAY   = rgb(150, 150, 150);
 constexpr uint32_t COLOR_DGRAY  = rgb(45, 45, 45);
 constexpr uint32_t COLOR_GREEN  = rgb(0, 200, 60);
+constexpr uint32_t COLOR_TEAL   = rgb(0, 170, 200);   // weather: low temperatures, rain
 constexpr uint32_t COLOR_BROWN  = rgb(190, 85, 15);   // football
 constexpr uint32_t COLOR_DBLUE  = rgb(0, 28, 110);
 constexpr uint32_t COLOR_DRED   = rgb(100, 6, 18);

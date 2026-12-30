@@ -63,7 +63,8 @@ The sister project ShackBoard already has the feeds, icons, screens and sun/moon
 - The board's log never prints the ZIP, the town or the coordinates.
 
 ### Board: fetching
-In the poll task, right after a good score poll, never in place of one. Only when a place is set, `weather.show` is on,
+In the poll task, right after a good score poll, never in place of one; also between score polls when it comes due (they
+can be hours apart with no game near). Only while the last score poll was good, and when a place is set, `weather.show` is on,
 no mock is shown, no team is live, and it is due: at once for a new place or when switched on, else after `poll` seconds
 (kept within 300-3600); 5 min after a failure. Own timeout 4 s. A failure never touches the score polling, its status or
 the update rollback gate. The place changing or weather being switched off drops the kept weather at once.

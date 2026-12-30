@@ -1,5 +1,6 @@
 #include "settings.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -31,6 +32,7 @@ const char MSG_ZONE[] = "Pick a time zone from the list.";
 const char MSG_NAME[] = "Use 1 to 24 letters, numbers and dashes. A dash cannot be first or last.";
 const char MSG_READ[] = "The board could not read that change.";
 const char MSG_THEME[] = "Pick page colors from the list.";
+const char MSG_ZIP[] = "Enter a 5-digit ZIP code.";
 // The page's mock (firmware/webdev/mock-api.js) has the same texts.
 const char MSG_MANY[] = "The board can follow up to 6 teams.";
 const char MSG_TWICE[] = "That team is on the list twice.";
@@ -47,6 +49,7 @@ const Row ROWS[] = {
     {"clock", "tz", Type::Zone, 0, 0, &Settings::zone, nullptr, nullptr, nullptr, MSG_ZONE},
     {"system", "name", Type::Name, 0, 0, nullptr, nullptr, nullptr, &Settings::name, MSG_NAME},
     {"page", "theme", Type::Name, 0, 0, nullptr, nullptr, nullptr, &Settings::theme, MSG_THEME},
+    {"weather", "show", Type::Flag, 0, 0, nullptr, nullptr, &Settings::weatherShow, nullptr, MSG_FLAG},
 };
 
 // A JSON string without embedded NULs, else nullptr.
@@ -132,6 +135,44 @@ void writeRow(const Row &r, const Settings &s, JsonObject section) {
 JsonObject sectionOf(JsonDocument &doc, const char *name) {
   JsonObject o = doc[name].as<JsonObject>();
   return o.isNull() ? doc[name].to<JsonObject>() : o;   // to<> replaces a value of the wrong kind
+}
+
+// ------------------------------------------------------------------ place
+// Degrees within +-max, as hundredths.
+bool readDegrees(JsonVariantConst v, double max, int16_t &out) {
+  if (v.is<bool>() || !v.is<double>()) return false;
+  const double d = v.as<double>();
+  if (!(d >= -max && d <= max)) return false;
+  out = (int16_t)lround(d * 100);
+  return true;
+}
+
+// The whole group or nothing: all four keys, valid. With zip "" the other three do not matter: they are the defaults.
+bool readPlace(JsonVariantConst v, Place &out) {
+  const char *zip = cleanString(v["zip"]);
+  if (!zip || v["name"].isUnbound() || v["lat"].isUnbound() || v["lon"].isUnbound()) return false;
+  Place p;
+  if (zip[0]) {
+    if (strlen(zip) != 5 || strspn(zip, "0123456789") != 5) return false;
+    const char *name = cleanString(v["name"]);
+    const size_t n = name ? strlen(name) : 0;
+    if (n == 0 || n >= sizeof p.name) return false;
+    for (size_t i = 0; i < n; i++)
+      if (name[i] < ' ' || name[i] > '~') return false;   // printable ASCII (a high byte is negative or above '~')
+    if (!readDegrees(v["lat"], 90, p.lat) || !readDegrees(v["lon"], 180, p.lon)) return false;
+    memcpy(p.zip, zip, sizeof p.zip);
+    memcpy(p.name, name, n + 1);
+  }
+  out = p;
+  return true;
+}
+
+// The four keys in their stored form (a pointer, so the texts are copied).
+void writePlace(const Place &p, JsonObject o) {
+  o["zip"] = (const char *)p.zip;
+  o["name"] = (const char *)p.name;
+  o["lat"] = p.lat / 100.0;
+  o["lon"] = p.lon / 100.0;
 }
 
 void merge(JsonObject dst, JsonObjectConst src) {
@@ -230,6 +271,7 @@ void SettingsDoc::reset() {
   doc_["v"] = VERSION;
   s_ = Settings();
   for (const Row &r : ROWS) writeRow(r, s_, sectionOf(doc_, r.section));
+  writePlace(s_.place, sectionOf(doc_, "place"));
   storeTeams(doc_, JsonVariantConst());
 }
 
@@ -237,6 +279,7 @@ void SettingsDoc::adopt(JsonDocument &in, const Settings &s) {
   if (in.overflowed() || measureJson(in) > SETTINGS_JSON_MAX) {   // keep what this version knows, drop the rest
     reset();
     for (const Row &r : ROWS) writeRow(r, s, sectionOf(doc_, r.section));
+    writePlace(s.place, sectionOf(doc_, "place"));
     JsonArray out = doc_["teams"]["list"];
     for (JsonVariantConst e : in["teams"]["list"].as<JsonArrayConst>()) {
       JsonObject o = out.add<JsonObject>();
@@ -274,6 +317,8 @@ bool SettingsDoc::load(const char *json, size_t len) {
     readRow(r, in[r.section][r.key], s);   // a missing or bad value leaves the default
     writeRow(r, s, sectionOf(in, r.section));
   }
+  readPlace(in["place"], s.place);   // a damaged one stays none
+  writePlace(s.place, sectionOf(in, "place"));
   storeTeams(in, in["teams"]["list"]);
   readTeams(in["teams"]["list"], s);
   adopt(in, s);
@@ -302,6 +347,13 @@ bool SettingsDoc::patch(const char *json, size_t len, SettingsError &err, bool m
     }
     writeRow(r, s, next[r.section]);   // the stored form (a lowered name)
   }
+  // The place is held to its rule by what the patch itself says: merged with the saved one, half a place would pass.
+  const JsonVariantConst place = in["place"];
+  if (!readPlace(place.isUnbound() ? JsonVariantConst(next["place"]) : place, s.place)) {
+    setError(err, "place", "zip", MSG_ZIP);
+    return false;
+  }
+  writePlace(s.place, sectionOf(next, "place"));
   // Only a patch that names the list is held to its rules; otherwise the saved one stays as it is.
   const JsonVariantConst teams = in["teams"];
   if (!teams.isUnbound() && (!teams.is<JsonObjectConst>() || !teams["list"].isUnbound())) {
@@ -326,6 +378,14 @@ size_t SettingsDoc::toJson(char *out, size_t n) const {
   const size_t len = measureJson(doc_);
   if (!out || len + 1 > n) return 0;
   return serializeJson(doc_, out, n);
+}
+
+size_t SettingsDoc::toLog(char *out, size_t n) const {
+  JsonDocument d(doc_);
+  d["place"] = s_.place.zip[0] ? "set" : "none";
+  const size_t len = measureJson(d);
+  if (d.overflowed() || !out || len + 1 > n) return 0;
+  return serializeJson(d, out, n);
 }
 
 ApplyResult settingsSave(SettingsDoc &running, const SettingsDoc &next, SettingsStore &store) {

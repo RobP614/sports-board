@@ -1,7 +1,7 @@
 """Generate src/gen/fonts_gen.h/.cpp from tools/mockups/font_big.py (B8, B12) and fonts.py (F5).
 
 Run:  python firmware/tools/gen_fonts.py
-Glyph rows are bitmasks, MSB = leftmost pixel (width <= 8). Glyphs are sorted by character.
+Glyph rows are 16-bit masks, MSB = leftmost pixel (width <= 16). Glyphs are sorted by character.
 """
 import os
 import sys
@@ -10,12 +10,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MOCKUPS = os.path.normpath(os.path.join(HERE, "..", "..", "tools", "mockups"))
 sys.path.insert(0, MOCKUPS)
 
-from font_big import B8, B12  # noqa: E402
+from font_big import B8, B12, B16  # noqa: E402
 from fonts import F5  # noqa: E402
 
 OUT = os.path.normpath(os.path.join(HERE, "..", "src", "gen"))
-MAX_H = 12
-FONTS = [("B8", B8), ("B12", B12), ("F5", F5)]
+MAX_H = 16
+FONTS = [("B8", B8), ("B12", B12), ("B16", B16), ("F5", F5)]
 
 
 def c_char(ch):
@@ -28,14 +28,14 @@ def c_char(ch):
 
 def glyph_rows(g, name, ch):
     w = len(g[0])
-    assert w <= 8, (name, ch)
+    assert w <= 16, (name, ch)
     assert all(len(r) == w for r in g), (name, ch)
     rows = []
     for r in g:
         v = 0
         for i, b in enumerate(r):
             if b == "#":
-                v |= 0x80 >> i
+                v |= 0x8000 >> i
         rows.append(v)
     return w, rows
 
@@ -51,7 +51,7 @@ def main():
         "struct Glyph {",
         "  char ch;",
         "  uint8_t width;",
-        f"  uint8_t rows[{MAX_H}];",
+        f"  uint16_t rows[{MAX_H}];",
         "};",
         "",
         "// Glyphs are sorted by `ch`.",
@@ -72,7 +72,7 @@ def main():
             assert len(g) == height, (name, ch)
             w, rows = glyph_rows(g, name, ch)
             rows += [0] * (MAX_H - len(rows))
-            c.append(f"  {{{c_char(ch)}, {w}, {{" + ",".join(f"0x{v:02X}" for v in rows) + "}},")
+            c.append(f"  {{{c_char(ch)}, {w}, {{" + ",".join(f"0x{v:04X}" for v in rows) + "}},")
         c.append("};")
         c.append(f"const Font FONT_{name} = {{GLYPHS_{name}, sizeof(GLYPHS_{name}) / sizeof(GLYPHS_{name}[0]), {height}}};")
         c.append("")

@@ -4,7 +4,10 @@
 //
 //   {"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},
 //    "clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},
-//    "page":{"theme":"black-orange"},"teams":{"list":[{"id":"nhl.chi","on":true}]}}
+//    "page":{"theme":"black-orange"},"weather":{"show":true},
+//    "place":{"zip":"10001","name":"New York, NY","lat":40.71,"lon":-74.01},"teams":{"list":[{"id":"nhl.chi","on":true}]}}
+//
+// "place" (the weather's ZIP code) changes only as a whole, all four keys at once; zip "" = none.
 //
 // teams.list is the picked teams in priority order, at most MAX_TEAMS. An id this version does not know (saved by a newer
 // one, before a rollback) stays in the document in its place and is never shown.
@@ -19,6 +22,14 @@ struct TeamPick {
   bool on = true;
 };
 
+// Where the weather is for: a 5-digit US ZIP code, the town the settings page found for it, and where that is, in
+// hundredths of a degree. zip "" = no place, and then the rest is empty too. Never printed to the board's log.
+struct Place {
+  char zip[6] = "";
+  char name[41] = "";
+  int16_t lat = 0, lon = 0;
+};
+
 struct Settings {
   uint8_t dayPct = 90, nightPct = 33;                  // 10..100, percent of BRIGHTNESS_CAP
   uint16_t dayStartMin = 420, nightStartMin = 1320;    // minutes after local midnight
@@ -26,6 +37,8 @@ struct Settings {
   uint8_t zone = 0;                                    // index into zones()
   char name[25] = "sports-board";                      // http://<name>.local
   char theme[25] = "black-orange";                     // the settings page's colors; the page knows the list
+  bool weatherShow = true;                             // weather.show: the weather cards between games
+  Place place;
   TeamPick teams[MAX_TEAMS];                           // the saved list's teams this version knows, in its order
   uint8_t teamCount = 0;
   TeamList active;                                     // those of them that are switched on
@@ -56,6 +69,8 @@ class SettingsDoc {
   void reset();
   // The whole document, NUL-terminated. Returns its length, 0 if `n` is too small.
   size_t toJson(char *out, size_t n) const;
+  // The same for the board's log: "place" only says "set" or "none".
+  size_t toLog(char *out, size_t n) const;
   const Settings &get() const { return s_; }
 
  private:

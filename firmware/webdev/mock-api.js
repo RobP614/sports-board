@@ -6,14 +6,17 @@
    ?mock=full      six teams
    ?mock=locked    the Amerks not offered (Bills and Sabres)
    ?mock=unknown   a saved team this version does not know
+   It also pretends to be the relay's ZIP lookup: 10001 is found, 00000 does not answer, any other (99999) is unknown.
    In the console, mockBoard.offline = true or false unplugs and replugs it. mockBoard.game = true is a game in
-   progress, mockBoard.manual = true is + / - on the test page, mockBoard.noClock = true a board without the time. */
+   progress, mockBoard.manual = true is + / - on the test page, mockBoard.noClock = true a board without the time,
+   mockBoard.lookupMs a slower lookup. */
 (function () {
 'use strict';
 var mode = new URLSearchParams(location.search).get('mock');
-var board = window.mockBoard = { offline: false, game: false, manual: false, noClock: false, log: [],
+var board = window.mockBoard = { offline: false, game: false, manual: false, noClock: false, log: [], lookups: [], lookupMs: 80,
   ahl: mode !== 'locked' && mode !== 'empty' };
 var realFetch = window.fetch.bind(window);
+var RELAY = 'https://relay.invalid';   // never reached: the lookup is answered here
 var knownIds = [];   // from the same list the page reads
 var catalog = realFetch('../data/teams.json').then(function (r) { return r.json(); })
   .then(function (list) { knownIds = list.map(function (t) { return t.id; }); })
@@ -36,10 +39,20 @@ var ZONES = [
   { id: 'America/Los_Angeles', label: 'Pacific' }, { id: 'America/Anchorage', label: 'Alaska' },
   { id: 'Pacific/Honolulu', label: 'Hawaii' }
 ];
+function noPlace() { return { zip: '', name: '', lat: 0, lon: 0 }; }
+// "place" changes only as a whole, as the board holds it (model/settings.cpp). null = refused.
+function placeOf(p) {
+  if (!p || typeof p !== 'object' || typeof p.zip !== 'string' || p.name === undefined || p.lat === undefined || p.lon === undefined) return null;
+  if (!p.zip) return noPlace();
+  function degrees(v, max) { return typeof v === 'number' && v >= -max && v <= max; }
+  if (!/^[0-9]{5}$/.test(p.zip) || typeof p.name !== 'string' || !/^[ -~]{1,40}$/.test(p.name) ||
+      !degrees(p.lat, 90) || !degrees(p.lon, 180)) return null;
+  return { zip: p.zip, name: p.name, lat: Math.round(p.lat * 100) / 100, lon: Math.round(p.lon * 100) / 100 };
+}
 function defaults() {
   return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
     clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, page: { theme: 'black-orange' },
-    teams: { list: [] } };
+    weather: { show: true }, place: noPlace(), teams: { list: [] } };
 }
 var settings = defaults();
 settings.teams.list = (STARTS[mode] || ['ahl.roc', 'nfl.buf', 'nhl.buf']).map(function (id) { return { id: id, on: true }; });
@@ -54,6 +67,7 @@ var RULES = {
   'brightness.dayStart': [time, 'Use a time like 7:00 AM.'],
   'brightness.nightStart': [time, 'Use a time like 10:00 PM.'],
   'brightness.stayBright': [function (v) { return typeof v === 'boolean'; }, 'This must be on or off.'],
+  'weather.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'clock.tz': [function (v) { return ZONES.some(function (z) { return z.id === v; }); }, 'Pick a time zone from the list.'],
   'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
     'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.'],
@@ -81,6 +95,12 @@ function patch(body) {
   var next = JSON.parse(JSON.stringify(settings)), bad = null;
   Object.keys(body).forEach(function (sec) {
     var part = body[sec];
+    if (sec === 'place') {
+      var place = placeOf(part);
+      if (place && mode !== 'refuse') next.place = place;
+      else if (!bad) bad = { key: 'place.zip', error: place ? 'The board refused this change (mock).' : 'Enter a 5-digit ZIP code.' };
+      return;
+    }
     if (sec === 'teams' && (!part || typeof part !== 'object' || Array.isArray(part))) {
       if (!bad) bad = { key: 'teams.list', error: UNREADABLE };
       return;
@@ -210,13 +230,26 @@ function handle(method, path, opt) {
       return reply(200, brightness());
     case 'POST /api/update-check': return reply(202, {});
     case 'GET /api/status': return reply(200, { version: '0.1.0', channel: 'beta', name: settings.system.name, ip: '192.168.100.100',
-      rssi: -58, uptimeS: 93784 + Math.round((Date.now() - t0) / 1000), safeMode: false, updating: false,
+      rssi: -58, uptimeS: 93784 + Math.round((Date.now() - t0) / 1000), safeMode: false, updating: false, relay: RELAY,
       time: board.noClock ? 0 : Math.floor(Date.now() / 1000), zones: ZONES, brightness: brightness(), ahl: board.ahl });
     case 'GET /api/frame': return reply(200, frame());
   }
   return reply(404, { error: 'Not found.' });
 }
+// The relay's GET /v2/place.
+function lookUp(url) {
+  var zip = url.slice(url.indexOf('zip=') + 4);
+  board.lookups.push(zip);
+  return new Promise(function (resolve, reject) {
+    setTimeout(function () {
+      if (zip === '00000') return reject(new TypeError('Failed to fetch'));
+      if (zip === '10001') return resolve(reply(200, { v: 1, zip: zip, name: 'New York, NY', lat: 40.71, lon: -74.01 }));
+      resolve(reply(404, { error: 'No town found for that ZIP code.' }));
+    }, board.lookupMs);
+  });
+}
 window.fetch = function (path, opt) {
+  if (String(path).indexOf(RELAY + '/v2/place?') === 0) return lookUp(String(path));
   var teams = String(path) === '/teams.json';   // the board serves it at the root; here it is in data/
   if (!teams && String(path).indexOf('/api/') !== 0) return realFetch(path, opt);
   opt = opt || {};

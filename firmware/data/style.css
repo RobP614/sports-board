@@ -64,6 +64,9 @@ input[type=range]{flex:1;min-width:0;height:52px;accent-color:var(--fill);margin
 .switch input:checked+.track{background:var(--fill);border-color:var(--fill)}
 .switch input:checked+.track::after{left:33px;background:var(--knob)}
 .switch input:focus-visible+.track{outline:3px solid #fff;outline-offset:2px}
+.switch input:disabled+.track{opacity:.4}
+.town{margin:10px 2px 8px;overflow-wrap:anywhere}
+.credit a{display:inline-block;min-height:44px;padding:10px 0;color:var(--btn)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 12px}
 .kv dt{color:var(--dim)}.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .newaddr{margin:8px 0 0}

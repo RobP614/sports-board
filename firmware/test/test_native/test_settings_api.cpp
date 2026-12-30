@@ -171,6 +171,7 @@ static void test_api_status() {
   p.st.updating = true;
   p.st.time = 1796605200;
   p.st.ahl = true;
+  p.st.relay = "https://relay.example.workers.dev";
   const Reply r = call(p, "GET", "/api/status", "", "");
   TEST_ASSERT_EQUAL(200, r.status);
   JsonDocument d = parse(r);
@@ -184,6 +185,7 @@ static void test_api_status() {
   TEST_ASSERT_TRUE(d["updating"].is<bool>() && d["updating"].as<bool>());
   TEST_ASSERT_EQUAL_INT64(1796605200, d["time"].as<int64_t>());
   TEST_ASSERT_TRUE(d["ahl"].is<bool>() && d["ahl"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("https://relay.example.workers.dev", d["relay"]);
   size_t n = 0;
   const ZoneInfo *z = zones(n);
   TEST_ASSERT_EQUAL_UINT(n, d["zones"].size());

@@ -20,7 +20,7 @@ size_t settingsJson(char *out, size_t n);
 ApplyResult settingsPatch(const char *json, size_t len, SettingsError &err);
 ApplyResult settingsReset();                // back to the defaults
 void settingsSafeModeEnded();               // the saved settings count again
-void settingsPrint();                       // serial / web `C`
+void settingsPrint();                       // serial / web `C` (without the place: it is never logged)
 
 void brightnessPreview(int pct);            // the panel shows this level for 5 s after the last call
 bool brightnessPreviewActive(uint32_t nowMs, uint8_t &level);

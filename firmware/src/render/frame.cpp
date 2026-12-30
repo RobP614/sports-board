@@ -66,9 +66,9 @@ int drawText(Frame &f, const char *s, int x, int y, uint32_t color, const Font &
     const Glyph *g = findGlyph(font, *s);
     if (!g) continue;
     for (int gy = 0; gy < font.height; gy++) {
-      const uint8_t row = g->rows[gy];
+      const uint16_t row = g->rows[gy];
       for (int gx = 0; gx < g->width; gx++) {
-        if (row & (0x80 >> gx))
+        if (row & (0x8000 >> gx))
           f.rect(x + gx * scale, y + gy * scale, x + gx * scale + scale - 1, y + gy * scale + scale - 1,
                  color);
       }

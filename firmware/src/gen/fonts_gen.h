@@ -7,7 +7,7 @@
 struct Glyph {
   char ch;
   uint8_t width;
-  uint8_t rows[12];
+  uint16_t rows[16];
 };
 
 // Glyphs are sorted by `ch`.
@@ -19,4 +19,5 @@ struct Font {
 
 extern const Font FONT_B8;   // height 8
 extern const Font FONT_B12;   // height 12
+extern const Font FONT_B16;   // height 16
 extern const Font FONT_F5;   // height 7

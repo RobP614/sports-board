@@ -244,12 +244,22 @@ Time B12 white + B8 yellow AM/PM, bottom y29. Every other team: `GO <NAME>` cent
 
 **System:** WiFi setup `JOIN WIFI` / `SPORTS-` / `BOARD`; safe mode `SPORTS` / tri-color divider / `BOARD`; splash, NO INTERNET, UPDATING as Bills.
 
+**Weather now** (`weather_*`; idle only, 8.2): icon at 2x at the left, temperature in B16 (B12 when wider than 23 px),
+degree mark and a GRAY `F` when they fit. Bottom line, two pages of 4 s: page 1 `WIND 14 MPH` (word gaps 3 px so it fits
+64 px; `WIND 100` when still too wide, `WIND --` unknown), page 2 `FEELS 17` when 3 or more from the temperature, else
+`HUMID 71%`; with that unknown too, page 1 stays.
+
+**Next 3 days** (`forecast*`): one row per day: day GRAY, icon, high WHITE, low TEAL (a wide low moves the high left; the
+icon is left out if it would touch). Page 2 (4 s): rain icon (snow on a snow day) and the chance in WHITE, `--` unknown.
+No chance known for any day: one page. Pages are timed from the card's slot start, so page 1 comes first. Icons:
+`firmware/tools/gen_icons.py`; mockups `tools/mockups/weather.py`.
+
 **Address** (`sys_address*`): title bar `SETUP AT`, then the board's IP in YELLOW split after its second dot (`192.168.` at y12,
 the rest at y22); `NO WIFI` (y17) without an address. When it shows: 9.
 
 ## 6. Colors
 Bills palette unchanged: BLUE 0,72,235 · RED 235,20,45 · WHITE 235,235,235 · YELLOW 255,205,0 · AMBER 255,130,0 · GRAY 150,150,150 ·
-DGRAY 45,45,45 · GREEN 0,200,60 · BROWN 190,85,15. New: **SGOLD 255,180,0**, **SNAVY 0,45,200**. Opponent bars from the relay's
+DGRAY 45,45,45 · GREEN 0,200,60 · BROWN 190,85,15 · TEAL 0,170,200 (forecast lows). New: **SGOLD 255,180,0**, **SNAVY 0,45,200**. Opponent bars from the relay's
 static tables (LED-tuned hex); header bars drawn at 35%; abbreviations full-brightness white. No logos.
 
 ## 7. Relay contract — `GET /board`
@@ -522,11 +532,15 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 | 2 | `TODAY` cards, soonest first | 15 s each | Bills = GAME DAY screen (split `BILLS` header, 5.5); hockey = next card in game-day form |
 | 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
-| 5 | Clock card | 10 s | slogan goes through the picked teams in order, one per cycle; if it is the only card, every 60 s. No teams: the `clock_none` card, always |
+| 5 | Weather now | 8 s | 5.5; only with a place set, `weather.show` on and weather at most 2 h old |
+| 6 | Next 3 days | 8 s | as 5, when the reply has days |
+| 7 | Clock card | 10 s | slogan goes through the picked teams in order, one per cycle; if it is the only card, every 60 s. No teams: the `clock_none` card, always |
 - Equal times keep the list's order.
 - A team with a `FINAL` card shows no next card until 06:00.
+- Weather cards show between games only: never while a team is `LIVE`, in a held final, in the pre-game focus, during
+  mocks, the scripted evening or demo. A game going live, or the weather turning too old, ends the card at once.
 - **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each).
-- Typical quiet in-season day: 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
+- Typical quiet in-season day (without weather, which adds 16 s): 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
 - Deliberate departures from the Bills board, forced by sharing the screen: Bills next card 12 s (not 20 s); Bills GAME DAY shares the rotation until 30 min before kickoff.
 
 ### 8.3 Live playlist — featured + peeks
@@ -660,11 +674,12 @@ Default settings, Eastern time.
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
   defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
   change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the
-  teams, which stay the saved ones**, and leaves the saved document alone. Serial / web `C` prints it.
+  teams, which stay the saved ones**, and leaves the saved document alone. Serial / web `C` prints it, with the place
+  shown only as `set` or `none`.
 - **Teams** (`teams.list`): up to 6 `{"id","on"}` in priority order, ids from `catalog/teams.json`. The board follows the
   entries that are on. A change sends the whole list, which replaces the saved one. A new board has an empty list. When
   loading, an entry without a usable id (text, 1-15 characters), a repeat and everything past the sixth are dropped, and a
@@ -673,6 +688,19 @@ Default settings, Eastern time.
   changed) with: `The board can follow up to 6 teams.`, `That team is on the list twice.`, `The board does not know that
   team.` (an unknown id that is not saved already), `The Rochester Americans are not offered on this board.` (locked, and
   not saved already), or `The board could not read that change.` (not a list of `{"id","on"}`; `on` may be left out = on).
+- **Place** (`place`, default none: `zip` and `name` `""`, `lat` and `lon` 0) changes only as a whole: a change that names it
+  carries all four keys, else it is refused (400, `key` = `place.zip`, `Enter a 5-digit ZIP code.`). `zip` is `""` (no
+  place; the other three are then stored as their defaults) or 5 digits; `name` 1-40 printable ASCII characters; `lat`
+  -90..90 and `lon` -180..180, kept to 2 decimals. A damaged saved `place` loads as none. Reset removes it; safe mode
+  has none. `weather.show` (default on) switches the weather cards.
+- **Weather** (`model/local_wx.*`): the poll task asks the relay `GET /v2/local?lat=..&lon=..` right after a good score
+  poll, and between polls when it comes due (score polls can be hours apart); never in place of a score poll. Only with a
+  place, `weather.show` on, no mock and no live team. Due at once for a new place or when switched on, else after the
+  reply's `poll` seconds (kept within 300-3600, default 900); 5 min after a failure. 4 s timeout, reply at most 2 KB. A
+  failure never touches the score polling, its status or the update rollback gate. A changed place or the switch going off
+  drops the kept weather at once. `wx: null`, a reply without `t` or `code`, or weather older than 2 h shows nothing
+  (it needs a clock). The board never looks a ZIP up, and its log never holds the ZIP, the town or the coordinates.
+  Serial / web `s` adds one line, such as `weather: 28F code=73 age=120s next=780s`, or why there is none.
 - **Amerks unlock:** NVS `bb`/`ahl`, outside the settings, so Reset keeps it. Set by the upgrade below or by the USB-only
   serial command `Y` (which also locks again; a saved Amerks entry stays and is still followed). The AHL feed is for the
   owner's household only (§4): a board to be given away is fully erased before its last flash.
@@ -695,7 +723,11 @@ Default settings, Eastern time.
   same in every theme. The phone remembers the last colors shown, so a reload does not flash the default.
 - **Settings page:** `http://<name>.local` (LAN only, no login): live picture, day / night brightness and start times,
   **My teams** (add, order, switch off, remove), stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
-  board name, version / address / signal / uptime, page colors, check for update, reset to defaults (which also removes the teams). Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
+  board name, version / address / signal / uptime, page colors, check for update, reset to defaults (which also removes the teams
+  and the ZIP code). **Weather and sky** (between Brightness and Clock): `ZIP code` box with `Save`, the town found,
+  `Remove`, the switch `Weather` (off limits without a ZIP: `Enter your ZIP code first.`) and the linked credit
+  `Weather data by Open-Meteo.com`. The page looks the ZIP up at the relay (`GET <relay>/v2/place?zip=`) and saves the whole
+  place in one change; an answer that arrives after the box was edited is dropped. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
 - **Settings API** (`model/settings_api.h`):
 
@@ -707,7 +739,7 @@ Default settings, Eastern time.
   | `POST /api/brightness-preview` `{"pct":40}` | 204; 400 |
   | `POST /api/brightness-hold` `{"use":"day"\|"night"\|"schedule"}` | 200 the brightness object; 400; 409 clock unknown |
   | `POST /api/update-check` | 202; same guards as `u` |
-  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones`, `brightness`, `ahl` (bool: the Amerks are offered) |
+  | `GET /api/status` | `version`, `channel`, `name`, `ip`, `rssi`, `uptimeS`, `safeMode`, `updating`, `time`, `zones`, `brightness`, `ahl` (bool: the Amerks are offered), `relay` (the relay's base address) |
   | `GET /api/frame` | 4096 bytes, the last frame shown: 64x32 RGB565 little-endian |
 
   The brightness object is `{"use":"day","pct":90,"why":"game","until":0}`: `use` = `day` | `night`, `why` =

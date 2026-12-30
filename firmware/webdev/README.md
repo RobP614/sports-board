@@ -27,3 +27,7 @@ In the browser console, `mockBoard.offline = true` unplugs the mock and `false` 
 lists what the page sent. `mockBoard.game = true` puts a game on, `mockBoard.manual = true` acts as if `+` / `-` were
 used on the test page, `mockBoard.noClock = true` is a board that does not know the time yet, `mockBoard.ahl` says
 whether the Amerks are offered. The picture is a mock clock card; a real board sends its own.
+
+The mock also answers the relay's ZIP code lookup (`/v2/place`): `10001` is found (New York, NY), `00000` does not
+answer (as without internet), and any other code, such as `99999`, is unknown. `mockBoard.lookupMs` makes the lookup
+slower and `mockBoard.lookups` lists the codes asked for.

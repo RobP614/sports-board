@@ -107,6 +107,7 @@ class BoardApi : public ApiPlatform {
     ApiStatus s;
     s.version = FW_VERSION;
     s.channel = BB_CHANNEL;
+    s.relay = RELAY_BASE;
     s.name = settings().name;
     s.ip = ip_;
     s.rssi = WiFi.RSSI();

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "model/board_merge.h"
+#include "model/local_wx.h"
 #include "model/ota_policy.h"
 
 struct RelayStatus {
@@ -22,6 +23,12 @@ struct RelayStatus {
 void relayBegin(const TeamList &list);   // starts polling for these teams
 // The picked teams changed (or their order): data of teams that left is dropped, the others keep theirs, and the new list is polled at once.
 void relaySetTeams(const TeamList &list);
+// The weather's settings: the saved place and weather.show. Another place or switching off drops the kept weather at
+// once; another place or switching on is fetched at once. Asked for in the poll task, only while no game is live and no
+// mock is shown; a failure never touches the score polling.
+void relaySetWeather(const Place &p, bool show);
+void relayGetWeather(LocalWx &out);                    // have = false: none
+void relayWeatherStatus(char *out, size_t n, int64_t now);   // the `s` line; no ZIP, town or coordinates
 // Copy of the kept board; false until any block was ever valid (a board without teams: until the time is known). `mock` (optional) says, atomically with the copy,
 // whether it came from a ?mock= fixture (a mock replaces the whole board as is: no merge, never persisted).
 bool relayGetBoard(KeptBoard &out, bool *mock = nullptr);
