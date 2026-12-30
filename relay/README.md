@@ -16,6 +16,7 @@ npm run deploy      # wrangler deploy (needs `npx wrangler login` once)
 ## Endpoints
 | Path | What |
 |---|---|
+| `GET /v2/board?teams=<ids>` | The picked teams' blocks (SPEC §7.7): up to 6 catalog ids, e.g. `nhl.chi,nfl.buf,ahl.roc`, in the order asked. Unknown and repeated ids are dropped. Always HTTP 200. |
 | `GET /bills` | Current state per SPEC §4. Cached 5 s (Cache API); on ESPN failure returns the last good body with `"stale": true`, or a minimal `state:"none"` body. Always HTTP 200. |
 | `GET /bills?mock=<name>` | Dev only: a bundled fixture run through the real mapping. `?mock=list` lists names. Unknown name -> 404 JSON. |
 | `GET /firmware/beta.json`, `/firmware/stable.json` | `{version, url, sha256[, now]}`: the manifest CI wrote to the GitHub release tagged `channels` (validated, cached 60 s, `x-relay-cache: channels`; an optional `now: true` is passed through, any other `now` is dropped); on any failure or invalid body the fallback built from the `FW_*` vars in `wrangler.toml` (`x-relay-cache: fallback`, empty sha so boards ignore it). Never 5xx. |
@@ -24,7 +25,21 @@ npm run deploy      # wrangler deploy (needs `npx wrangler login` once)
 Mock names = files in `test/fixtures/cases/` (`bills-td`, `redzone`, `halftime`, `final-win`, ...).
 Set `ALLOW_MOCK = "false"` in `wrangler.toml` `[vars]` to disable the mock endpoint (it 404s).
 
+## Teams (`/v2/board`)
+`../catalog/teams.json` is the only place a team is described; `src/gen/catalog.ts` is generated from it. To add or
+change a team, from the repo root:
+1. Edit `catalog/teams.json` (hex uppercase without `#`; the fields are the ones the neighboring entries have).
+2. `python3 tools/catalog/gen_catalog.py` checks the entry (and names the team and the rule it breaks) and rewrites
+   `relay/src/gen/catalog.ts`. `python3 -m unittest discover -s tools/catalog` tests the generator.
+3. `python3 -B tools/mockups/team_sheet.py` redraws the color sheet in `assets/mockups/teams/`; look at it.
+4. In `relay/`: `npm test` and `npm run typecheck`. The relay serves the change after the next deploy.
+
+A new or renamed **NHL** code also needs an entry in `NHL_TEAMS` (`src/teams.ts`, the color of the team as an opponent),
+and, if ESPN writes it differently, in `TO_NHL` (`src/espn_nhl.ts`). A second **NFL** or **AHL** team needs code, not just
+a catalog entry: their sources serve one team each (`hasSource` in `src/v2.ts`).
+
 ## Layout
+- `src/v2.ts` `/v2/board`; `src/nhl.ts`, `src/espn_nhl.ts` any NHL team; `src/blocks.ts` per-team block cache.
 - `src/map.ts` pure `buildBills(inputs, nowMs)` (no I/O, never throws); `src/colors.ts` opponent colors.
 - `src/espn.ts` ESPN fetches (5 s timeout, `cf.cacheTtl`); `src/index.ts` routing + caching.
 - `src/mocks.ts` bundles `test/fixtures/cases/*.json`; `*-raw.json` are untouched real ESPN captures.

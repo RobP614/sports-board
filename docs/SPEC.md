@@ -425,6 +425,54 @@ is passed through only when it is exactly `true`, otherwise dropped (older board
 it falls back to the `FW_*` vars (empty sha, which boards reject); never 5xx. The release workflow writes the manifests
 without `now`, so every tagged release clears the switch.
 
+### 7.7 `GET /v2/board?teams=<ids>` and the team catalog (2026-12-29)
+The relay side of the team picker (design: `superpowers/specs/2026-12-29-team-picker-and-settings-design.md`). `/board`
+is unchanged and stays until no board uses it.
+
+**Team catalog.** `catalog/teams.json` is the only place a team is described: all 32 NHL teams (`nhl.<NHL code>`),
+`nfl.buf` and `ahl.roc`. `tools/catalog/gen_catalog.py` validates it and writes `relay/src/gen/catalog.ts` (ids, league,
+abbreviation, upstream codes; checked in, never edited).
+
+**Query.** `teams` is a comma-separated id list: lower-cased, unknown and repeated ids dropped, the first 6 kept, order
+kept. Missing, empty or all unknown: 200 with `teams: []` and `poll: 900`, no upstream call. Always 200.
+
+**Reply** (same headers as `/board`; at most 4 KB with six live teams):
+```jsonc
+{
+  "v": 2,
+  "ts": 1798592400,
+  "poll": 10,            // min of the blocks, clamped 3..21600
+  "stale": true,         // optional: at least one team, and every block is last-good
+  "teams": [             // in the order asked
+    { "id": "nhl.chi", "league": "nhl",        // nhl | ahl | nfl
+      "gid": "nhl:2026020631",                  // the current game's upstream id; "" = none or unknown
+      "start": 1798592400,                      // its start, epoch s; 0 = none or unknown
+      /* ... the block ... */
+      "next": { "gid": "nhl:2026020651", "start": 1798833600, "home": true, "abbr": "BOS", "bg": "FFB81C" } }
+  ]
+}
+```
+- **NHL and AHL block:** the hockey block of 7.1 (`src` says where it came from), except `next`: no `day` / `time` text
+  (the board makes its own in its own zone), plus `gid`.
+- **NFL block:** the Bills block of 7.1 / 7.1.1 without `v` and `ts`, with `buf` renamed `us`, `poss` `"US" | "OPP" | null`,
+  `brk` `"to_us"` in place of `"to_buf"`, and `next` = `{ gid, start, home, abbr, bg, opp, tv }` (`start` is the old
+  `kickoff`; `opp` / `tv` are NFL only).
+- **`gid`** is `<source>:<id>`: `nhl:` (NHL API), `espn:` (NFL, and the NHL fallback), `ht:` (HockeyTech). Two picked
+  teams in one game carry the same `gid`. A team on the ESPN fallback while the other is on the NHL API carries a
+  different one, so compare `gid` only between blocks with the same `src`. amerks.com has no ids (`gid` `""`), and no
+  start time for a finished game (`start` 0).
+- **Finals.** NHL: `post`, with `next` alongside, until 06:00 in Hawaii (16:00 UTC) the day after the game's Eastern date;
+  the board clears it at 06:00 its own time. Amerks: 06:00 Eastern as `/board` (that feed is only for boards in Eastern
+  time). NFL: as `/board`.
+- **Poll:** per block as 7.3; also, a `post` block whose `next.start` is within 3 h asks for 60 (the board may already
+  have cleared the final).
+- **Caching and failures:** one cached block per team (`v2-<id>`, apart from `/board`'s), fresh for NFL 1 s, NHL 8 s,
+  AHL 20 s, each with a 3 s deadline, built in parallel. NHL API, else ESPN scoreboard; on failure the team's last good
+  block with `stale: true` and `poll` <= 300, and if there is none a `state: "none"` block with `stale: true` and `poll`
+  60. One team failing leaves the others fresh. Within one request the standings, the ESPN scoreboard and a shared game's
+  landing are fetched once.
+- **Stateless:** the relay learns nothing about a board beyond its team list.
+
 ## 8. Rotation and priority rules (Director)
 ### 8.1 Per-team phase (computed on the board)
 | Phase | Condition |
