@@ -48,7 +48,7 @@ The sister project ShackBoard already has the feeds, icons, screens and sun/moon
   fetched from the source. `code` = WMO weather code. Optional numbers may be `null`; `t` and `code` never are.
 - lat / lon rounded to 2 decimals before anything else (cache hits, privacy). Bad ones: 400.
 - Cached 10 min. Source down: last good up to 2 h old, with its own `at`; older or none: `"wx":null` (still 200).
-- Later steps add `alerts` next to `wx`; the board ignores what it does not know.
+- The board ignores keys it does not know.
 - Never log a ZIP or coordinates.
 
 ### Board settings
@@ -118,3 +118,63 @@ never logged, like the ZIP, the town and the coordinates.
 ### Page
 Switch `Sun and moon` under `Weather`, help `Shows sunrise, sunset and the moon between games.`; without a ZIP it is
 off-limits with `Enter your ZIP code first.`, like `Weather`.
+
+## Step 3: alerts between games
+Alerts during a game are step 4. Until then nothing is asked for or shown while a team is live.
+
+### Relay
+`GET /v2/alerts?lat=40.71&lon=-74.01` -> 200, a request of its own (other pace, switch and source than the weather):
+```json
+{"v":1,"ts":1798650000,"poll":120,"at":1798649960,
+ "alerts":[{"id":"KOKX.WS.W.0008","event":"WINTER STORM WARNING","level":"warning","fast":false,
+            "from":1798650000,"until":1798736400}]}
+```
+- Source `https://api.weather.gov/alerts/active?point=<lat>,<lon>&status=actual&message_type=alert,update`, with the
+  relay's generic User-Agent. lat / lon as for `/v2/local`; bad ones 400.
+- Kept: events whose last word is `Warning`, `Watch` or `Advisory` (= `level`). Left out: marine (Small Craft, Gale, Storm
+  Warning / Watch, Hurricane Force Wind, Hazardous Seas, Heavy Freezing Spray, Freezing Spray, Brisk Wind, Rough Bar, Special
+  Marine, Low Water, Marine Dense Fog and Marine Dense Smoke), surf and beach (High Surf, Rip Current), air (Air Stagnation,
+  Air Quality), anything with `Test`, all statements and outlooks.
+- Dropped: `messageType` Cancel, urgency `Past`, `ends` or `expires` in the past, and alerts whose VTEC actions are all
+  CAN, EXP or UPG.
+- `id` = VTEC office.phenomenon.significance.number, the same through every update of one alert (the NWS id is not);
+  without VTEC the event name. `from` = onset, else effective. `until` = `ends`, 0 = not given.
+- Same event more than once: one entry, the `id` with the highest number, the earliest `from`, the latest `until` (0 wins).
+- `fast` = Tornado, Severe Thunderstorm, Flash Flood or Snow Squall **Warning** (used in step 4).
+- Order: fast warnings, warnings, watches, advisories; then NWS severity; then `from`. At most 3. `event` upper case, at
+  most 40 characters.
+- `[]` = known to be none. Cached 60 s. Source down: the last good up to 10 min old with its own `at`, ended ones removed;
+  else `"at":0,"alerts":null` (not known). Always 200 for good coordinates.
+- Never log coordinates, ids or event names.
+
+### Board
+- Setting `"alerts":{"show":true}`, independent of the other two; needs a place.
+- Asked for in the poll task like the weather (after score polls, last score poll good, no mock, nobody live), every `poll`
+  seconds (kept within 60-600), 2 min after a failure; at once for a new place, when switched on, or when a game ends.
+  Own timeout 4 s, reply at most 2 KB. Scores first, then alerts, then weather.
+- A failure or `null` keeps the alerts there are. They leave the screen at their `until`, and all of them once `at` is 20 min
+  old. Nothing shows without a clock. Another place or the switch going off drops them at once.
+- **New** = an id this board has not finished showing since it started. Remembered in RAM only (16 ids): after a restart an
+  alert still on shows once more.
+- **New alert card:** as soon as nothing is live it takes over the screen, whatever card is on, a held final and the pre-game
+  focus included, but never over an animation, its short hold after it, or a system screen: then it waits. All new alerts, most
+  serious first, 8 s each (event 4 s, time 4 s), at least 16 s in all. Rails pulse between full and 35 % once a second.
+  Shown to the end = seen; cut off (game, animation, system screen) = still new. Then the rotation starts from its top, and a
+  held final goes on for what is left of it.
+- **In turn:** one card with every active alert, 8 s each, steady rails: in the normal rotation after NEXT and before the
+  weather, and in the pre-game focus after the game-day cards. Not in a held final.
+- A game going live, or the last alert ending, takes either card off at once.
+- **Screens** (approved): 2-px rails at both edges in the level's color: warning RED, watch AMBER, advisory YELLOW. Page 1 the
+  event in up to three rows, the last in the level's color (ShackBoard `event_rows()`, short words `NWS_SHORT`). Page 2 `UNTIL`
+  grey, the time and the day white; `FROM` instead when it has not started. Day: `TODAY`, else `THU`, else more than 6 days
+  away `1/15`. No end given: `UNTIL` / `FURTHER` / `NOTICE`.
+- **Trying it out:** serial / test page `A` shows three samples for 3 min (`TEST STORM WARNING`, `TEST STORM WATCH`, `TEST WIND
+  ADVISORY`), first as new, then in turn; `A` again ends it. Not during a mock, the evening, demo or a live game; works without
+  a place; the real alerts are kept aside meanwhile and none is marked seen. A real new alert ends the samples.
+- `s` status: `alerts: 1 warning 0 watch 1 advisory age=40s next=80s`, or why there is none. Ids and event names are never
+  logged: the id names the local weather office.
+
+### Page
+Switch `Weather alerts` after `Sun and moon`, help `Shows National Weather Service warnings, watches and advisories for your
+ZIP code. This does not replace phone alerts or a weather radio.`; without a ZIP `Enter your ZIP code first.`. Second credit
+line `Alerts: NOAA National Weather Service`, linked to https://www.weather.gov/.
