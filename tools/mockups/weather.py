@@ -1,4 +1,4 @@
-"""Weather and sky cards (SPEC 5.5): weather now, the next 3 days, and sun and moon, between games.
+"""Weather and sky cards (SPEC 5.5): weather now, the next 3 days, sun and moon, and weather alerts, between games.
 Raw 64x32 frames go to assets/mockups/raw/ (10x previews to led/). The icons are the source of the firmware's table
 (firmware/tools/gen_icons.py) and firmware/tools/gen_expected.py checks the board against these frames.
 Ported from the sister project's weather screens, with this board's fonts and colors.
@@ -6,7 +6,7 @@ Run: python3 -B tools/mockups/weather.py && python3 -B tools/mockups/check_bold.
 """
 import math
 
-from render import Canvas, ctext, group, rtext, tw, save_still, AMB, DGRY, WHT, GRY, YEL
+from render import Canvas, ctext, dim, group, rtext, tw, save_still, AMB, DGRY, RED, WHT, GRY, YEL
 from font_big import B8, B12, B16
 
 TEAL = (0, 170, 200)
@@ -235,6 +235,50 @@ def moon(pct, waxing=True):
     return cv
 
 
+# ---- weather alerts ----
+ALERT_ROW_W = 58        # between the rails
+# Every word of the National Weather Service's event names wider than that, and its short form.
+NWS_SHORT = {"THUNDERSTORM": "T-STORM", "TEMPERATURE": "TEMP", "CONDITIONS": "CONDX", "ADMINISTRATIVE": "ADMIN",
+             "ENFORCEMENT": "ENFORCE", "RADIOLOGICAL": "RADIATION", "STAGNATION": "STAGNANT", "EARTHQUAKE": "QUAKE",
+             "EVACUATION": "EVACUATE", "HYDROLOGIC": "HYDRO", "DEPRESSION": "DEPRESSN", "STATEMENT": "STATEMNT"}
+
+
+def event_rows(event):
+    """At most three rows of words. A word that is still too wide is cut. Of more than three rows the first two and the
+    last, which has WARNING / WATCH / ADVISORY, stay."""
+    rows = []
+    for word in event.upper().split():
+        word = NWS_SHORT.get(word, word)
+        while tw(word) > ALERT_ROW_W:
+            word = word[:-1]
+        if rows and tw(rows[-1] + " " + word) <= ALERT_ROW_W:
+            rows[-1] += " " + word
+        else:
+            rows.append(word)
+    return rows if len(rows) <= 3 else rows[:2] + [rows[-1]]
+
+
+def _rails(lines, colors, rail):
+    cv = Canvas()
+    cv.rect(0, 0, 1, 31, rail)
+    cv.rect(62, 0, 63, 31, rail)
+    y0 = 1 + (3 - len(lines)) * 5
+    for i, line in enumerate(lines):
+        ctext(cv, line, y0 + i * 11, colors[i])
+    return cv
+
+
+def alert_event(event, color, bright=True):
+    """Page 1: the event, the last row in the level's color (warning red, watch amber, advisory yellow)."""
+    rows = event_rows(event)
+    return _rails(rows, [WHT] * (len(rows) - 1) + [color], color if bright else dim(color, 0.35))
+
+
+def alert_when(lines, color):
+    """Page 2: UNTIL (or FROM) in grey, then the time and the day."""
+    return _rails(lines, [GRY, WHT, WHT], color)
+
+
 # The frames the firmware is held to (firmware/tools/gen_expected.py lists the same names).
 WEEK = [("THU", 31, 22, 'snow', 70), ("FRI", 36, 27, 'cloudy', 20), ("SAT", 41, 30, 'rain', 80)]
 COLD = [("SUN", -2, -12, 'snow', 100), ("MON", None, 5, 'clear', None), ("WED", 101, 78, 'thunder', 5)]
@@ -265,10 +309,20 @@ def stills():
         ("moon_gibbous", moon(97)),
         ("moon_full", moon(100)),
         ("moon_new", moon(0)),
+        ("alert_lake", alert_event("LAKE EFFECT SNOW WARNING", RED)),
+        ("alert_watch", alert_event("WINTER STORM WATCH", AMB)),
+        ("alert_wind", alert_event("WIND ADVISORY", YEL)),
+        ("alert_tstorm", alert_event("SEVERE THUNDERSTORM WARNING", RED)),
+        ("alert_dim", alert_event("LAKE EFFECT SNOW WARNING", RED, bright=False)),
+        ("alert_until", alert_when(["UNTIL", "11:00 PM", "TODAY"], RED)),
+        ("alert_until_day", alert_when(["UNTIL", "7:00 AM", "THU"], AMB)),
+        ("alert_until_date", alert_when(["UNTIL", "12:00 PM", "12/15"], YEL)),
+        ("alert_further", alert_when(["UNTIL", "FURTHER", "NOTICE"], YEL)),
+        ("alert_from", alert_when(["FROM", "6:00 AM", "MON"], AMB)),
     ]
 
 
 if __name__ == "__main__":
     for name, cv in stills():
         save_still(name, cv)
-    print("wrote", len(stills()), "weather and sky frames")
+    print("wrote", len(stills()), "weather, sky and alert frames")

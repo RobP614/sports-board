@@ -15,6 +15,7 @@
 #include "display.h"
 #include "health.h"
 #include "model/address_timer.h"
+#include "model/alerts.h"
 #include "model/bills_state.h"
 #include "model/brightness.h"
 #include "model/demo.h"
@@ -119,6 +120,10 @@ static constexpr uint64_t BILLS_FEATURED = teamBit(Team::Bills);   // demo steps
 static KeptBoard board;        // the loop's copy of the relay's kept board (static: off the stack)
 static LocalWx wx;             // and of its weather
 static SkyKeeper sky;          // sun and moon for the saved place, worked out in this task
+static AlertView alertView;    // the loop's copy of the weather alerts that are on
+static AlertShow alertShow;    // which of them the alert card on screen lists, and when a new one counts as shown
+// Of the pass before: a new-alert card would be seen (no animation or hold after one, no address, system or test screen).
+static bool alertScreenFree = false;
 static PhaseTracker tracker;
 static Director director;
 static AltTracker alt;
@@ -174,6 +179,8 @@ static const char *cardKindName(CardKind k) {
     case CardKind::Weather: return "weather";
     case CardKind::Forecast: return "forecast";
     case CardKind::Sky: return "sky";
+    case CardKind::Alert: return "alert";
+    case CardKind::AlertNew: return "alert-new";
     default: return "none";
   }
 }
@@ -226,6 +233,7 @@ static void printHelp() {
   Con.println("  a <type>   play an animation now: td | pat | 2pt | fg | safety | int | fumble | take | win");
   Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
+  Con.println("  A          sample weather alerts for 3 min: first as new, then in turn; A again ends them");
   Con.println("  E          scripted overlap evening (SPEC 8.8, ten scenes, ~5 min, mock: nothing saved);");
   Con.println("             E again (or the last scene ending) = back to live data and automatic brightness");
   Con.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
@@ -319,6 +327,9 @@ static void printStatus() {
   char skyLine[64];
   skyStatusLine(skyLine, sizeof skyLine, sky, netClockPlausible() ? (int64_t)time(nullptr) : 0);
   Con.printf("%s\n", skyLine);
+  char alertLine[100];
+  relayAlertStatus(alertLine, sizeof alertLine, netClockPlausible() ? (int64_t)time(nullptr) : 0);
+  Con.printf("%s\n", alertLine);
   char net[200];
   netDescribe(net, sizeof net);
   Con.printf("%s\n", net);
@@ -417,6 +428,7 @@ static void startDemo() {
   }
   leaveOverride();
   stopEvening("demo");
+  relayEndAlertSamples();
   player.stop();
   demoOn = true;
   demoIdx = 0;
@@ -486,6 +498,31 @@ static void eveningAdvance(uint32_t realMs) {
   if (!eveningOn || realMs - eveningStart < eveningScene(eveningIdx).ms) return;
   if (eveningIdx + 1 >= eveningSceneCount()) stopEvening("last scene ended");
   else eveningEnter(eveningIdx + 1, realMs);   // synthetic time only moves forward: the model keeps running
+}
+
+// Serial `A`: the sample weather alerts, on or off. Not over a test screen that stands in for the games, nor a live one.
+static void toggleAlertSamples() {
+  if (!relayAlertSampling()) {
+    const char *why = healthSafeMode()     ? "safe mode: the alert samples are off"
+                      : eveningOn          ? "the evening is running: E stops it"
+                      : demoOn             ? "the demo is running: d stops it"
+                      : relayStatus().mock ? "a mock is showing: use \"m live\" to go back to real data"
+                      : tracker.anyLive()  ? "a game is live: no alert samples during one"
+                                           : nullptr;
+    if (why) {
+      Con.println(why);
+      return;
+    }
+    leaveOverride();
+  }
+  switch (relayToggleAlertSamples(netClockPlausible() ? (int64_t)time(nullptr) : 0)) {
+    case SampleToggle::Started:
+      Con.println("alert samples on for 3 min: first as new, then in turn (A again ends them)");
+      break;
+    case SampleToggle::Ended: Con.println("alert samples off"); break;
+    case SampleToggle::NoClock: Con.println("alert samples: the clock is not set yet"); break;
+    case SampleToggle::RealAlert: Con.println("alert samples: a real new alert is waiting to be shown"); break;
+  }
 }
 
 static void printRestart(const char *what, const PanelRestartResult &r) {
@@ -686,6 +723,7 @@ static void handleChar(char c) {
         Con.println("n / p step the demo (d) or the evening (E): start one first");
       }
       break;
+    case 'A': toggleAlertSamples(); break;
     case 'E':
       if (eveningOn) stopEvening("E");
       else startEvening();
@@ -867,11 +905,12 @@ static void logEvent(Team t, const char *type, const char *id, EventDecision d) 
 // event queue still holds of a team that left, even while no board can be shown. Everything else follows the teams of the
 // board it is given.
 static TeamList picked;
-// The weather's and the sun and moon's settings, once per loop pass: the relay task drops and refetches, and the sun is
-// worked out again, by themselves when they change.
+// The settings of the weather, the sun and moon and the alerts, once per loop pass: the relay task drops and refetches,
+// and the sun is worked out again, by themselves when they change.
 static void syncWeather() {
   const Settings &cfg = settings();   // safe mode: no place
   relaySetWeather(cfg.place, cfg.weatherShow);
+  relaySetAlerts(cfg.place, cfg.alertsShow);
   sky.set(cfg.place, cfg.skyShow);
 }
 static void syncTeams() {
@@ -894,6 +933,7 @@ static void drawNormal() {
     stopDemo();
   }
   if (demoOn) {
+    alertScreenFree = false;
     runDemo(realMs);
     return;
   }
@@ -936,6 +976,7 @@ static void drawNormal() {
     // No board yet: the tracker, director, queue and alt tracker wait for the first one. Ticking the director on an
     // empty board would start the 60 s clock-only card and hold it after data lands (I1); `board` may still hold a
     // mock left by "m live" before the first good poll, which must never reach the queue or NVS (M4).
+    alertScreenFree = false;
     applyAutoBrightness(ms, now, false);
     slotClock.update(Card(), false, ms);   // no card on screen
     if (!drawAddress(false)) renderScreen(frame, sk, noBlock, sys);
@@ -955,7 +996,20 @@ static void drawNormal() {
   // Nothing is worked out for a mock or a live game, when the card cannot show.
   const SkyView *skyView = !mock && !tracker.anyLive() ? &sky.view(now) : nullptr;
   extras.sky = skyView && skyView->have;
+  // Weather alerts: none with a mock or a live game, which also ends the samples. A new-alert card that ran its whole
+  // time on a free screen is marked seen before the alerts are read again (model/alerts.h).
+  const bool alertsAllowed = !mock && !tracker.anyLive();
+  if (alertShow.finished(ms, alertsAllowed && alertScreenFree)) relayAlertsSeen(alertShow.listed());
+  if (alertsAllowed) {
+    relayGetAlerts(alertView, now);
+  } else {
+    relayEndAlertSamples();
+    alertView = AlertView();
+  }
+  alertShow.update(alertView);
+  alertShow.offer(extras, alertView, alertsAllowed, alertScreenFree);
   const Card card = director.tick(tracker, kb.b.list(), now, ms, extras);
+  alertShow.card(card, director.cardStartMs(), alertView);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
     // A held card restarting (same card) is not logged and resets nothing.
     Con.printf("[%lu.%lus] card %s %s %us (%s, F=%s)\n", (unsigned long)(realMs / 1000),
@@ -1004,7 +1058,11 @@ static void drawNormal() {
       drawn = card;
     }
   }
-  slotClock.update(drawn, drawn.kind != CardKind::None && tracker.view(drawn.team).brk, ms);
+  // An alert card's slot is the director's: one new-alert card right after another starts again from its first page.
+  const bool alertCard = drawn.kind == CardKind::Alert || drawn.kind == CardKind::AlertNew;
+  slotClock.update(drawn, drawn.kind != CardKind::None && tracker.view(drawn.team).brk, ms,
+                   alertCard ? director.cardStartMs() : 0);
+  alertScreenFree = sk == ScreenKind::Splash && !pos.active && !holding && !address;
   if (address) {
     // already in `frame`
   } else if (sk != ScreenKind::Splash) {
@@ -1023,7 +1081,7 @@ static void drawNormal() {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     renderCard(frame, drawn, kb, tracker, alt, now, ms, slotClock.startMs());
   } else {
-    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs(), &wx, skyView);
+    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs(), &wx, skyView, &alertShow);
   }
   presentIfChanged();
 }
@@ -1075,12 +1133,14 @@ void loop() {
   int otaPct = 0;
   const bool otaBusy = otaUpdating(&otaPct);
   if (otaBusy) {   // download in progress (own task): show the UPDATING screen
+    alertScreenFree = false;
     drawAddress(true);   // waits until this is over
     screenUpdating(frame, otaPct);
     presentIfChanged();
   } else if (override_ == Override::None) {
     drawNormal();
   } else {
+    alertScreenFree = false;
     drawAddress(true);   // a test screen is up
   }
   // Loop task only: serial and web commands run in this task too, so nothing can draw during a rebuild.

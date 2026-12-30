@@ -39,7 +39,7 @@ pre{background:#000;color:#9c9;margin:0;padding:6px;height:45vh;overflow:auto;wh
 <div id="e"></div><pre id="o"></pre><script>
 var G=[["Status","s:status|S:health|v:version|C:settings|r:poll now"],
 ["Screens","m live:real data|m ahl.roc=live_away:Amerks live away|m ahl.roc=live_home:Amerks live home|m ahl.roc=final_so:Amerks final SO|m ahl.roc=pre_away:Amerks pre away"],
-["Shows","E:evening|d:demo|n:next|p:prev|t:test pattern"],
+["Shows","E:evening|d:demo|n:next|p:prev|A:sample alerts|t:test pattern"],
 ["Animations","a td:TD|a fg:FG|a take:takeaway|a win:win"],
 ["Brightness","w:calibrate|-:dimmer|+:brighter|c:levels|x:exit"],
 ["Update","u:check|u!:force update"]];

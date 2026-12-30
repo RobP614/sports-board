@@ -3,7 +3,7 @@
 #include <string.h>
 #include <strings.h>
 
-static const char SINGLE_KEYS[] = "sSvrEdnptw+-cCxhikK";   // handleChar commands the page may send
+static const char SINGLE_KEYS[] = "sSvrEdnptw+-cCxhikKA";   // handleChar commands the page may send
 static const char LINE_CMDS[] = "mauDI";                 // handleLine commands
 
 bool webCmdAllowed(const char *line, size_t len) {

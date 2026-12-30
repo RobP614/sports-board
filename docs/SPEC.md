@@ -261,6 +261,14 @@ today's sunset, tomorrow's. Page 2: `MOON` in the moon color; an 18 px disc (lit
 DGRAY), the lit percentage in WHITE and `WAXING` / `WANING` in GRAY. At 100 % one word, `FULL`, and at 0 % `NEW`.
 Mockups `tools/mockups/weather.py`.
 
+**Weather alert** (`alert_*`; only while no team is `LIVE`, 8.2): 2 px rails down both edges in the level's color (warning
+RED, watch AMBER, advisory YELLOW). Each alert has two pages of 4 s. Page 1: the event in up to three rows, centered
+between the rails (58 px), the last row (`WARNING`, `WATCH`, `ADVISORY`) in the level's color; long words are shortened
+(`T-STORM`, `TEMP`), and of more than three rows the first two and the last are kept. Page 2: `UNTIL` (GRAY), the time and
+the day in WHITE: `TODAY`, else the weekday, else the date (`1/15`) when more than 6 days away; `FROM` and the start while
+it is still ahead; without an end `UNTIL` / `FURTHER` / `NOTICE`. On the new-alert card the rails pulse once a second (full
+for 0.6 s, then 35 %). Mockups `tools/mockups/weather.py`.
+
 **Address** (`sys_address*`): title bar `SETUP AT`, then the board's IP in YELLOW split after its second dot (`192.168.` at y12,
 the rest at y22); `NO WIFI` (y17) without an address. When it shows: 9.
 
@@ -540,6 +548,7 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 | 2 | `TODAY` cards, soonest first | 15 s each | Bills = GAME DAY screen (split `BILLS` header, 5.5); hockey = next card in game-day form |
 | 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
+| + | Weather alerts | 8 s each alert | 5.5; one card with every alert that is on; also after the game-day cards of the pre-game focus. A **new** alert takes the screen first (below) |
 | 5 | Weather now | 8 s | 5.5; only with a place set, `weather.show` on and weather at most 2 h old |
 | 6 | Next 3 days | 8 s | as 5, when the reply has days |
 | 7 | Sun and moon | 8 s | 5.5; only with a place set, `sky.show` on and a known clock |
@@ -549,7 +558,15 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 - Weather and sun and moon cards show between games only: never while a team is `LIVE`, in a held final, in the pre-game
   focus, during mocks, the scripted evening or demo. A game going live, the card's switch going off, or the weather turning
   too old ends the card at once.
-- **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each).
+- **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each),
+  followed by the alert card when there are alerts.
+- **New alert:** one this board has not yet shown to the end since it started (the last 16 ids, in RAM). While no team is
+  `LIVE`, its card takes the screen at once, over any card, a held final and the pre-game focus included, but never over an
+  animation, the hold after one, the address or a system screen: then it waits. It lists all new alerts, most serious first,
+  8 s each and at least 16 s in all, rails pulsing. Run to the end, they are seen; cut off, they are still new and the card
+  comes back from its start. Then the rotation starts from its top (a held final goes on for what is left of it), and the
+  alerts take their turn there. Merged or updated alerts keep their id and are not new. A game going live, or the last
+  listed alert ending, takes either alert card off at once. An alert arriving while the card is up gets its own card after it.
 - Typical quiet in-season day (without weather, which adds 16 s, or sun and moon, 8 s): 12 + 12 + 12 + 10 = 46 s cycle, about 5 changes a minute. Deep off-season (nothing within 21 days): clock card only.
 - Deliberate departures from the Bills board, forced by sharing the screen: Bills next card 12 s (not 20 s); Bills GAME DAY shares the rotation until 30 min before kickoff.
 
@@ -684,7 +701,7 @@ Default settings, Eastern time.
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"alerts":{"show":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
   defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
   change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the
@@ -703,7 +720,7 @@ Default settings, Eastern time.
   place; the other three are then stored as their defaults) or 5 digits; `name` 1-40 printable ASCII characters; `lat`
   -90..90 and `lon` -180..180, kept to 2 decimals. A damaged saved `place` loads as none. Reset removes it; safe mode
   has none. `weather.show` (default on) switches the weather cards, `sky.show` (default on, also for a document saved
-  without it) the sun and moon card; either works without the other.
+  without it) the sun and moon card, `alerts.show` (the same) the weather alerts; each works without the others.
 - **Weather** (`model/local_wx.*`): the poll task asks the relay `GET /v2/local?lat=..&lon=..` right after a good score
   poll, and between polls when it comes due (score polls can be hours apart); never in place of a score poll. Only with a
   place, `weather.show` on, no mock and no live team. Due at once for a new place or when switched on, else after the
@@ -719,6 +736,20 @@ Default settings, Eastern time.
   to midnight in the board's zone (23 or 25 h on the daylight-saving days); times are shown to the nearest minute. Tested
   against U.S. Naval Observatory tables (sunrise and sunset within 90 s, moon phases within 15 min). Serial / web `s` adds
   `sky: on moon=62%`, or why there is none. Sunrise and sunset times give the place away: they are never logged.
+- **Weather alerts** (`model/alerts.*`): the poll task asks the relay `GET /v2/alerts?lat=..&lon=..` on the same terms as
+  the weather (after a good score poll; scores first, then alerts, then weather): only with a place, `alerts.show` on, no
+  mock and no live team. Due at once for a new place, when switched on and when a game ends, else after the reply's `poll`
+  seconds (kept within 60-600, default 120); 2 min after a failure. 4 s timeout, reply at most 2 KB. Reply
+  `{"v":1,"at":..,"poll":120,"alerts":[{"id","event","level","fast","from","until"}]}`: `level` `warning` / `watch` /
+  `advisory`, `id` the same through an alert's updates, `until` 0 = not given, at most 3, most serious first; `[]` = none,
+  `null` (with `at` 0) = the relay could not tell. A failure or `null` keeps what the board has. An alert leaves the screen
+  at its `until`, all of them once `at` is 20 min old, and nothing shows without a clock. Another place or the switch going
+  off drops them at once. `fast` is kept for alerts during a game (not built yet: nothing is shown or asked for then). The
+  log never holds an id, an event name or the place. Serial / web `s` adds `alerts: 1 warning 0 watch 1 advisory age=40s
+  next=80s`, or why there is none.
+- **Alert samples:** serial / web `A` shows three made-up alerts for 3 min (`TEST STORM WARNING`, `TEST STORM WATCH`,
+  `TEST WIND ADVISORY`), first as new, then in turn; `A` again ends it. Not during a mock, the scripted evening, demo or a
+  live game; no place needed. Real alerts are kept aside and none is marked seen; a real new one ends the samples.
 - **Amerks unlock:** NVS `bb`/`ahl`, outside the settings, so Reset keeps it. Set by the upgrade below or by the USB-only
   serial command `Y` (which also locks again; a saved Amerks entry stays and is still followed). The AHL feed is for the
   owner's household only (§4): a board to be given away is fully erased before its last flash.
@@ -743,8 +774,9 @@ Default settings, Eastern time.
   **My teams** (add, order, switch off, remove), stay bright during games, a line saying what is in use and why, **Use this now** for each level (8.7), time zone,
   board name, version / address / signal / uptime, page colors, check for update, reset to defaults (which also removes the teams
   and the ZIP code). **Weather and sky** (between Brightness and Clock): `ZIP code` box with `Save`, the town found,
-  `Remove`, the switches `Weather` and `Sun and moon` (off limits without a ZIP: `Enter your ZIP code first.`) and the linked credit
-  `Weather data by Open-Meteo.com`. The page looks the ZIP up at the relay (`GET <relay>/v2/place?zip=`) and saves the whole
+  `Remove`, the switches `Weather`, `Sun and moon` and `Weather alerts` (off limits without a ZIP: `Enter your ZIP code first.`;
+  the last says it does not replace phone alerts or a weather radio) and the linked credits `Weather data by Open-Meteo.com`
+  and `Alerts: NOAA National Weather Service`. The page looks the ZIP up at the relay (`GET <relay>/v2/place?zip=`) and saves the whole
   place in one change; an answer that arrives after the box was edited is dropped. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
 - **Settings API** (`model/settings_api.h`):

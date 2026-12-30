@@ -302,7 +302,7 @@ static void test_teams_size_limit() {
   TEST_ASSERT_TRUE(text(d).size() <= SETTINGS_JSON_MAX);
 
   SettingsDoc full;
-  TEST_ASSERT_TRUE(patch(full, "{\"x\":\"" + std::string(2670, 'a') + "\"}"));
+  TEST_ASSERT_TRUE(patch(full, "{\"x\":\"" + std::string(2645, 'a') + "\"}"));
   const std::string before = text(full);
   SettingsError e;
   TEST_ASSERT_FALSE(full.patch(six.data(), six.size(), e, false));

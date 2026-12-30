@@ -129,7 +129,7 @@ static void test_upgrade_of_the_old_board() {
   TEST_ASSERT_EQUAL_STRING("ahl.roc nfl.buf nhl.buf ahl doc ", n.log.c_str());   // the document last
   assertList(b.running, "running");
   // the rest of the document is as it was
-  const std::string added = ",\"page\":{\"theme\":\"black-orange\"},\"weather\":{\"show\":true},\"sky\":{\"show\":true},"
+  const std::string added = ",\"page\":{\"theme\":\"black-orange\"},\"weather\":{\"show\":true},\"sky\":{\"show\":true},\"alerts\":{\"show\":true},"
                             "\"place\":{\"zip\":\"\",\"name\":\"\",\"lat\":0,\"lon\":0},";
   TEST_ASSERT_EQUAL_STRING((before.substr(0, before.size() - 1) + added + UPGRADED + "}").c_str(), n.doc.c_str());
   TEST_ASSERT_EQUAL_STRING(textOf(b.running).c_str(), n.doc.c_str());

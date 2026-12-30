@@ -32,6 +32,7 @@ static TeamList teams;              // guarded by mtx: the picked teams (relaySe
 static TeamList polledTeams;        // task-private: the list of the last poll; another one polls at once
 static BoardState reply;            // task-private: the reply being parsed (static: about 2.5 KB, off the task stack)
 static WxKeeper weather;            // guarded by mtx
+static AlertKeeper alerts;          // guarded by mtx
 
 struct Lock {
   Lock() { xSemaphoreTake(mtx, portMAX_DELAY); }
@@ -162,6 +163,44 @@ static void doPoll() {
   if (dur > status.longestPollMs) status.longestPollMs = dur;
 }
 
+// A picked team's game is being shown live. Call with the mutex held.
+static bool anyLiveLocked() {
+  for (int i = 0; i < latest.b.n; i++)
+    if (latest.b.blocks[i].live()) return true;
+  return false;
+}
+
+// The weather alerts for the saved place, when they are due: after the score poll and before the weather, with their own
+// short timeout; a failure only means asking again in 2 minutes. Call on every pass, whatever the last poll did: the
+// keeper has to see a live game to ask again as soon as it ends.
+static void doAlerts() {
+  int lat, lon;
+  uint32_t generation;
+  {
+    Lock l;
+    if (!alerts.mayFetch(status.lastOk, mockActive, anyLiveLocked(), millis())) return;
+    lat = alerts.lat();
+    lon = alerts.lon();
+    generation = alerts.generation();
+  }
+  AlertsReply r;
+  int code;
+  {
+    String body;
+    char url[128];
+    alertsUrl(url, sizeof url, RELAY_BASE, lat, lon);
+    code = fetch(url, false, body, false, ALERT_TIMEOUT_MS, ALERT_BODY_MAX);
+    if (code == HTTP_CODE_OK && !parseAlerts(body.c_str(), body.length(), r)) code = -102;
+  }
+  {
+    Lock l;
+    alerts.done(generation, code == HTTP_CODE_OK, r, millis());
+  }
+  // Neither the URL (coordinates) nor the reply (ids, names of the area's alerts) is printed.
+  Con.printf("alerts poll %s http=%d heap=%u\n", code == HTTP_CODE_OK ? (r.known ? "ok" : "ok (not known)") : "FAIL",
+             code, (unsigned)ESP.getFreeHeap());
+}
+
 // The weather for the saved place, when it is due: after the score poll, never in place of one. Its own short timeout;
 // a failure only means asking again in 5 minutes.
 static void doWeather() {
@@ -169,10 +208,8 @@ static void doWeather() {
   uint32_t generation;
   {
     Lock l;
-    bool anyLive = false;
-    for (int i = 0; i < latest.b.n; i++) anyLive = anyLive || latest.b.blocks[i].live();
     // status.lastOk: only after a good score poll.
-    if (!status.lastOk || !weather.mayFetch(mockActive, anyLive, millis())) return;
+    if (!status.lastOk || !weather.mayFetch(mockActive, anyLiveLocked(), millis())) return;
     lat = weather.lat();
     lon = weather.lon();
     generation = weather.generation();
@@ -307,8 +344,9 @@ static void pollTask(void *) {
       if (teams != polledTeams) nextPoll.now();   // also when the list changed while a poll was under way
     }
     if (nextPoll.due(now)) doPoll();
-    // Right after a good poll, and also between polls when it comes due: with no game coming up the score polls are
-    // hours apart, and weather that old leaves the screen.
+    // Right after a good poll, and also between polls when they come due: with no game coming up the score polls are
+    // hours apart, and alerts and weather that old leave the screen. Scores first, then alerts, then weather.
+    doAlerts();
     doWeather();
   }
 }
@@ -349,6 +387,41 @@ void relayGetWeather(LocalWx &out) {
 void relayWeatherStatus(char *out, size_t n, int64_t now) {
   Lock l;
   wxStatusLine(out, n, weather, now, millis());
+}
+
+void relaySetAlerts(const Place &p, bool show) {
+  Lock l;
+  alerts.set(p, show);
+}
+
+void relayGetAlerts(AlertView &out, int64_t now) {
+  Lock l;
+  alerts.view(out, now, millis());
+}
+
+void relayAlertsSeen(const AlertList &shown) {
+  Lock l;
+  for (int i = 0; i < shown.n; i++) alerts.seen(shown.a[i].id);   // by id: a poll may have changed the list
+}
+
+SampleToggle relayToggleAlertSamples(int64_t now) {
+  Lock l;
+  return alerts.toggleSamples(now, millis());
+}
+
+bool relayAlertSampling() {
+  Lock l;
+  return alerts.sampling();
+}
+
+void relayEndAlertSamples() {
+  Lock l;
+  alerts.endSamples();
+}
+
+void relayAlertStatus(char *out, size_t n, int64_t now) {
+  Lock l;
+  alertStatusLine(out, n, alerts, now, millis());
 }
 
 void relayOtaContext(OtaContext &c, bool pollGood, int64_t clock) {

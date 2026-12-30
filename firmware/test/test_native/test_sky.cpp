@@ -397,9 +397,9 @@ void test_sky_playlist_with_a_full_list_fits() {
   p.update(k, NOW, 1000);
   Card out[MAX_CARDS + 1];
   out[MAX_CARDS].kind = CardKind::Peek;   // a guard
-  TEST_ASSERT_EQUAL_INT(MAX_CARDS, buildIdlePlaylist(p, NOW, CHI, out, ALL));
-  TEST_ASSERT_EQUAL_INT(MAX_TEAMS + 4, MAX_CARDS);
-  TEST_ASSERT_TRUE(out[MAX_CARDS - 1].kind == CardKind::Clock);
+  TEST_ASSERT_EQUAL_INT(MAX_CARDS - 1, buildIdlePlaylist(p, NOW, CHI, out, ALL));   // without an alert
+  TEST_ASSERT_EQUAL_INT(MAX_TEAMS + 5, MAX_CARDS);   // one more for the weather alerts
+  TEST_ASSERT_TRUE(out[MAX_CARDS - 2].kind == CardKind::Clock);
   TEST_ASSERT_TRUE(out[MAX_CARDS].kind == CardKind::Peek);
 }
 

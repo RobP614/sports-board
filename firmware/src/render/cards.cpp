@@ -279,6 +279,39 @@ void skyCard(Frame &f, const SkyView &v, int page) {
   drawText(f, word, 24 + (39 - textWidth(word)) / 2, 23, COLOR_GRAY);
 }
 
+// ---------------------------------------------------------------- weather alerts (tools/mockups/weather.py, 1:1)
+constexpr double ALERT_RAIL_DIM = 0.35;   // the rails in the dim part of their pulse
+
+// Every word of the National Weather Service's event names wider than ALERT_ROW_W, and its short form.
+const struct {
+  const char *word, *shortForm;
+} NWS_SHORT[] = {{"THUNDERSTORM", "T-STORM"},  {"TEMPERATURE", "TEMP"},    {"CONDITIONS", "CONDX"},
+                 {"ADMINISTRATIVE", "ADMIN"},  {"ENFORCEMENT", "ENFORCE"}, {"RADIOLOGICAL", "RADIATION"},
+                 {"STAGNATION", "STAGNANT"},   {"EARTHQUAKE", "QUAKE"},    {"EVACUATION", "EVACUATE"},
+                 {"HYDROLOGIC", "HYDRO"},      {"DEPRESSION", "DEPRESSN"}, {"STATEMENT", "STATEMNT"}};
+
+// Two 2 px rails in the level's color. Page 0: the event, the last row (WARNING, WATCH, ADVISORY) in that color. Page 1:
+// when it ends.
+void alertCard(Frame &f, const Alert &a, int64_t now, int page, bool bright) {
+  f.clear();
+  const uint32_t color = a.level == AlertLevel::Warning ? COLOR_RED
+                         : a.level == AlertLevel::Watch ? COLOR_AMBER
+                                                        : COLOR_YELLOW;
+  const uint32_t rail = bright ? color : dimColor(color, ALERT_RAIL_DIM);
+  f.rect(0, 0, 1, FRAME_H - 1, rail);
+  f.rect(FRAME_W - 2, 0, FRAME_W - 1, FRAME_H - 1, rail);
+  if (page == 0) {
+    char rows[3][32];
+    const int n = alertRows(a.event, rows);
+    for (int i = 0; i < n; i++)
+      drawTextCentered(f, rows[i], 1 + (3 - n) * 5 + i * 11, i == n - 1 ? color : COLOR_WHITE);
+    return;
+  }
+  char rows[3][16];
+  alertWhen(a, now, rows);
+  for (int i = 0; i < 3; i++) drawTextCentered(f, rows[i], 1 + i * 11, i ? COLOR_WHITE : COLOR_GRAY);
+}
+
 void hockeyNext(Frame &f, Team t, const HockeyState &s, int64_t now, uint32_t ms, bool today) {
   HkNextLine steps[3];
   int n = 0;
@@ -338,12 +371,65 @@ bool AltTracker::scorer(Team t, uint32_t nowMs) const {
   return tr && tr->scorerOn && (uint32_t)(nowMs - tr->scorerEndMs) < HK_SCORER_WINDOW_MS;
 }
 
-void SlotClock::update(const Card &c, bool brk, uint32_t nowMs) {
-  const bool same = have_ && sameCard(c, cur_) && brk == brk_ && (int32_t)(nowMs - start_) >= 0;
+void SlotClock::update(const Card &c, bool brk, uint32_t nowMs, uint32_t slot) {
+  const bool same = have_ && sameCard(c, cur_) && brk == brk_ && slot == slot_ && (int32_t)(nowMs - start_) >= 0;
   if (!same) start_ = nowMs;
   cur_ = c;
   brk_ = brk;
+  slot_ = slot;
   have_ = true;
+}
+
+int alertRows(const char *event, char rows[3][32]) {
+  int n = 0;
+  const char *s = event ? event : "";
+  while (*s) {
+    while (*s == ' ') s++;
+    if (!*s) break;
+    const size_t len = strcspn(s, " ");
+    char word[32];
+    size_t take = len < sizeof word ? len : sizeof word - 1;
+    for (size_t i = 0; i < take; i++) word[i] = s[i] >= 'a' && s[i] <= 'z' ? (char)(s[i] - 'a' + 'A') : s[i];
+    word[take] = 0;
+    s += len;
+    for (const auto &e : NWS_SHORT)
+      if (!strcmp(word, e.word)) snprintf(word, sizeof word, "%s", e.shortForm);
+    while (textWidth(word) > ALERT_ROW_W) word[strlen(word) - 1] = 0;   // not in the table: cut, never past the rails
+    if (n) {
+      char joined[64];
+      snprintf(joined, sizeof joined, "%s %s", rows[n - 1], word);
+      if (textWidth(joined) <= ALERT_ROW_W) {   // that wide is far shorter than a row's buffer
+        memcpy(rows[n - 1], joined, sizeof rows[0] - 1);
+        rows[n - 1][sizeof rows[0] - 1] = 0;
+        continue;
+      }
+    }
+    // A fourth row takes the third one's place: the first two and the last stay.
+    if (n < 3) n++;
+    memcpy(rows[n - 1], word, sizeof word);
+  }
+  return n;
+}
+
+void alertWhen(const Alert &a, int64_t now, char rows[3][16]) {
+  const bool ahead = a.from > now;
+  const int64_t t = ahead ? a.from : a.until;
+  if (!t) {
+    snprintf(rows[0], sizeof rows[0], "UNTIL");
+    snprintf(rows[1], sizeof rows[1], "FURTHER");
+    snprintf(rows[2], sizeof rows[2], "NOTICE");
+    return;
+  }
+  snprintf(rows[0], sizeof rows[0], "%s", ahead ? "FROM" : "UNTIL");
+  formatTime12(t, rows[1], sizeof rows[1]);
+  const LocalTime today = toLocal(now);
+  int days = 0;   // calendar days ahead in the board's zone; 7 = more than 6
+  while (days < 7 && t >= localToEpoch(today.year, today.month, today.day, 0, 0, 0, days + 1)) days++;
+  char day[16];   // "SUN 12/6"
+  formatDay(t, day, sizeof day);
+  if (days == 0) snprintf(rows[2], sizeof rows[2], "TODAY");
+  else if (days < 7) snprintf(rows[2], sizeof rows[2], "%.3s", day);
+  else snprintf(rows[2], sizeof rows[2], "%.11s", day + 4);
 }
 
 WxIcon wmoKind(int code, bool day) {
@@ -358,7 +444,15 @@ WxIcon wmoKind(int code, bool day) {
 }
 
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms, uint32_t slotStartMs, const LocalWx *wx, const SkyView *sky) {
+                uint32_t ms, uint32_t slotStartMs, const LocalWx *wx, const SkyView *sky, const AlertShow *alerts) {
+  if (c.kind == CardKind::Alert || c.kind == CardKind::AlertNew) {
+    const uint32_t el = ms - slotStartMs;
+    const Alert *a = alerts && now ? alerts->at(el) : nullptr;
+    const bool bright = c.kind != CardKind::AlertNew || el % ALERT_PULSE_MS < ALERT_PULSE_ON_MS;
+    if (!a) f.clear();
+    else alertCard(f, *a, now, el % IDLE_ALERT_MS / ALERT_PAGE_MS, bright);
+    return;
+  }
   if (c.kind == CardKind::Sky) {
     if (!sky || !sky->have) f.clear();
     else skyCard(f, *sky, (uint32_t)(ms - slotStartMs) / SKY_PAGE_MS % 2);

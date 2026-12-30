@@ -62,6 +62,13 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
   auto newestFirst = [](const TeamView &v) { return -v.postSince; };
   Item it[MAX_TEAMS];
 
+  // 0. A new alert and nothing live: its card alone, over everything else.
+  if (x.alertsNew && !p.anyLive()) {
+    const uint32_t all_ = x.alertsNew * IDLE_ALERT_MS;
+    out[0] = {CardKind::AlertNew, Team::None, all_ > ALERT_NEW_MIN_MS ? all_ : ALERT_NEW_MIN_MS};
+    return 1;
+  }
+
   // 1. Held final, nothing live: that card alone for the hold time left (8.5).
   if (!p.anyLive()) {
     const int m = collect(p, Phase::Final, newestFirst, [](const TeamView &v) { return v.held && v.holdLeftMs; }, it);
@@ -74,11 +81,16 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
     }
   }
 
-  // 2. Pre-game focus: only the game-day cards of games starting within PREGAME_FOCUS_S.
+  // 2. Pre-game focus: only the game-day cards of games starting within PREGAME_FOCUS_S, and the alerts after them.
+  const Card alerts = {CardKind::Alert, Team::None, x.alerts * IDLE_ALERT_MS};
   if (now != 0) {
     auto soon = [now](const TeamView &v) { return v.start > now && v.start - now <= PREGAME_FOCUS_S; };
     const int m = collect(p, Phase::Today, byStart, soon, it);
-    if (m) return append(out, 0, it, m, CardKind::Today, IDLE_TODAY_MS);
+    if (m) {
+      int n = append(out, 0, it, m, CardKind::Today, IDLE_TODAY_MS);
+      if (x.alerts && n < MAX_CARDS) out[n++] = alerts;
+      return n;
+    }
   }
 
   int n = 0;
@@ -86,6 +98,7 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
   n = append(out, n, it, collect(p, Phase::Today, byStart, all, it), CardKind::Today, IDLE_TODAY_MS);
   n = append(out, n, it, collect(p, Phase::AtGame, byStart, all, it), CardKind::AtGame, IDLE_ATGAME_MS);
   n = append(out, n, it, collect(p, Phase::Next, byStart, all, it), CardKind::Next, IDLE_NEXT_MS);
+  if (x.alerts) out[n++] = alerts;
   if (x.weather) out[n++] = {CardKind::Weather, Team::None, IDLE_WEATHER_MS};
   if (x.forecast) out[n++] = {CardKind::Forecast, Team::None, IDLE_WEATHER_MS};
   if (x.sky) out[n++] = {CardKind::Sky, Team::None, IDLE_SKY_MS};
@@ -190,6 +203,8 @@ bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x) {
     case CardKind::Weather: return x.weather && !p.anyLive();
     case CardKind::Forecast: return x.forecast && !p.anyLive();
     case CardKind::Sky: return x.sky && !p.anyLive();
+    case CardKind::Alert: return x.alerts && !x.alertOver && !p.anyLive();
+    case CardKind::AlertNew: return x.alertsNew && !x.alertOver && !p.anyLive();
     case CardKind::None: break;
   }
   return false;
@@ -208,8 +223,10 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
   // A hold ends early when a game goes live (live wins; the hold resumes for what is left once nothing is live) or
   // when its window closed sooner than the dwell set at its start (e.g. the clock was set meanwhile).
   const bool holdOver = holding_ && (p.anyLive() || !p.view(cur_.team).held);
-  const bool boundary =
-      !started_ || restart_ || holdOver || !cardFits(cur_, p, x) || (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
+  // A new alert takes the screen from any idle card at once, a held final included.
+  const bool takeover = x.alertsNew && cur_.kind != CardKind::AlertNew && !p.anyLive();
+  const bool boundary = !started_ || restart_ || holdOver || takeover || !cardFits(cur_, p, x) ||
+                        (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
   if (!boundary) return cur_;
 
   live_ = p.anyLive();
@@ -221,7 +238,9 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
   // A live hold card (F alone in play) is not a step in a cycle: what follows it starts at index 0, so a break shows
   // F's break screen first and a new peek game waits for F's full slot.
   const bool afterLiveHold = cur_.kind == CardKind::Live && cur_.dwellMs == LIVE_HOLD_MS;
-  if (started_ && !restart_ && !holding_ && !afterLiveHold) {
+  // After the new-alert card the rotation starts from its top (again not a wrap: the clock team stays).
+  const bool afterNew = cur_.kind == CardKind::AlertNew;
+  if (started_ && !restart_ && !holding_ && !afterLiveHold && !afterNew) {
     for (int i = 0; i < n_; i++) {
       if (sameCard(list_[i], cur_)) {
         next = i + 1;
@@ -239,7 +258,7 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
     n_ = buildPlaylist(live_, p, order, now, nowMs, list_, x);
   }
   const bool onlyClock = n_ == 1 && list_[0].kind == CardKind::Clock;
-  if (!live_ && started_ && (wrapped || onlyClock)) {
+  if (!live_ && started_ && !afterNew && (wrapped || onlyClock)) {
     clockTeam_ = nextTeam(p.teams(), clockTeam_);
     for (int i = 0; i < n_; i++)
       if (list_[i].kind == CardKind::Clock) list_[i].team = clockTeam_;

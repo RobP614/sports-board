@@ -52,7 +52,7 @@ function placeOf(p) {
 function defaults() {
   return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
     clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, page: { theme: 'black-orange' },
-    weather: { show: true }, sky: { show: true }, place: noPlace(), teams: { list: [] } };
+    weather: { show: true }, sky: { show: true }, alerts: { show: true }, place: noPlace(), teams: { list: [] } };
 }
 var settings = defaults();
 settings.teams.list = (STARTS[mode] || ['ahl.roc', 'nfl.buf', 'nhl.buf']).map(function (id) { return { id: id, on: true }; });
@@ -69,6 +69,7 @@ var RULES = {
   'brightness.stayBright': [function (v) { return typeof v === 'boolean'; }, 'This must be on or off.'],
   'weather.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'sky.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
+  'alerts.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'clock.tz': [function (v) { return ZONES.some(function (z) { return z.id === v; }); }, 'Pick a time zone from the list.'],
   'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
     'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.'],

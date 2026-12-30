@@ -3,6 +3,7 @@
 // blocks on TLS). The board keeps the last good block of each team (KeptBoard, SPEC 7.5); errors never clear it.
 #include <stdint.h>
 
+#include "model/alerts.h"
 #include "model/board_merge.h"
 #include "model/local_wx.h"
 #include "model/ota_policy.h"
@@ -29,6 +30,15 @@ void relaySetTeams(const TeamList &list);
 void relaySetWeather(const Place &p, bool show);
 void relayGetWeather(LocalWx &out);                    // have = false: none
 void relayWeatherStatus(char *out, size_t n, int64_t now);   // the `s` line; no ZIP, town or coordinates
+// Weather alerts, the same way (the saved place and alerts.show), with their own pace: also asked at once when a game
+// ends. `now` = epoch seconds, 0 = unknown (nothing is on).
+void relaySetAlerts(const Place &p, bool show);
+void relayGetAlerts(AlertView &out, int64_t now);      // what is on, and which of it is new; or the samples
+void relayAlertsSeen(const AlertList &shown);          // their new-alert card was shown to its end
+SampleToggle relayToggleAlertSamples(int64_t now);     // serial `A`
+bool relayAlertSampling();
+void relayEndAlertSamples();
+void relayAlertStatus(char *out, size_t n, int64_t now);   // the `s` line; no ids, no event names
 // Copy of the kept board; false until any block was ever valid (a board without teams: until the time is known). `mock` (optional) says, atomically with the copy,
 // whether it came from a ?mock= fixture (a mock replaces the whole board as is: no merge, never persisted).
 bool relayGetBoard(KeptBoard &out, bool *mock = nullptr);

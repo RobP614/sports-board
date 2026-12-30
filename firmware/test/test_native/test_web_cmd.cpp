@@ -78,6 +78,12 @@ static void test_web_cmd_print_settings() {
   TEST_ASSERT_FALSE(allowed("C 1"));
 }
 
+// A shows the sample weather alerts: nothing is saved, and they end by themselves.
+static void test_web_cmd_alert_samples() {
+  TEST_ASSERT_TRUE(allowed("A"));
+  TEST_ASSERT_FALSE(allowed("A 1"));
+}
+
 // Y unlocks the Amerks: USB only.
 static void test_web_cmd_amerks_unlock_is_usb_only() {
   TEST_ASSERT_FALSE(allowed("Y"));
@@ -87,6 +93,7 @@ static void test_web_cmd_amerks_unlock_is_usb_only() {
 void runWebCmdTests() {
   RUN_TEST(test_web_cmd_amerks_unlock_is_usb_only);
   RUN_TEST(test_web_cmd_print_settings);
+  RUN_TEST(test_web_cmd_alert_samples);
   RUN_TEST(test_web_cmd_panel_restart);
   RUN_TEST(test_web_cmd_origin);
   RUN_TEST(test_webcmd_allows_single_keys);

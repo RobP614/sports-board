@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "../model/ahl_pp.h"
+#include "../model/alerts.h"
 #include "../gen/icons_gen.h"
 #include "../model/director.h"
 #include "../model/event_queue.h"
@@ -47,20 +48,30 @@ class AltTracker {
 // When the card on screen began its slot: the hockey intermission cycle (SPEC 5.2) is measured from it, so it opens at
 // END every time the card comes on screen and never mid-table. A slot is a continuous run of the same card (kind and
 // team) with the same break flag: a held card that the director restarts every second (LIVE_HOLD_MS) keeps its slot;
-// a different card, an animation or system screen in between (update with a None card), or the team going into or out
-// of its break starts a new one. A clock that went backwards (the evening's synthetic ms) also starts a new one.
+// a different card, an animation or system screen in between (update with a None card), the team going into or out
+// of its break, or another `slot` (the alert cards pass the Director's card start, so that one new-alert card right
+// after another begins again) starts a new one. A clock that went backwards (the evening's synthetic ms) also starts a new one.
 class SlotClock {
  public:
   // Call every loop with the card drawn this loop (None when no card is drawn) and that team's TeamView::brk.
-  void update(const Card &c, bool brk, uint32_t nowMs);
+  void update(const Card &c, bool brk, uint32_t nowMs, uint32_t slot = 0);
   uint32_t startMs() const { return start_; }
 
  private:
   Card cur_;
   bool brk_ = false;
   bool have_ = false;
-  uint32_t start_ = 0;
+  uint32_t start_ = 0, slot_ = 0;
 };
+
+// The event of a weather alert in up to three rows of at most 58 px (between the side rails): words that are wider are
+// shortened (THUNDERSTORM -> T-STORM), and of a longer name the first two rows and the last, which has WARNING, WATCH or
+// ADVISORY, stay. Returns the number of rows.
+constexpr int ALERT_ROW_W = 58;
+int alertRows(const char *event, char rows[3][32]);
+// The second page: "UNTIL" and the time and day it ends ("FROM" and when it starts, while that is ahead), or
+// UNTIL FURTHER NOTICE. The day is TODAY, a weekday, or a date ("1/15") when more than 6 days away.
+void alertWhen(const Alert &a, int64_t now, char rows[3][16]);
 
 // The pictogram for a WMO weather code.
 WxIcon wmoKind(int code, bool day);
@@ -69,6 +80,7 @@ WxIcon wmoKind(int code, bool day);
 // use `ms`, so a held card that restarts every second keeps alternating; the intermission cycle and the post-game hold's
 // final / GAME table alternation run from `slotStartMs` (SlotClock::startMs(); 0 = measure from ms 0), and so do the
 // two pages of the weather cards, which draw `wx`, and of the sun and moon card, which draws `sky` (nullptr or nothing in
-// it: a blank frame).
+// it: a blank frame), and the pages of the two alert cards, which draw what `alerts` lists (`now` = 0: blank).
 void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker &p, const AltTracker &alt, int64_t now,
-                uint32_t ms, uint32_t slotStartMs = 0, const LocalWx *wx = nullptr, const SkyView *sky = nullptr);
+                uint32_t ms, uint32_t slotStartMs = 0, const LocalWx *wx = nullptr, const SkyView *sky = nullptr,
+                const AlertShow *alerts = nullptr);
