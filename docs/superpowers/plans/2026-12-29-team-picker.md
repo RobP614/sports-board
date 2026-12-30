@@ -159,5 +159,6 @@ Tasks 1 to 5 done, reviewed, on the owner's board. 469 native, 485 relay and 125
 - Upgrade on the real board: Amerks, Bills, Sabres in that order, brightness kept, Amerks unlocked, nothing replayed, image validated at the first poll.
 - Six teams with four live games: all scores matched the NHL, the shared game (COL and STL) showed once, reorder and removal during live games took effect with the next poll. Two real goals (UTA) were celebrated once each.
 - Minimum free heap 48,520 B (66,196 B with three fixed teams), stack headroom loop 3,852 B, relay 10,948 B, longest poll 2.3 s.
-- Not deployed: the relay's `/v2/board?mock=1` and the Amerks summary fix (`relay/src/ht.ts`). Until then the board's `m` command fails.
-- Not checked on the board: a win celebration of a new team, a taken-back goal, an empty list, the page on a phone.
+- Relay with `/v2/board?mock=1` and the Amerks summary fix deployed with the owner's OK: version 162fa091-cc32-4e01-8145-1623052e73f0 (before: 931d541b-22d4-409d-86cf-8809aa8e183b). `/board` and `/v2/board` answers unchanged apart from `ts`.
+- Mocks on the board: a Blackhawks win was celebrated; with BUF and SEA in one game only the higher team's goal was.
+- Not checked on the board: a taken-back goal, an empty list, the page on a phone.
