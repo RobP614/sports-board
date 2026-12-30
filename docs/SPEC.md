@@ -740,7 +740,8 @@ Default settings, Eastern time.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
 - **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except
-  `W`/`Y`/`P`/`H`/`J`; console output mirrored (8 KB). On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
+  `W`/`Y`/`P`/`H`/`J`; console output mirrored (8 KB). A command sent by a browser is taken only from the board's own page (`Origin` = `Host`, else 403), so another
+  website cannot send one. On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
 - **Partitions:** as Bills `partitions_32mb.csv` (nvs/otadata offsets kept, two 8 MB OTA slots, coredump).
 - **Watchdog:** 30 s task WDT over loop, poll and OTA tasks; long blocking calls leave the WDT and are supervised (abort after 75 s).
 - **Safe mode:** 3 abnormal resets in 10 min -> static `SPORTS` / `BOARD` screen, WiFi/poll/OTA still run; ends after 30 min of clean uptime.

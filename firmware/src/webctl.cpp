@@ -183,6 +183,10 @@ static void handleLog() {
 }
 
 static void handleCmd() {
+  if (!webCmdOriginAllowed(server.header("Origin").c_str(), server.hostHeader().c_str())) {
+    server.send(403, "text/plain", "commands are only taken from the board's own page");
+    return;
+  }
   const String c = server.arg("c");
   if (!webCmdAllowed(c.c_str(), c.length())) {
     const char *why = c.length() == 0              ? "empty command (form field c)"
@@ -207,8 +211,8 @@ void webctlLoop() {
   const bool up = netConnected() && !netPortalOpen();
   if (up && !wasUp) {
     if (!started) {
-      static const char *headers[] = {"Content-Type"};
-      server.collectHeaders(headers, 1);
+      static const char *headers[] = {"Content-Type", "Origin"};
+      server.collectHeaders(headers, 2);
       server.addHandler(&apiHandler);
       server.on("/dev", HTTP_GET, handleDev);
       server.on("/log", HTTP_GET, handleLog);

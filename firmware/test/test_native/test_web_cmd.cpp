@@ -6,6 +6,22 @@
 
 static bool allowed(const char *s) { return webCmdAllowed(s, strlen(s)); }
 
+static void test_web_cmd_origin() {
+  TEST_ASSERT_TRUE(webCmdOriginAllowed("http://192.168.1.20", "192.168.1.20"));
+  TEST_ASSERT_TRUE(webCmdOriginAllowed("http://sports-board.local", "sports-board.local"));
+  TEST_ASSERT_TRUE(webCmdOriginAllowed("http://Sports-Board.local", "sports-board.local"));
+  TEST_ASSERT_TRUE(webCmdOriginAllowed("", "192.168.1.20"));   // curl
+  TEST_ASSERT_TRUE(webCmdOriginAllowed(nullptr, "192.168.1.20"));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("http://example.com", "192.168.1.20"));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("https://192.168.1.20", "192.168.1.20"));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("http://192.168.1.200", "192.168.1.20"));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("http://192.168.1.2", "192.168.1.20"));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("http://192.168.1.20:8080", "192.168.1.20"));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("null", "192.168.1.20"));   // a sandboxed page
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("http://", ""));
+  TEST_ASSERT_FALSE(webCmdOriginAllowed("http://example.com", nullptr));
+}
+
 static void test_webcmd_allows_single_keys() {
   const char *keys = "sSvrEdnptw+-cxh";
   for (const char *k = keys; *k; k++) {
@@ -72,6 +88,7 @@ void runWebCmdTests() {
   RUN_TEST(test_web_cmd_amerks_unlock_is_usb_only);
   RUN_TEST(test_web_cmd_print_settings);
   RUN_TEST(test_web_cmd_panel_restart);
+  RUN_TEST(test_web_cmd_origin);
   RUN_TEST(test_webcmd_allows_single_keys);
   RUN_TEST(test_webcmd_allows_line_cmds);
   RUN_TEST(test_webcmd_rejects_dangerous);
