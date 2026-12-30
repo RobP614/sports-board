@@ -159,6 +159,15 @@ def clock_card(go_col, word, word_col, divider, hour=7, minute=42, pm=True):
     return cv
 
 
+def clock_none(hour=7, minute=42, pm=True):
+    """The clock card of a board without teams."""
+    cv = Canvas()
+    ctext(cv, "SPORTS", 0, YEL, B8)
+    ctext(cv, "BOARD", 9, WHT, B8)
+    group(cv, [(f"{hour}:{minute:02d}", B12, WHT, 0), ("PM" if pm else "AM", B8, YEL, 3)], 31)
+    return cv
+
+
 def hk_summary(t, scope, goals, sog=None, opp="SEA", opp_bg=SEA):
     """Intermission period summary (SPEC 5.2): a two-team table on black.
     Header y1: scope (1ST/2ND/3RD/OT or GAME) YEL at x2; column heads GRY B8, G right-aligned to x40, SOG to x62.
@@ -357,6 +366,7 @@ if __name__ == "__main__":
         ("roc_away_nofeed", at_game(AMERKS, "HFD", HFD, True)),
         ("clock_sabres", clock_card(SGOLD, "SABRES", BLUE, [(0, 31, BLUE), (32, 63, SGOLD)])),
         ("clock_amerks", clock_card(WHT, "AMERKS", RED, [(0, 20, RED), (21, 42, WHT), (43, 63, BLUE)])),
+        ("clock_none", clock_none()),
         ("clock_bills_ref", R.offseason()),
         ("card_lineup", rows_card([("AMERKS", RED, "7:05", YEL), ("SABRES", SGOLD, "SUN", WHT), ("BILLS", BLUE, "SUN", WHT)])),
         ("card_scores", rows_card([("AMERKS", RED, "2-1", WHT), ("BILLS", BLUE, "21-17", WHT), ("SABRES", SGOLD, "3-2", GRN)])),

@@ -75,8 +75,8 @@ bool TakenBack::step(const TeamBlock &b, uint32_t nowMs, bool &dropped) {
     idScore = h.usScore;
   } else {
     dropped = h.usScore < score;
-    if (dropped) {
-      lagScore = flipped ? score : 0;
+    if (flipped || dropped) {
+      lagScore = flipped && dropped ? score : 0;
       lagSinceMs = nowMs;
     }
     if (lagScore && (h.usScore > lagScore || (uint32_t)(nowMs - lagSinceMs) >= SOURCE_LAG_MS)) lagScore = 0;
@@ -149,14 +149,14 @@ bool EventQueue::noteRealBlock(Known &k, const TeamBlock &b, const TeamEvent &e,
   bool dropped;
   takenBack = k.takenBack.step(b, nowMs, dropped) && e.anim == AnimId::HockeyGoal;
   if (dropped) {
-    k.forgetScoreIdsAbove(e.score);
     for (int i = 0; i < qLen_; i++) {   // the goal that was taken back may still be waiting for its turn
-      const Pending &p = q_[i];
+      const Pending p = q_[i];
       if (p.team == b.team && !p.mock && p.anim == AnimId::HockeyGoal && p.score > e.score) {
-        dropQueued(b.team);
+        record(b.team, p.id, false);   // also drops it; recorded, in case its id outlasts the score by a poll
         break;
       }
     }
+    k.forgetScoreIdsAbove(e.score);
   }
   return recordOnly;
 }

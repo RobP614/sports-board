@@ -75,8 +75,8 @@ constexpr uint32_t SOURCE_LAG_MS = 120000;
 //   The source changes and our score falls with it: more likely the new source is behind than a goal was taken back at that
 //   very moment. For SOURCE_LAG_MS a goal that only brings the score back to where it was is not celebrated again.
 //
-// With the NHL API alone, a new goal is held back only if our score is lower than at the previous block although a goal was
-// added: two goals taken back and one scored within one poll.
+// With one source, a goal the queue does not know is held back only if our score did not rise since the last block and is
+// lower than it was with the goal before: a real one is lost only when goals are taken back and scored within one poll.
 struct TakenBack {
   bool inGame = false;       // the rest is about a game in progress
   char src[6] = "";
