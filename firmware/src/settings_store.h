@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "model/brightness.h"
 #include "model/settings.h"
 
 void settingsBegin();                       // setup(), after healthBegin and before displayBegin: load, apply the zone
@@ -17,3 +18,7 @@ void settingsPrint();                       // serial / web `C`
 
 void brightnessPreview(int pct);            // the panel shows this level for 5 s after the last call
 bool brightnessPreviewActive(uint32_t nowMs, uint8_t &level);
+
+// "Use this now" (model/brightness.h). RAM only: after a restart the board is back on the schedule.
+bool brightnessHoldSet(HoldMode mode);       // false: the clock is not set yet
+const BrightnessHold *brightnessHold();      // nullptr in safe mode, which ignores a hold

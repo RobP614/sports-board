@@ -50,6 +50,7 @@ void runAhlPpTests();     // test_ahl_pp.cpp
 void runLocaltimeTests(); // test_localtime.cpp
 void runSettingsTests();  // test_settings.cpp
 void runSettingsApiTests();   // test_settings_api.cpp
+void runBrightnessHoldTests();   // test_brightness_hold.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8404,5 +8405,6 @@ int main() {
   runLocaltimeTests();
   runSettingsTests();
   runSettingsApiTests();
+  runBrightnessHoldTests();
   return UNITY_END();
 }

@@ -99,6 +99,8 @@ class BoardApi : public ApiPlatform {
   }
   ApplyResult resetSettings() override { return settingsReset(); }
   void previewBrightness(int pct) override { brightnessPreview(pct); }
+  bool holdBrightness(HoldMode mode) override { return brightnessHoldSet(mode); }
+  BrightnessNow brightness() override { return boardBrightness(); }
   void requestUpdateCheck() override { otaRequestCheck(false); }
   ApiStatus status() override {
     strlcpy(ip_, WiFi.localIP().toString().c_str(), sizeof ip_);
