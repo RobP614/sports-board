@@ -463,10 +463,15 @@ const AWAY_CLOCK_REUSE_S = 60;
 const KEY_BACKOFF_S = 1800;
 /** A failed summary is retried soon: it carries the goal event. */
 const SUMMARY_BACKOFF_S = 60;
-/** A summary that does not yet list every goal of ours the clock counts is refetched after this long. */
+/** A live summary that lists more or fewer goals of ours than the clock counts is refetched after this long. */
 const SUMMARY_LAG_TTL_S = 60;
+/**
+ * One that agrees, after this long: a goal may have been taken back and another one scored while other isolates were asked,
+ * and the count alone does not show it. About 30 calls a game, next to about 500 for the clock.
+ */
+const SUMMARY_LIVE_TTL_S = 300;
 const HOUR_S = 3600;
-const LONG_TTL_S = 6 * HOUR_S; // schedule, standings, summaries, finished / far-off clocks
+const LONG_TTL_S = 6 * HOUR_S; // schedule, standings, summaries of finals, finished / far-off clocks
 /** While a game of today (or of last night, before 06:00) is this far past its start and not final, the final is due. */
 const FINAL_DUE_S = 9000;
 const SCHEDULE_FINAL_DUE_TTL_S = 900;
@@ -674,6 +679,12 @@ function getClock(row: HtRow, nowS: number, key: string, deadlineMs: number, req
   return row.home ? htRequired(id, name, nowS, ttl, load) : htRequired(id, name, nowS, ttl, load, AWAY_CLOCK_REUSE_S, true);
 }
 
+/** Our goal count fell (a goal was taken back): this game's summaries for a higher count list a goal that does not count. */
+function dropSummariesAbove(gameId: string, ours: number): void {
+  const prefix = `summary:${gameId}:`;
+  for (const k of htCache.keys()) if (k.startsWith(prefix) && Number(k.slice(prefix.length)) > ours) htCache.delete(k);
+}
+
 /** The most recently fetched cached body whose id starts with `prefix`, else null. */
 function newestCached(prefix: string): Json | null {
   let best: { json: Json; atMs: number } | null = null;
@@ -744,10 +755,10 @@ export async function fetchRoc(nowS: number, key: string | undefined, budgetMs: 
     const c = clockFor(clock, game.gameId);
     const state = c ? stateOf(c, game) : game.final ? "post" : "pre";
     const ours = c ? goals(c.visiting_goal_count) : game.usGoals;
+    if (state === "in") dropSummariesAbove(game.gameId, ours);
     if (ours > 0 || state === "post") {
       const name = `summary ${game.gameId}`;
-      // 6 h once it lists every goal of ours the clock counts (or the game is over); a lagging summary is refetched in 60 s.
-      const ttl = (j: Json) => (state === "post" || ourGoals(j).length >= ours ? LONG_TTL_S : SUMMARY_LAG_TTL_S);
+      const ttl = (j: Json) => (state === "post" ? LONG_TTL_S : ourGoals(j).length === ours ? SUMMARY_LIVE_TTL_S : SUMMARY_LAG_TTL_S);
       summary = await htBest(
         `summary:${game.gameId}:${ours}`,
         nowS,

@@ -15,6 +15,11 @@ struct KeptBoard {
   BoardState b;
   uint32_t freshMs[MAX_TEAMS] = {};        // millis() when the block was last taken from a non-stale fresh block
   uint32_t emptySinceMs[MAX_TEAMS] = {};   // millis() of the first empty block in the current run of empties
+
+  void clear() {   // see BoardState::clear
+    b.clear();
+    for (int i = 0; i < MAX_TEAMS; i++) freshMs[i] = emptySinceMs[i] = 0;
+  }
 };
 
 // Makes the board hold exactly the teams in `list`, in that order: a team that left is dropped with its freshness, one
@@ -26,7 +31,8 @@ void keepTeams(KeptBoard &k, const Team *list, int n);
 // for an older list just has blocks nobody wants, or lacks one). Top-level ts/poll/stale always come from `fresh`. Per
 // team whose block in `fresh` is valid:
 //  - R2: a block marked stale (or any block of a body with top-level stale) replaces kept data only when there is none;
-//    it never sets freshMs.
+//    it never sets freshMs. A block taken this way is marked stale itself, so in the kept board a block's stale() means
+//    "no real data of this team yet"; b.stale only describes the last reply.
 //  - R1: an empty block replaces kept data only when the kept block is over (not in, not post, and its next start is
 //    0 or more than 6 h before `now`), or when empties have arrived for EMPTY_ACCEPT_MS (6 h).
 //  - anything else replaces the kept block. A taken non-stale block sets freshMs = nowMs (1 if 0) and clears

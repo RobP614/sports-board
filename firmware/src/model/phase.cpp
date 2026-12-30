@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "due.h"
 #include "localtime.h"
 #include "final_hold.h"
 #include "same_game.h"
@@ -97,7 +98,8 @@ void PhaseTracker::update(const KeptBoard &k, int64_t now, uint32_t nowMs) {
       v.start = blk.start > 0 ? blk.start : tr.curStart;
       if (live) {
         const uint32_t f = k.freshMs[i];
-        v.stale = f == 0 || (uint32_t)(nowMs - f) > LIVE_STALE_MS;
+        if (f != tr.staleFrom && elapsedMs(nowMs, f) > LIVE_STALE_MS) tr.staleFrom = f;
+        v.stale = f == 0 || f == tr.staleFrom;   // until a new block comes, however long that takes
       }
       continue;
     }

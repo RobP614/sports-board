@@ -20,6 +20,13 @@ TeamBlock *BoardState::add(Team t) {
   return &blocks[n++];
 }
 
+void BoardState::clear() {   // add() resets a block before it is used
+  ts = 0;
+  poll = 30;
+  stale = false;
+  n = 0;
+}
+
 TeamList BoardState::list() const {
   TeamList l;
   for (int i = 0; i < n; i++) l.add(blocks[i].team);

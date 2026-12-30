@@ -1013,6 +1013,68 @@ describe("final review fixes (fetchRoc)", () => {
     expect(summaryCalls()).toBe(3);
   });
 
+  /** sum424 with its latest goal under another id: the 4th goal was taken back and another one scored. */
+  const sum424Replaced = (id: string): Json => {
+    const sm = j(sum424);
+    for (const p of sm.periods) for (const g of p.goals) if (g.game_goal_id === "155634") g.game_goal_id = id;
+    return sm;
+  };
+
+  it("F3c. a goal taken back, then a new one: the event has the new goal's id, not the cached one", async () => {
+    const t = s("2026-12-02T20:00:00-05:00");
+    const at = async (dt: number, ours: string, sm: Json) => {
+      ht.clocks = { "1029424": live424(ours) };
+      ht.summaries = { "1029424": sm };
+      return (await fetchRoc(t + dt, KEY)).event?.id;
+    };
+    expect(await at(0, "3", sum424Lagging())).toBe("1029424-155632");
+    expect(await at(25, "4", j(sum424))).toBe("1029424-155634");
+    expect(await at(50, "3", sum424Lagging())).toBe("1029424-155632");
+    expect(summaryCalls()).toBe(2); // the goal before is still cached
+    expect(await at(75, "4", sum424Replaced("155700"))).toBe("1029424-155700");
+    expect(summaryCalls()).toBe(3);
+    // Back to no goal of ours at all, then one: the same.
+    await at(100, "0", sum424Lagging());
+    expect(await at(125, "4", sum424Replaced("155701"))).toBe("1029424-155701");
+    expect(summaryCalls()).toBe(4);
+  });
+
+  it("F3d. the count fell while another isolate was asked: the live summary is refreshed after 5 min", async () => {
+    const t = s("2026-12-02T20:00:00-05:00");
+    ht.clocks = { "1029424": live424("4") };
+    ht.summaries = { "1029424": j(sum424) };
+    expect((await fetchRoc(t, KEY)).event?.id).toBe("1029424-155634");
+    ht.summaries = { "1029424": sum424Replaced("155700") };
+    expect((await fetchRoc(t + 299, KEY)).event?.id).toBe("1029424-155634");
+    expect((await fetchRoc(t + 300, KEY)).event?.id).toBe("1029424-155700");
+    expect(summaryCalls()).toBe(2);
+    // The refresh fails: the event stays.
+    ht.fail = new Set(["summary"]);
+    expect((await fetchRoc(t + 600, KEY)).event?.id).toBe("1029424-155700");
+    expect(summaryCalls()).toBe(3);
+  });
+
+  it("F3e. a summary that still lists a goal the clock no longer counts is asked for again after 60 s", async () => {
+    const t = s("2026-12-02T20:00:00-05:00");
+    ht.clocks = { "1029424": live424("3") };
+    ht.summaries = { "1029424": j(sum424) };
+    await fetchRoc(t, KEY);
+    ht.summaries = { "1029424": sum424Lagging() };
+    expect((await fetchRoc(t + 60, KEY)).event?.id).toBe("1029424-155632");
+  });
+
+  it("F3f. a live away game built every 20 s for 2.5 h asks for the summary at most 32 times; the final keeps its 6 h", async () => {
+    const t = s("2026-12-02T19:05:00-05:00");
+    ht.clocks = { "1029424": live424("4") };
+    ht.summaries = { "1029424": j(sum424) };
+    for (let dt = 0; dt < 9000; dt += 20) await fetchRoc(t + dt, KEY);
+    expect(summaryCalls()).toBeLessThanOrEqual(32);
+    const live = summaryCalls();
+    ht.clocks = { "1029424": j(clock424) };
+    for (let dt = 9000; dt < 9000 + 3600; dt += 60) await fetchRoc(t + dt, KEY);
+    expect(summaryCalls()).toBeLessThanOrEqual(live + 1);
+  });
+
   it("F4. a home game night built every 20 s: pre 3 h + 2.5 h live + 30 min post <= 70 HockeyTech calls; to 06:00 adds only 6-hourly refreshes", async () => {
     const start = s("2026-12-05T17:05:00-05:00");
     const end = start + 9000;

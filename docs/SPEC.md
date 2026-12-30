@@ -386,7 +386,7 @@ Each block computes its own `poll`; the top-level `poll` is the minimum (relay a
 | `none` | 21600 s |
 
 Upstream cache TTL per source: ESPN NFL 1 s (the Bills block is also kept fresh 1 s; ESPN's own max-age is 3 s scoreboard, 7 s summary, so lower gains nothing); NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
-20 s, home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
+20 s, live away summary 5 min (60 s while it disagrees with the clock's goal count; dropped when that count falls), home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
 amerks.com HTML 60 min (10 min from 2 h to 4 h after a scheduled start).
 
 Bills `redzone` is true only while ESPN says `isRedZone`, the Bills have the ball, and the last play was not a score, kick or turnover, no
@@ -560,6 +560,8 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 - Bills scoring animations (TD, FG, PAT, 2PT) play twice, then the tail once; every other animation plays once. A TD-first chain is TD x2 + tail, then PAT x2 + tail.
 - Queue FIFO, at most one waiting per team (a newer event for the same team replaces it). De-dupe: the last 8 played or recorded ids per team in RAM, the newest also in NVS (namespace `evt`, key = team id, §9).
 - **New rule: the first good poll after boot never animates; it only records event ids** (a hockey goal id stays in the feed all game). Also no animation on a `src` change (7.2).
+- **Stale blocks** (`stale` on the block or the body) neither play nor record: the first block that is not stale is the team's
+  first good one. A goal scored while the relay had nothing new plays when real data returns.
 - **WIN replays** (`-final-r1`, `-final-r2`, 7.2 / 8.5) play only when no game is `LIVE`; while one is, the replay id is recorded
   (persisted like a played id) without playing, so it never interrupts a live game. The first `-final` plays as before.
 - No events for `detail:false` games.
@@ -569,10 +571,16 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
   celebrated. (1) A remembered id is ignored. (2) An unknown id is recorded without playing when our score has not risen since the
   last block and is lower than it was with the previous id: this covers a restart during the game, and a score that changes one poll
   before the id. (3) ESPN's ids are `<game>-g<score>`, so the next real goal repeats the lost goal's id: when our score falls, the
-  remembered `-g<n>` ids above it are forgotten, and that goal plays. (4) When the source changes and our score falls with it, the
-  new source is probably behind: for 2 min (`SOURCE_LAG_MS`) a goal that only restores the score is recorded. (5) A goal taken back
-  while its celebration waits is dropped. Within one source a real goal is lost only if goals are taken back and scored inside one
-  poll, so that the score does not rise.
+  remembered `-g<n>` ids above it are forgotten a minute later (`SCORE_ID_LOST_MS`), and that goal plays. An id that is back within
+  the minute was missing from one out-of-date reply and does not play again. (4) When the source changes and our score falls with it, the
+  new source is probably behind: for 2 min (`SOURCE_LAG_MS`) a goal that only restores the score is recorded. (5) A goal whose
+  celebration still waits when our score falls below it leaves the queue, but it stays owed: it plays when our score is back,
+  also under the other source's id, or when its id is still the newest a minute later (an earlier goal was taken back, not
+  this one). Another goal that plays settles it. The score may come a poll before the goal or after it, and ids have no order
+  (2026-12-29: `-1005`, then `-259`). Where the rules cannot tell, a real goal is not lost rather than an old one not repeated:
+  after a restart between the fall of the score and the change of the id, the goal before the lost one plays; so does a goal
+  older than the 8 remembered ids. Real goals are not celebrated in three cases: taken back and scored inside one poll, so that
+  the score does not rise; on ESPN within a minute after one was taken back; and in the very poll in which the source changes.
 
 ### 8.5 Finals
 Hockey final alternates status A / B (4 s / 3 s). Bills final = existing still (`W 10-3`). Several finals each get a card, newest
@@ -705,7 +713,7 @@ Default settings, Eastern time.
 - **Polling:** obey `poll`; 5 s HTTP timeout; exponential backoff 10 s doubling to a 60 s cap; keep last good data per team. A returning WiFi link polls at once.
 - **WiFi outage:** while down (saved network, no portal) `WiFi.begin()` is retried every 30 s; after 15 min down the board restarts (software reset, not a crash).
 - **OTA:** nightly 03:00 board time + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/v2/board` first and
-  update only if it succeeded that cycle; stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
+  update only if it succeeded that cycle (also when the reply has no block for any picked team: the update may be the cure); stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
 - **Update now (owner switch):** besides the nightly window the OTA task fetches the manifest every **5 min + 0-60 s**, only
   after a good `/v2/board` poll (not while a `?mock=` fixture is shown), never while the running image is pending verify and
@@ -722,7 +730,7 @@ Default settings, Eastern time.
   next tagged release rewrites it without `now`. A flip reaches boards within about 2 min (relay cache 60 s) plus up to
   6 min until their next check. `v` shows when the next update-now check is due.
 - **Channels:** dev unit = `beta`, Rob's unit = `stable`; releases go dev -> `beta` first, then `stable`.
-- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/v2/board` reply (also one without teams); else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
+- **Rollback:** app rollback enabled; the new image validates after a drawn screen **and** one good `/v2/board` reply in which it could read a block of at least one picked team (any good reply when no team is picked); else reverts after 20 min. `-DBB_FAIL_VALIDATION=1` (tag containing `-bad`) tests it.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
 - **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except

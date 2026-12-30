@@ -41,7 +41,7 @@ struct OtaContext {
   const char *currentVersion = "";
   int failedAttempts = 0;        // installs of the manifest version that never validated (otaAttemptCount)
   bool lastPollGood = false;     // the latest /bills poll (this cycle) was HTTP 200 + parsed
-  bool haveState = false;        // a good /bills body has been received
+  bool haveState = false;        // it is known which games are on, as far as the relay knows (otaBoardContext)
   GameState state = GameState::None;
   int64_t nextKickoff = 0;       // epoch seconds, 0 = unknown
   int64_t now = 0;               // epoch seconds, 0 = unknown
@@ -74,6 +74,17 @@ uint32_t otaNowCheckDelayMs(uint32_t random);
 // clock) every known start counts.
 void otaBoardSummary(const BoardState &b, GameState &state, int64_t &nextStart, int64_t now = 0);
 
+// Fills in what otaDecide needs to know about the games: haveState, lastPollGood, now, state, nextKickoff. `b` is the kept
+// board of `listed` picked teams (`mock` = it is a ?mock= fixture, which is no game state), `pollGood` = this cycle's poll
+// was good, `clock` = epoch seconds, 0 = unknown (the board's ts is used).
+// A good poll is enough: a board whose teams all have no block (the relay does not know them) must still get the update
+// that may cure it. The games of the kept blocks still hold it back.
+void otaBoardContext(OtaContext &c, const BoardState &b, int listed, bool mock, bool pollGood, int64_t clock);
+
+// Whether a good reply proves a new image (RollbackGate::goodPoll): it could read a block of at least one team it asked
+// for (`asked`), or it asked for none.
+bool otaPollProves(const BoardState &reply, const TeamList &asked);
+
 // ---- Nightly schedule ---------------------------------------------------------------------------------
 // The check for a calendar date (board time) is due from 03:00 + jitter until 04:30, once per date.
 int otaNightKey(int64_t now);                  // YYYYMMDD in the board's zone
@@ -101,7 +112,7 @@ uint32_t pollBackoffSeconds(int fails, bool pendingVerify);
 
 // ---- Rollback validation gate -------------------------------------------------------------------------
 // A freshly flashed image (pending verify) is marked valid only after it has presented a screen AND got
-// one good /bills; if that has not happened OTA_VALIDATE_TIMEOUT_MS after boot it is rolled back.
+// one good poll (otaPollProves); if that has not happened OTA_VALIDATE_TIMEOUT_MS after boot it is rolled back.
 // `neverValidate` (BB_FAIL_VALIDATION build) makes the image skip validation so the timeout reverts it.
 class RollbackGate {
  public:

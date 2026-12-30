@@ -19,6 +19,7 @@
 #include "model/brightness.h"
 #include "model/demo.h"
 #include "model/director.h"
+#include "model/due.h"
 #include "model/localtime.h"
 #include "model/evening.h"
 #include "model/event_player.h"
@@ -908,7 +909,7 @@ static void drawNormal() {
   const bool safe = healthSafeMode();
   SelectInput sys;
   sys.portalOpen = netPortalOpen();
-  sys.offlineLong = (realMs - lastOnlineMs) > OFFLINE_SCREEN_MS;
+  sys.offlineLong = olderThan(lastOnlineMs, realMs, OFFLINE_SCREEN_MS);
   sys.safeMode = safe;
   sys.phaseMs = ms;
   const ScreenKind sk = chooseScreen(noBlock, sys);

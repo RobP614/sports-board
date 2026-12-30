@@ -9,6 +9,7 @@
 #include "config.h"
 #include "console.h"
 #include "net.h"
+#include "model/due.h"
 #include "model/ota_policy.h"
 #include "model/mock_query.h"
 #include "model/relay_url.h"
@@ -19,7 +20,7 @@ static SemaphoreHandle_t mtx = nullptr;
 static KeptBoard latest;            // guarded by mtx
 static KeptBoard realLatest;        // guarded by mtx: real data kept aside while a mock is shown
 static RelayStatus status;          // guarded by mtx
-static uint32_t nextPollAt = 0;     // task-private
+static Due nextPoll;                // task-private
 static bool mockActive = false;     // guarded by mtx
 static uint32_t mockSinceMs = 0;    // guarded by mtx: when the current mock went on screen
 static TaskHandle_t pollTaskHandle = nullptr;   // for the stack high-water mark (serial S)
@@ -113,8 +114,10 @@ static void doPollInner() {
       status.polls++;
       status.lastGoodMs = now ? now : 1;
     }
-    nextPollAt = now + (uint32_t)s.poll * 1000UL;
-    otaNoteGoodPoll();   // rollback gate: HTTP 200 and a /v2 body, also one without teams
+    uint32_t wait = (uint32_t)s.poll;
+    if (otaPollProves(s, polledTeams)) otaNoteGoodPoll();   // rollback gate
+    else if (otaPendingVerify() && wait > PENDING_VERIFY_BACKOFF_MAX_S) wait = PENDING_VERIFY_BACKOFF_MAX_S;
+    nextPoll.after(now, wait * 1000UL);
     logPoll("poll", code, &s, 0);
     return;
   }
@@ -129,7 +132,7 @@ static void doPollInner() {
     status.polls++;
   }
   const uint32_t backoff = pollBackoffSeconds(fails, otaPendingVerify());   // capped at 60 s while pending verify
-  nextPollAt = now + backoff * 1000UL;
+  nextPoll.after(now, backoff * 1000UL);
   logPoll("poll", code == HTTP_CODE_OK ? -102 : code, nullptr, (int)backoff);
 
   // TLS cannot verify certificates while the clock is still 1970: if NTP is blocked, learn the time
@@ -139,7 +142,7 @@ static void doPollInner() {
     int c2 = fetch(url, true, b2);
     if (c2 == HTTP_CODE_OK && parseBoardV2(b2.c_str(), b2.length(), s)) {
       netSetClockFromRelay(s.ts);
-      nextPollAt = millis() + 2000;
+      nextPoll.after(millis(), 2000);
       Con.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
     }
   }
@@ -208,12 +211,12 @@ static void pollTask(void *) {
     const uint32_t now = millis();
     {
       Lock l;
-      status.nextPollInMs = (int32_t)(nextPollAt - now) > 0 ? nextPollAt - now : 0;
+      status.nextPollInMs = nextPoll.leftMs(now);
     }
     static bool wasConnected = false;
     const bool connected = netConnected();
     if (connected && !wasConnected) {
-      nextPollAt = 0;
+      nextPoll.now();
       {
         Lock l;
         status.fails = 0;
@@ -243,9 +246,9 @@ static void pollTask(void *) {
         if (mockActive) latest = realLatest;
         mockActive = status.mock = false;
       }
-        nextPollAt = 0;
+        nextPoll.now();
         break;
-      case Cmd::Force: nextPollAt = 0; break;
+      case Cmd::Force: nextPoll.now(); break;
       case Cmd::None: break;
     }
     bool mock;
@@ -255,16 +258,16 @@ static void pollTask(void *) {
       if (mock && testScreenExpired(mockSinceMs, now, TEST_SCREEN_TIMEOUT_MS)) {
         latest = realLatest;   // same restore as "m live", in the same step that clears the flag
         mockActive = status.mock = mock = false;
-        nextPollAt = 0;
+        nextPoll.now();
         Con.println("mock: 10 min up, back to live data");
       }
     }
     if (mock) continue;   // a mock stays on screen until "m live" or the timeout
     {
       Lock l;
-      if (teams != polledTeams) nextPollAt = now;   // also when the list changed while a poll was under way
+      if (teams != polledTeams) nextPoll.now();   // also when the list changed while a poll was under way
     }
-    if ((int32_t)(now - nextPollAt) >= 0) doPoll();
+    if (nextPoll.due(now)) doPoll();
   }
 }
 
@@ -291,14 +294,9 @@ void relaySetTeams(const TeamList &list) {
   keepTeams(mockActive ? realLatest : latest, list.t, list.n);   // a mock keeps its own teams
 }
 
-RelayGate relayGate(int64_t now) {
+void relayOtaContext(OtaContext &c, bool pollGood, int64_t clock) {
   Lock l;
-  RelayGate g;
-  g.mock = status.mock;
-  g.have = latest.b.anyValid() || teams.n == 0;
-  g.ts = latest.b.ts;
-  otaBoardSummary(latest.b, g.state, g.nextStart, now ? now : g.ts);
-  return g;
+  otaBoardContext(c, latest.b, teams.n, status.mock, pollGood, clock);
 }
 
 uint32_t relayStackHeadroom() { return pollTaskHandle ? (uint32_t)uxTaskGetStackHighWaterMark(pollTaskHandle) : 0; }

@@ -2,6 +2,7 @@
 // two picked teams in one game, goals that are taken back, 4-6 live games, and the drawing of every catalog team.
 #include <stdio.h>
 #include <string.h>
+#include <string>
 #include <unity.h>
 
 #include "../gen/expected_anims.h"
@@ -11,6 +12,7 @@
 #include "config.h"
 #include "gen/hockey_anims_gen.h"
 #include "model/director.h"
+#include "model/evening.h"
 #include "model/event_queue.h"
 #include "model/final_hold.h"
 #include "model/ota_policy.h"
@@ -435,22 +437,56 @@ const char *decisionText(EventDecision d) {
        : d == EventDecision::Recorded ? "Recorded" : "Ignored";
 }
 
-// The game of 2026-12-29 as recorded from the NHL API: Chicago's first goal was taken back after two minutes.
+// The game of 2026-12-29 as recorded from the NHL API, both teams, every change of score or goal. Chicago's first goal was
+// taken back after two minutes. Vegas's fifth: the score came a minute before the goal, whose id (259) is lower than the
+// ones before it: ids have no order.
+struct Recorded { int score; const char *id; EventDecision want; };
+constexpr Recorded CHI_GAME[] = {
+    {0, "", EventDecision::Ignored},
+    {1, "2026020631-304", EventDecision::Started},
+    {0, "", EventDecision::Ignored},
+    {1, "2026020631-364", EventDecision::Started},   // a real one, back to the same score
+    {2, "2026020631-824", EventDecision::Started},
+};
+constexpr Recorded VGK_GAME[] = {
+    {0, "", EventDecision::Ignored},
+    {1, "2026020631-689", EventDecision::Started},
+    {2, "2026020631-741", EventDecision::Started},
+    {3, "2026020631-995", EventDecision::Started},
+    {4, "2026020631-1005", EventDecision::Started},
+    {5, "2026020631-1005", EventDecision::Ignored},   // the score only
+    {5, "2026020631-259", EventDecision::Started},
+};
+
 void test_taken_back_recorded_game() {
   Feed f;
-  f.poll(0, "");
-  ASSERT_DECISION(Started, f.poll(1, "2026020631-304"));
-  ASSERT_DECISION(Ignored, f.poll(0, ""));
-  ASSERT_DECISION(Started, f.poll(1, "2026020631-364"));   // a real one, back to the same score
-  ASSERT_DECISION(Ignored, f.poll(1, "2026020631-364"));
-  ASSERT_DECISION(Started, f.poll(2, "2026020631-824"));
-  // Vegas in the same game: two plain goals.
+  for (const Recorded &r : CHI_GAME) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(decisionText(r.want), decisionText(f.poll(r.score, r.id, "nhl", 60000)), r.id);
+    ASSERT_DECISION(Ignored, f.poll(r.score, r.id));   // and the polls in between
+  }
   Feed v;
   v.t = VGK;
   v.q.begin({VGK});
-  v.poll(0, "");
-  ASSERT_DECISION(Started, v.poll(1, "2026020631-689"));
-  ASSERT_DECISION(Started, v.poll(2, "2026020631-741"));
+  for (const Recorded &r : VGK_GAME) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(decisionText(r.want), decisionText(v.poll(r.score, r.id, "nhl", 60000)), r.id);
+    ASSERT_DECISION(Ignored, v.poll(r.score, r.id));
+  }
+  // The end: Vegas won 5-2.
+  static KeptBoard k;
+  k = KeptBoard();
+  add(k, VGK, hk(GameState::Post, 5, 2, "CHI", "2026020631-final"), "nhl:2026020631", NOW);
+  ASSERT_DECISION(Started, v.q.onBoard(k, 0, v.ms += 241000, false));
+  TEST_ASSERT_TRUE(v.q.currentAnim() == AnimId::HockeyWin);
+  k = KeptBoard();
+  add(k, CHI, hk(GameState::Post, 2, 5, "VGK"), "nhl:2026020631", NOW);
+  ASSERT_DECISION(Ignored, f.q.onBoard(k, 0, f.ms += 241000, false));
+
+  // Restarted between the score and the goal: still a goal.
+  Feed w;
+  w.t = VGK;
+  w.q.begin({VGK});
+  ASSERT_DECISION(Recorded, w.poll(5, "2026020631-1005"));
+  ASSERT_DECISION(Started, w.poll(5, "2026020631-259"));
 }
 
 // The feed falls back to the goal before: nothing is celebrated, and the next real goal is, whether the score or the id
@@ -484,6 +520,18 @@ void test_taken_back_falls_back_to_the_previous_goal() {
   // Two taken back in one poll with the id behind, then a real goal: our score rises, although it was higher before.
   ASSERT_DECISION(Ignored, f.poll(2, "g-10"));
   ASSERT_DECISION(Started, f.poll(3, "g-11"));
+}
+
+// The id goes back a poll before the score does, and the next goal's id also comes first: a goal.
+void test_taken_back_id_first() {
+  Feed f;
+  f.poll(0, "");
+  f.poll(1, "g-1");
+  ASSERT_DECISION(Started, f.poll(2, "g-2"));
+  ASSERT_DECISION(Ignored, f.poll(2, "g-1"));
+  ASSERT_DECISION(Ignored, f.poll(1, "g-1"));
+  ASSERT_DECISION(Started, f.poll(1, "g-3"));
+  ASSERT_DECISION(Ignored, f.poll(2, "g-3"));
 }
 
 // After a restart only the newest goal is known: the one before it shows itself by the lower score.
@@ -531,13 +579,39 @@ void test_taken_back_espn_ids() {
   ASSERT_DECISION(Started, f.poll(1, "401-g1", "espn"));
   ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn"));
   ASSERT_DECISION(Ignored, f.poll(1, "401-g1", "espn"));
-  ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn"));
+  ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn", SCORE_ID_LOST_MS));
   ASSERT_DECISION(Ignored, f.poll(2, "401-g2", "espn"));
   ASSERT_DECISION(Ignored, f.poll(0, "", "espn"));
-  ASSERT_DECISION(Started, f.poll(1, "401-g1", "espn"));
+  ASSERT_DECISION(Started, f.poll(1, "401-g1", "espn", SCORE_ID_LOST_MS));
   f.reboot();
   ASSERT_DECISION(Ignored, f.poll(1, "401-g1", "espn"));
   ASSERT_DECISION(Started, f.poll(2, "401-g2", "espn"));
+}
+
+// One out-of-date ESPN reply: the score falls and is back within a minute. That was no goal.
+void test_espn_old_copy_replays_nothing() {
+  Feed f;
+  f.poll(0, "", "espn");
+  for (int i = 1; i <= 3; i++) {
+    char id[16];
+    snprintf(id, sizeof id, "401-g%d", i);
+    ASSERT_DECISION(Started, f.poll(i, id, "espn"));
+  }
+  ASSERT_DECISION(Ignored, f.poll(2, "401-g2", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn", SCORE_ID_LOST_MS - 1));
+  // It stays: no goal later either, however long the feed goes on showing it.
+  for (int i = 0; i < 20; i++) ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  // Two old copies, each a little newer; another one of the first goal; and no goal at all.
+  ASSERT_DECISION(Ignored, f.poll(1, "401-g1", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(2, "401-g2", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(0, "", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  ASSERT_DECISION(Started, f.poll(4, "401-g4", "espn"));   // a new one is a new one
+  // Taken back, and scored again after more than a minute: a goal. The clock starts when the score falls.
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn"));
+  ASSERT_DECISION(Ignored, f.poll(3, "401-g3", "espn", SCORE_ID_LOST_MS - 1));
+  ASSERT_DECISION(Started, f.poll(4, "401-g4", "espn", 1));
 }
 
 // The relay changes its source: the first block of the other one only records. If that one is behind, its catching up is
@@ -595,6 +669,187 @@ void test_taken_back_while_waiting() {
   ASSERT_DECISION(Queued, poll(1, "c-1", 2, "t-3", 4000));
 }
 
+// Two teams: Tampa's goal plays (4.9 s) while Vegas's waits. Vegas's blocks go through the merge, so they can be stale.
+struct Waiting {
+  Store st;
+  EventQueue q{&st};
+  TeamList l{TBL, VGK};
+  uint32_t ms = 1000;
+  int tampa = 0;
+  int played = 0;             // Vegas's celebrations that started
+  char last[EVENT_ID_LEN] = "";
+  static KeptBoard &k() {
+    static KeptBoard b;
+    return b;
+  }
+  Waiting() {
+    k() = KeptBoard();
+    q.begin(l);
+  }
+  EventDecision poll(int us, const char *id, const char *src = "nhl", bool stale = false, uint32_t after = 100) {
+    static BoardState r;
+    r = BoardState();
+    TeamBlock &a = *r.add(TBL), &b = *r.add(VGK);
+    char tid[16] = "";
+    if (tampa) snprintf(tid, sizeof tid, "t-%d", tampa);
+    a.hk = hk(GameState::In, tampa, 0, "BOS", tid);
+    put(a.gid, "nhl:1");
+    b.hk = hk(GameState::In, us, 1, "CHI", id, src);
+    b.hk.stale = stale;
+    put(b.gid, !strcmp(src, "nhl") ? "nhl:2026020631" : "espn:401");
+    a.start = b.start = NOW;
+    ms += after;
+    mergeBoard(k(), r, l.t, l.n, ms, NOW);
+    const EventDecision d = q.onBoard(k(), 0, ms, false);
+    note();
+    return d;
+  }
+  void tampaScores() {   // with Vegas as it is
+    const HockeyState h = k().b.blocks[1].hk;
+    tampa++;
+    poll(h.usScore, h.eventId, h.src);
+    TEST_ASSERT_TRUE(q.active() && q.currentTeam() == TBL);
+  }
+  void playOut() {
+    for (int i = 0; i < 400; i++) {
+      q.onBoard(k(), 0, ms += 50, false);
+      note();
+    }
+    TEST_ASSERT_FALSE(q.active());
+  }
+  void note() {
+    if (!q.active() || q.currentTeam() != VGK) return;
+    if (!strcmp(last, q.lastPlayedId(VGK))) return;
+    put(last, q.lastPlayedId(VGK));
+    played++;
+  }
+};
+
+#define ASSERT_PLAYED(n, id, w) \
+  w.playOut();                  \
+  TEST_ASSERT_EQUAL(n, w.played); \
+  TEST_ASSERT_EQUAL_STRING(id, w.last)
+
+// An out-of-date reply while a goal waits for its turn: the goal is held back, and celebrated when it is back.
+void test_waiting_goal_survives_an_old_copy() {
+  {
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    ASSERT_DECISION(Queued, w.poll(2, "g-2"));
+    ASSERT_DECISION(Ignored, w.poll(1, "g-1"));
+    TEST_ASSERT_EQUAL_STRING("", w.q.queuedId(VGK));   // held back: it may have been taken back
+    ASSERT_DECISION(Queued, w.poll(2, "g-2"));
+    ASSERT_PLAYED(1, "g-2", w);
+    ASSERT_DECISION(Ignored, w.poll(2, "g-2"));
+  }
+  {   // back after the other celebration, and much later than a minute
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    w.poll(2, "g-2");
+    w.poll(1, "g-1");
+    w.playOut();
+    TEST_ASSERT_EQUAL(0, w.played);
+    ASSERT_DECISION(Started, w.poll(2, "g-2", "nhl", false, 300000));
+    ASSERT_PLAYED(1, "g-2", w);
+  }
+  {   // only the score was old
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    w.poll(2, "g-2");
+    ASSERT_DECISION(Ignored, w.poll(1, "g-2"));
+    ASSERT_DECISION(Queued, w.poll(2, "g-2"));
+    ASSERT_PLAYED(1, "g-2", w);
+  }
+  for (uint32_t gap : {100u, SCORE_ID_LOST_MS + 1}) {   // ESPN: never celebrated, so its minute does not matter
+    Waiting w;
+    w.poll(1, "401-g1", "espn");
+    w.tampaScores();
+    w.poll(2, "401-g2", "espn");
+    ASSERT_DECISION(Ignored, w.poll(1, "401-g1", "espn"));
+    TEST_ASSERT_TRUE(w.poll(2, "401-g2", "espn", false, gap) >= EventDecision::Started);
+    ASSERT_PLAYED(1, "401-g2", w);
+    ASSERT_DECISION(Ignored, w.poll(1, "401-g1", "espn"));   // celebrated now: the old copy rule
+    ASSERT_DECISION(Ignored, w.poll(2, "401-g2", "espn"));
+  }
+}
+
+// The old reply came from the other source: the goal is still owed, whichever source brings the score back.
+void test_waiting_goal_survives_a_source_change() {
+  for (int end = 0; end < 3; end++) {
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    w.poll(2, "g-2");
+    if (end < 2) ASSERT_DECISION(Recorded, w.poll(1, "401-g1", "espn"));
+    else ASSERT_DECISION(Ignored, w.poll(1, "g-1"));
+    ASSERT_DECISION(Queued, end ? w.poll(2, "401-g2", "espn") : w.poll(2, "g-2"));
+    ASSERT_PLAYED(1, end ? "401-g2" : "g-2", w);
+    w.poll(2, "401-g2", "espn");   // and only once
+    w.poll(2, "g-2");
+    ASSERT_PLAYED(1, end ? "401-g2" : "g-2", w);
+  }
+}
+
+// Really taken back while it waited: never celebrated, and the next goal is.
+void test_waiting_goal_taken_back() {
+  Waiting w;
+  w.poll(1, "g-1");
+  w.tampaScores();
+  w.poll(2, "g-2");
+  w.poll(1, "g-2");   // the id a poll longer than the score
+  w.poll(1, "g-1");
+  w.playOut();
+  TEST_ASSERT_EQUAL(0, w.played);
+  ASSERT_DECISION(Started, w.poll(2, "g-3"));
+  w.playOut();
+  ASSERT_DECISION(Ignored, w.poll(2, "g-2"));   // superseded: an old copy of it is no goal any more
+  ASSERT_PLAYED(1, "g-3", w);
+
+  // The goal before it was the one that did not count: the waiting one is still the newest a minute later, so it is real.
+  Waiting v;
+  v.poll(1, "g-1");
+  v.tampaScores();
+  v.poll(2, "g-2");
+  v.poll(1, "g-2");
+  v.playOut();
+  TEST_ASSERT_EQUAL(0, v.played);
+  v.ms += SCORE_ID_LOST_MS;
+  ASSERT_PLAYED(1, "g-2", v);
+}
+
+// Vegas's last goal of 2026-12-29: the score first, then an id (259) lower than the one before (1005). While it waits, with
+// a stale block or an old copy in between, and when the fourth goal still waits too.
+void test_recorded_goal_waits() {
+  for (int kind = 0; kind < 6; kind++) {
+    Waiting w;
+    w.poll(3, "2026020631-995");
+    if (kind < 5) {
+      w.poll(4, "2026020631-1005");
+      w.playOut();
+      TEST_ASSERT_EQUAL(1, w.played);
+      w.tampaScores();
+    } else {
+      w.tampaScores();
+      ASSERT_DECISION(Queued, w.poll(4, "2026020631-1005"));
+      w.played++;   // it is replaced by the next one before its turn
+    }
+    ASSERT_DECISION(Ignored, w.poll(5, "2026020631-1005"));
+    if (kind == 1) w.poll(4, "2026020631-1005", "nhl", true);
+    if (kind == 2) w.poll(0, "", "nhl", true);
+    ASSERT_DECISION(Queued, w.poll(5, "2026020631-259"));
+    if (kind == 3) w.poll(0, "", "nhl", true);
+    if (kind >= 4) {
+      w.poll(4, "2026020631-1005");
+      ASSERT_DECISION(Ignored, w.poll(5, "2026020631-1005"));
+      ASSERT_DECISION(Queued, w.poll(5, "2026020631-259"));
+    }
+    ASSERT_PLAYED(2, "2026020631-259", w);
+  }
+}
+
 // The Bills: a touchdown among the remembered ids is not played again before its extra point, however long ago it was.
 void test_bills_td_before_pat_uses_the_memory() {
   static KeptBoard k;
@@ -618,6 +873,185 @@ void test_bills_td_before_pat_uses_the_memory() {
   TEST_ASSERT_TRUE(q.currentAnim() == AnimId::ExtraPoint);
   ASSERT_DECISION(Started, poll("4010050-pat", "PAT"));   // its touchdown was never seen
   TEST_ASSERT_TRUE(q.currentAnim() == AnimId::Touchdown);
+}
+
+void goals(KeptBoard &k, const TeamList &l, const TeamList &scored);   // below
+
+// ------------------------------------------------------------------ stale blocks
+// Relay replies through the merge, as the board gets them: one team, `us` : 1 with the goal `id`. `stale` marks the block,
+// `bodyStale` the whole body.
+struct Replies {
+  Store st;
+  EventQueue q{&st};
+  uint32_t ms = 1000;
+  Team t = CHI;
+  static KeptBoard &k() {
+    static KeptBoard b;
+    return b;
+  }
+  Replies() {
+    k() = KeptBoard();
+    q.begin({t});
+  }
+  EventDecision body(const char *json) {
+    static BoardState r;
+    TEST_ASSERT_TRUE(parse(json, r));
+    mergeBoard(k(), r, &t, 1, ms += 60000, r.ts);
+    const EventDecision d = q.onBoard(k(), 0, ms, false);
+    for (uint32_t el = 20; el < 200; el += 20) q.onBoard(k(), 0, ms + el, false);   // the loop runs on
+    q.stop();
+    return d;
+  }
+  EventDecision live(int us, const char *id, bool stale = false, bool bodyStale = false) {
+    char json[500];
+    snprintf(json, sizeof json,
+             R"({"v":2,"ts":%lld,"poll":10%s,"teams":[{"id":"nhl.chi","league":"nhl","gid":"nhl:9","start":%lld,"state":"in",)"
+             R"("detail":true%s,"us":{"score":%d},"opp":{"abbr":"VGK","score":1},"per":"3RD","event":{"id":"%s","type":"GOAL"},)"
+             R"("src":"nhl","next":null}]})",
+             (long long)NOW, bodyStale ? R"(,"stale":true)" : "", (long long)NOW - 7200, stale ? R"(,"stale":true)" : "", us, id);
+    return body(json);
+  }
+  // The relay could not build the block at all.
+  EventDecision nothing(bool blockStale = true) {
+    char json[300];
+    snprintf(json, sizeof json,
+             R"({"v":2,"ts":%lld,"poll":60,"stale":true,"teams":[{"id":"nhl.chi","league":"nhl","gid":"","start":0,"state":"none",)"
+             R"("detail":false,"src":"nhl"%s,"event":null,"next":null}]})",
+             (long long)NOW, blockStale ? R"(,"stale":true)" : "");
+    return body(json);
+  }
+};
+
+// A stale first block is not the priming one: the next real one is, and its old goal is only recorded.
+void test_stale_first_block_does_not_prime() {
+  for (int kind = 0; kind < 6; kind++) {
+    Replies r;
+    switch (kind) {
+      case 0: ASSERT_DECISION(Ignored, r.nothing()); break;
+      case 1: ASSERT_DECISION(Ignored, r.nothing(false)); break;            // only the body says so
+      case 2: ASSERT_DECISION(Ignored, r.live(4, "old-4", true)); break;    // a copy from days ago
+      case 3: ASSERT_DECISION(Ignored, r.live(4, "old-4", false, true)); break;
+      case 4: ASSERT_DECISION(Ignored, r.live(2, "9-200", true)); break;    // a copy from before the last goal
+      case 5:
+        r.nothing();
+        r.live(2, "9-200", true);
+        r.nothing(false);
+        break;
+    }
+    TEST_ASSERT_EQUAL(0, r.st.saves);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Recorded", decisionText(r.live(3, "9-300")), std::to_string(kind).c_str());
+    TEST_ASSERT_FALSE(Replies::k().b.blocks[0].stale());
+    ASSERT_DECISION(Ignored, r.live(3, "9-300"));
+    ASSERT_DECISION(Started, r.live(4, "9-100"));
+  }
+  // Safe mode: the same.
+  Replies r;
+  static BoardState stale;
+  stale = BoardState();
+  stale.stale = true;
+  stale.add(CHI)->hk = hk(GameState::In, 2, 0, "VGK", "9-200");
+  mergeBoard(r.k(), stale, &r.t, 1, 2000, NOW);
+  r.q.skipAll(r.k(), false, 2000);
+  ASSERT_DECISION(Recorded, r.live(3, "9-300"));
+}
+
+// During the game: what was known stays known, whatever the stale reply says, and a goal scored meanwhile plays as soon
+// as there is real data again.
+void test_stale_reply_during_a_game() {
+  for (int kind = 0; kind < 6; kind++) {
+    Replies r;
+    r.live(1, "9-100");
+    ASSERT_DECISION(Started, r.live(4, "9-1005"));
+    if (kind == 5) ASSERT_DECISION(Ignored, r.live(5, "9-1005"));   // the score is here, the goal is not
+    switch (kind) {
+      case 0: ASSERT_DECISION(Ignored, r.nothing()); break;
+      case 1: ASSERT_DECISION(Ignored, r.nothing(false)); break;
+      case 2: ASSERT_DECISION(Ignored, r.live(1, "9-100", true)); break;
+      case 3: ASSERT_DECISION(Ignored, r.live(1, "9-100", false, true)); break;
+      case 4: ASSERT_DECISION(Ignored, r.live(5, "9-259", true)); break;
+      case 5: ASSERT_DECISION(Ignored, r.live(4, "9-1005", true)); break;
+    }
+    TEST_ASSERT_FALSE(Replies::k().b.blocks[0].stale());   // the kept one is real
+    TEST_ASSERT_EQUAL(4 + (kind == 5), Replies::k().b.blocks[0].hk.usScore);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Started", decisionText(r.live(5, "9-259")), std::to_string(kind).c_str());
+    ASSERT_DECISION(Ignored, r.live(5, "9-259"));
+  }
+}
+
+// ------------------------------------------------------------------ the updater and a list without blocks
+void test_ota_when_the_relay_has_no_block() {
+  static KeptBoard k;
+  static BoardState r;
+  OtaManifest m;
+  put(m.version, "9.0.0");
+  const TeamList l = {CHI}, both = {CHI, VGK}, none;
+  const auto verdict = [&](const TeamList &list, bool pollGood, bool mock = false, int64_t clock = NOW) {
+    OtaContext c;
+    c.currentVersion = "1.0.0";
+    otaBoardContext(c, k.b, list.n, mock, pollGood, clock);
+    return otaVerdictName(otaDecide(m, c));
+  };
+  const auto name = [](OtaVerdict v) { return otaVerdictName(v); };
+  k = KeptBoard();
+  keepTeams(k, l.t, l.n);
+  // Never reached: as before.
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipNoState), verdict(l, false));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipPollFailed), verdict(none, false));
+  // A good reply without any listed team: the update that may cure it can come.
+  TEST_ASSERT_TRUE(parse(R"({"v":2,"ts":1796605200,"poll":900,"teams":[]})", r));
+  mergeBoard(k, r, l.t, l.n, 1000, NOW);
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(l, true));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(l, true, false, 0));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipNoState), verdict(l, true, true));   // a mock is no game state
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(none, true));
+  // The games it knows of still count: a live one, a coming one, and one kept from before.
+  k = KeptBoard();
+  keepTeams(k, both.t, both.n);
+  k.b.blocks[1].hk = hk(GameState::In, 1, 0, "CHI");
+  mergeBoard(k, r, both.t, both.n, 2000, NOW);
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipInGame), verdict(both, true));
+  k.b.blocks[1].hk = hkNextGame(NOW + 3600, "STL");
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipNearKickoff), verdict(both, true));
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::SkipPollFailed), verdict(both, false));
+  k.b.blocks[1].hk = hkNextGame(NOW + 86400, "STL");
+  TEST_ASSERT_EQUAL_STRING(name(OtaVerdict::Update), verdict(both, true));
+
+  // What proves a new image: a reply with a block of a listed team, or no team to have one of.
+  TEST_ASSERT_FALSE(otaPollProves(r, l));
+  TEST_ASSERT_TRUE(otaPollProves(r, none));
+  TEST_ASSERT_TRUE(parse(R"({"v":2,"teams":[{"id":"nhl.vgk","state":"none","stale":true},{"id":"nhl.chi","state":"bogus"}]})", r));
+  TEST_ASSERT_FALSE(otaPollProves(r, l));      // not listed, or not readable
+  TEST_ASSERT_TRUE(otaPollProves(r, both));    // one is enough
+  TEST_ASSERT_TRUE(otaPollProves(r, none));
+}
+
+// The evening's board is built in place: nothing of the board before shows through.
+void test_evening_board_in_place() {
+  static KeptBoard clean, used;
+  for (int i = 0; i < eveningSceneCount(); i++) {
+    clean = KeptBoard();
+    eveningBoard(i, clean);
+    goals(used, {CHI, VGK, UTA, LAK, TBL, FLA}, {CHI, TBL});
+    used.b.ts = 5;
+    used.b.poll = 3;
+    used.b.stale = true;
+    for (int j = 0; j < MAX_TEAMS; j++) used.freshMs[j] = used.emptySinceMs[j] = 77;
+    used.b.blocks[1].reset(Team::Bills);
+    put(used.b.blocks[1].nfl.eventType, "TD");
+    eveningBoard(i, used);
+    TEST_ASSERT_TRUE(used.b.list() == clean.b.list());
+    TEST_ASSERT_TRUE(used.b.ts == clean.b.ts && used.b.poll == clean.b.poll && used.b.stale == clean.b.stale);
+    for (int j = 0; j < MAX_TEAMS; j++) {
+      TEST_ASSERT_EQUAL_UINT32(clean.freshMs[j], used.freshMs[j]);
+      TEST_ASSERT_EQUAL_UINT32(clean.emptySinceMs[j], used.emptySinceMs[j]);
+    }
+    for (int j = 0; j < clean.b.n; j++) {
+      const TeamBlock &a = clean.b.blocks[j], &b = used.b.blocks[j];
+      TEST_ASSERT_TRUE(a.valid() && b.valid() && a.state() == b.state() && a.start == b.start && a.nextStart() == b.nextStart());
+      TEST_ASSERT_EQUAL_STRING(a.gid, b.gid);
+      TEST_ASSERT_EQUAL_STRING(a.isNfl() ? a.nfl.eventType : a.hk.eventId, b.isNfl() ? b.nfl.eventType : b.hk.eventId);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ the list changes while something plays
@@ -687,6 +1121,40 @@ void test_list_change_during_celebrations() {
     TEST_ASSERT_FALSE(q.active());
     TEST_ASSERT_EQUAL(0, q.queuedCount());
   }
+}
+
+// Serial `a td` and the test page: an animation of a team that is not picked plays to its end; a real event waits for it.
+void test_direct_animation_of_a_team_not_picked() {
+  static KeptBoard k;
+  static Frame f;
+  EventQueue q;
+  q.begin({CHI});
+  goals(k, {CHI}, {});
+  uint32_t ms = 1000;
+  q.onBoard(k, 0, ms, false);
+  for (AnimId id : {AnimId::Touchdown, AnimId::FieldGoal, AnimId::BillsWin, AnimId::ExtraPoint, AnimId::HockeyGoal}) {
+    const Team t = id == AnimId::HockeyGoal ? VGK : Team::Bills;
+    q.playDirect(id, ms, 0, t);
+    const uint32_t start = ms;
+    while (q.active() && ms < start + 60000) {
+      ms += 20;
+      q.onBoard(k, 0, ms, false);
+      const TeamList l = {CHI};
+      q.keepOnly(l.t, l.n);
+      renderAnimPos(f, q.position(ms), billsOf(k.b), SelectInput(), hockeyOf(k.b, t));
+    }
+    TEST_ASSERT_TRUE_MESSAGE(ms - start > 1300, std::to_string((int)id).c_str());
+    TEST_ASSERT_FALSE(q.active());
+  }
+  q.playDirect(AnimId::Touchdown, ms);
+  goals(k, {CHI}, {CHI});
+  ASSERT_DECISION(Queued, q.onBoard(k, 0, ms + 20, false));
+  TEST_ASSERT_TRUE(q.currentTeam() == Team::Bills);
+  while (q.currentTeam() == Team::Bills) q.onBoard(k, 0, ms += 20, false);
+  TEST_ASSERT_TRUE(q.active() && q.currentTeam() == CHI);
+  // That one is a real event again: it stops when its team leaves.
+  q.keepOnly(nullptr, 0);
+  TEST_ASSERT_FALSE(q.active());
 }
 
 // A card of a team that has just left: replaced at once, and drawing it anyway leaves no crash behind.
@@ -900,14 +1368,25 @@ void runTeamTests() {
   RUN_TEST(test_same_game_celebrated_once);
   RUN_TEST(test_taken_back_recorded_game);
   RUN_TEST(test_taken_back_falls_back_to_the_previous_goal);
+  RUN_TEST(test_taken_back_id_first);
   RUN_TEST(test_taken_back_after_a_restart);
   RUN_TEST(test_taken_back_memory);
   RUN_TEST(test_taken_back_espn_ids);
+  RUN_TEST(test_espn_old_copy_replays_nothing);
   RUN_TEST(test_taken_back_source_changes);
   RUN_TEST(test_taken_back_only_within_a_game);
   RUN_TEST(test_taken_back_while_waiting);
+  RUN_TEST(test_waiting_goal_survives_an_old_copy);
+  RUN_TEST(test_waiting_goal_survives_a_source_change);
+  RUN_TEST(test_waiting_goal_taken_back);
+  RUN_TEST(test_recorded_goal_waits);
   RUN_TEST(test_bills_td_before_pat_uses_the_memory);
+  RUN_TEST(test_stale_first_block_does_not_prime);
+  RUN_TEST(test_stale_reply_during_a_game);
+  RUN_TEST(test_ota_when_the_relay_has_no_block);
+  RUN_TEST(test_evening_board_in_place);
   RUN_TEST(test_list_change_during_celebrations);
+  RUN_TEST(test_direct_animation_of_a_team_not_picked);
   RUN_TEST(test_list_change_replaces_the_card);
   RUN_TEST(test_four_to_six_live_games);
   RUN_TEST(test_idle_order_follows_the_list);

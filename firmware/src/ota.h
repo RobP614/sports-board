@@ -6,7 +6,7 @@
 void otaBegin();   // call once from setup(), after NVS (Arduino core) and before the main loop
 
 // Rollback gate inputs (any task): the new image is marked valid once it has drawn a screen AND had one
-// good /bills; if that has not happened 20 minutes after boot the image is rolled back.
+// good poll (otaPollProves); if that has not happened 20 minutes after boot the image is rolled back.
 void otaNoteScreenPresented();
 void otaNoteGoodPoll();
 

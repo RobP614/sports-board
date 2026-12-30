@@ -26,6 +26,7 @@ struct TeamBlock {
   bool isNfl() const { return isLeague(team, League::Nfl); }
   bool valid() const { return isNfl() ? nfl.valid : hk.valid; }
   bool stale() const { return isNfl() ? nfl.stale : hk.stale; }
+  void setStale() { (isNfl() ? nfl.stale : hk.stale) = true; }
   GameState state() const { return isNfl() ? nfl.state : hk.state; }
   // A game on now that the board shows live (SPEC 8.1 LIVE; a hockey game without detail is only ATGAME).
   bool live() const { return valid() && state() == GameState::In && (isNfl() || hk.detail); }
@@ -47,6 +48,7 @@ struct BoardState {
   const TeamBlock *find(Team t) const { return const_cast<BoardState *>(this)->find(t); }
   // The team's block, added at the end (empty) when it has none; nullptr when the board is full.
   TeamBlock *add(Team t);
+  void clear();   // like a new one, without a temporary (about 2.5 KB) on the stack
   TeamList list() const;
   bool anyValid() const;
 };

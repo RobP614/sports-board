@@ -96,7 +96,7 @@ static BillsState bills() {
 
 void eveningBoard(int i, KeptBoard &out) {
   i = i < 0 ? 0 : i >= N ? N - 1 : i;
-  out = KeptBoard();
+  out.clear();
   out.b.add(Team::Amerks)->hk = amerks(i);
   out.b.add(Team::Bills)->nfl = bills();
   out.b.add(Team::Sabres)->hk = sabres(i);
