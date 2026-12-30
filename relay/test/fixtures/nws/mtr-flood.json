@@ -1,0 +1,62 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.02d1184ce8a0a165cc84c2b9a0b560066f673d8f.001.1",
+    "event": "Flash Flood Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Immediate",
+    "severity": "Severe",
+    "onset": "2026-12-30T12:31:00-08:00",
+    "effective": "2026-12-30T12:31:00-08:00",
+    "ends": "2026-12-30T14:45:00-08:00",
+    "expires": "2026-12-30T14:45:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXT.KMTR.FF.W.0011.000000T0000Z-261230T2245Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.8f484c812ea3754fda2d45e0827b763a0286077d.001.1",
+    "event": "Flash Flood Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Immediate",
+    "severity": "Severe",
+    "onset": "2026-12-30T12:30:00-08:00",
+    "effective": "2026-12-30T12:30:00-08:00",
+    "ends": "2026-12-30T14:45:00-08:00",
+    "expires": "2026-12-30T14:45:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXT.KMTR.FF.W.0010.000000T0000Z-261230T2245Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.d68a9faddf9c3695137443a5491da32efeff92a5.001.1",
+    "event": "Flood Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Severe",
+    "onset": "2026-12-30T13:13:00-08:00",
+    "effective": "2026-12-30T13:13:00-08:00",
+    "ends": "2026-12-30T19:30:00-08:00",
+    "expires": "2026-12-30T19:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXT.KMTR.FA.W.0007.000000T0000Z-261231T0330Z/"
+     ]
+    }
+   }
+  }
+ ]
+}

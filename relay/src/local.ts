@@ -1,7 +1,9 @@
 /**
- * GET /v2/place and /v2/local. ZIPs and coordinates come from the internet, so unlike blocks.ts the memory is bounded
- * (oldest out), in front of the Cache API (a no-op on workers.dev). Nothing here may log a ZIP or coordinates.
+ * GET /v2/place, /v2/local and /v2/alerts. ZIPs and coordinates come from the internet, so unlike blocks.ts the memory is bounded
+ * (oldest out), in front of the Cache API (a no-op on workers.dev). Nothing here may log a ZIP, coordinates,
+ * alert ids or event names.
  */
+import { alertsUrl, currentAlerts, mapAlerts, type Alert } from "./alerts";
 import { parseLatLon, type LatLon } from "./geo";
 import { SourceError, fetchSourceJson, isObj } from "./http";
 import { mapPlace, type Place } from "./place";
@@ -14,6 +16,9 @@ const WX_FRESH_S = 600;
 const WX_LAST_GOOD_S = 2 * 3600;
 const POLL_S = 900;
 const RETRY_POLL_S = 300; // after a source failure
+const ALERTS_FRESH_S = 60;
+const ALERTS_LAST_GOOD_S = 600;
+const ALERTS_POLL_S = 120;
 
 interface PlaceEntry {
   expiresMs: number;
@@ -22,14 +27,25 @@ interface PlaceEntry {
 
 const places = new Map<string, PlaceEntry>();
 const weather = new Map<string, Wx>();
+/** Mapped alerts only (NWS replies carry large polygons), uncut: the limit applies when answering. */
+interface Alerts {
+  at: number;
+  alerts: Alert[];
+}
+const alerts = new Map<string, Alerts>();
 
 export const placeKey = (zip: string): string => `https://relay.internal/v2-place-${zip}`;
 export const wxKey = (lat: string, lon: string): string => `https://relay.internal/v2-wx-${lat},${lon}`;
+export const alertsKey = (lat: string, lon: string): string => `https://relay.internal/v2-alerts-${lat},${lon}`;
 
 /** Test hooks. */
 export function _resetLocalMemory(): void {
   places.clear();
   weather.clear();
+  alerts.clear();
+}
+export function _alertsMemorySize(): number {
+  return alerts.size;
 }
 export function _memorySizes() {
   return { wx: weather.size, place: places.size };
@@ -102,26 +118,33 @@ export async function handlePlace(url: URL, ctx: ExecutionContext): Promise<Resp
   }
 }
 
-/** The newest usable copy, and whether the source just failed. */
-async function findWx(q: LatLon, ctx: ExecutionContext): Promise<{ wx: Wx | null; failed: boolean }> {
-  const key = wxKey(q.lat, q.lon);
-  const age = (wx: Wx) => Math.floor(Date.now() / 1000) - wx.at;
-  let kept = weather.get(key) ?? null;
-  if (kept && age(kept) < WX_FRESH_S) return { wx: kept, failed: false };
-  const cached = await readCache<Wx>(key);
+/** The newest usable copy of a source for a point, and whether the source just failed. */
+async function findKept<T extends { at: number }>(
+  what: string,
+  map: Map<string, T>,
+  key: string,
+  freshS: number,
+  lastGoodS: number,
+  ctx: ExecutionContext,
+  load: () => Promise<T>,
+): Promise<{ value: T | null; failed: boolean }> {
+  const age = (v: T) => Math.floor(Date.now() / 1000) - v.at;
+  let kept = map.get(key) ?? null;
+  if (kept && age(kept) < freshS) return { value: kept, failed: false };
+  const cached = await readCache<T>(key);
   if (cached && (!kept || cached.at > kept.at)) {
-    remember(weather, key, cached);
+    remember(map, key, cached);
     kept = cached;
-    if (age(kept) < WX_FRESH_S) return { wx: kept, failed: false };
+    if (age(kept) < freshS) return { value: kept, failed: false };
   }
   try {
-    const wx = mapWx(await fetchSourceJson(wxUrl(q)), Math.floor(Date.now() / 1000));
-    remember(weather, key, wx);
-    writeCache(ctx, key, wx, WX_LAST_GOOD_S);
-    return { wx, failed: false };
+    const value = await load();
+    remember(map, key, value);
+    writeCache(ctx, key, value, lastGoodS);
+    return { value, failed: false };
   } catch (err) {
-    logFailure("wx", err);
-    return { wx: kept && age(kept) <= WX_LAST_GOOD_S ? kept : null, failed: true };
+    logFailure(what, err);
+    return { value: kept && age(kept) <= lastGoodS ? kept : null, failed: true };
   }
 }
 
@@ -129,11 +152,33 @@ async function findWx(q: LatLon, ctx: ExecutionContext): Promise<{ wx: Wx | null
 export async function handleLocal(url: URL, ctx: ExecutionContext): Promise<Response> {
   const q = parseLatLon(url.searchParams);
   if (!q) return reply({ error: "lat and lon must be decimal degrees." }, 400);
-  const { wx, failed } = await findWx(q, ctx);
+  const { value: wx, failed } = await findKept("wx", weather, wxKey(q.lat, q.lon), WX_FRESH_S, WX_LAST_GOOD_S, ctx, async () =>
+    mapWx(await fetchSourceJson(wxUrl(q)), Math.floor(Date.now() / 1000)),
+  );
   const ts = Math.floor(Date.now() / 1000);
   const daily = wx && currentDays(wx, ts);
   return reply(
     { v: 1, ts, poll: failed ? RETRY_POLL_S : POLL_S, wx: wx && daily ? { at: wx.at, cur: wx.cur, daily } : null },
+    200,
+    60,
+  );
+}
+
+/** NWS has no alerts outside its coverage, and says so with a 400. */
+const outOfBounds = (body: string) => (/out of bounds/i.test(body) ? { features: [] } : undefined);
+
+/** Always 200 for good coordinates; `alerts` is null (and `at` 0) when nothing is known. */
+export async function handleAlerts(url: URL, ctx: ExecutionContext): Promise<Response> {
+  const q = parseLatLon(url.searchParams);
+  if (!q) return reply({ error: "lat and lon must be decimal degrees." }, 400);
+  const { value } = await findKept("alerts", alerts, alertsKey(q.lat, q.lon), ALERTS_FRESH_S, ALERTS_LAST_GOOD_S, ctx, async () => {
+    const raw = await fetchSourceJson(alertsUrl(q), outOfBounds);
+    const at = Math.floor(Date.now() / 1000);
+    return { at, alerts: mapAlerts(raw, at) };
+  });
+  const ts = Math.floor(Date.now() / 1000);
+  return reply(
+    { v: 1, ts, poll: ALERTS_POLL_S, at: value?.at ?? 0, alerts: value && currentAlerts(value.alerts, ts) },
     200,
     60,
   );

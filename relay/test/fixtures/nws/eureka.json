@@ -1,0 +1,81 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.cdcfd198893dbcf2f6aa904b4eaf83dd856dc970.001.1",
+    "event": "Winter Storm Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Severe",
+    "onset": "2026-12-30T14:25:00-08:00",
+    "effective": "2026-12-30T14:25:00-08:00",
+    "ends": "2027-01-01T04:00:00-08:00",
+    "expires": "2026-12-30T22:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.CON.KEKA.WS.W.0008.000000T0000Z-270101T1200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.cdcfd198893dbcf2f6aa904b4eaf83dd856dc970.003.1",
+    "event": "Winter Storm Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Severe",
+    "onset": "2026-12-30T14:25:00-08:00",
+    "effective": "2026-12-30T14:25:00-08:00",
+    "ends": "2027-01-01T04:00:00-08:00",
+    "expires": "2026-12-30T22:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.CON.KEKA.WS.W.0008.000000T0000Z-270101T1200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.cdcfd198893dbcf2f6aa904b4eaf83dd856dc970.004.1",
+    "event": "Winter Weather Advisory",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T22:00:00-08:00",
+    "effective": "2026-12-30T14:25:00-08:00",
+    "ends": "2026-12-31T04:00:00-08:00",
+    "expires": "2026-12-30T22:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXB.KEKA.WW.Y.0009.261231T0600Z-261231T1200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.cdcfd198893dbcf2f6aa904b4eaf83dd856dc970.005.1",
+    "event": "Winter Weather Advisory",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T18:00:00-08:00",
+    "effective": "2026-12-30T14:25:00-08:00",
+    "ends": "2026-12-31T08:00:00-08:00",
+    "expires": "2026-12-30T22:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.CON.KEKA.WW.Y.0009.261231T0200Z-261231T1600Z/"
+     ]
+    }
+   }
+  }
+ ]
+}

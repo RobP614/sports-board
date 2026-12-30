@@ -8,7 +8,7 @@ import { fetchSabresEspn } from "./espn_nhl";
 import { fetchRoc } from "./ht";
 import { fetchRocWeb } from "./web_roc";
 import { buildV2 } from "./v2";
-import { handleLocal, handlePlace } from "./local";
+import { handleAlerts, handleLocal, handlePlace } from "./local";
 
 type Env = Cloudflare.Env;
 
@@ -168,13 +168,14 @@ export default {
     if (path === "/v2/board") return handleV2Board(url, env);
     if (path === "/v2/place") return handlePlace(url, ctx);
     if (path === "/v2/local") return handleLocal(url, ctx);
+    if (path === "/v2/alerts") return handleAlerts(url, ctx);
 
     const fw = /^\/firmware\/(beta|stable)\.json$/.exec(path);
     if (fw) return handleFirmware(fw[1] as "beta" | "stable", env);
 
     if (path === "/") {
       return json(
-        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/v2/board?mock=1&teams=<ids>&cases=<cases>", "/v2/place?zip=<zip>", "/v2/local?lat=<lat>&lon=<lon>", "/firmware/beta.json", "/firmware/stable.json"] },
+        { name: "sports-board-relay", endpoints: ["/v2/board?teams=<ids>", "/board", "/board?mock=1&bills=<case>&sabres=<case>&roc=<case>", "/v2/board?mock=1&teams=<ids>&cases=<cases>", "/v2/place?zip=<zip>", "/v2/local?lat=<lat>&lon=<lon>", "/v2/alerts?lat=<lat>&lon=<lon>", "/firmware/beta.json", "/firmware/stable.json"] },
         200,
         "max-age=300",
       );

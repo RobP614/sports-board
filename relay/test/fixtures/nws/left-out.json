@@ -1,0 +1,259 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.fdc41f75972fdcc005081b6256feb6e095376e4b.003.3",
+    "event": "Small Craft Advisory",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Minor",
+    "onset": "2026-12-30T14:12:00-08:00",
+    "effective": "2026-12-30T14:12:00-08:00",
+    "ends": "2027-01-01T18:00:00-08:00",
+    "expires": "2026-12-30T22:15:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.NEW.KLOX.SC.Y.0181.261230T2212Z-270102T0200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.9102a93d2cfd17c344f0e3aebe93f5ea71145625.002.1",
+    "event": "Gale Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T13:23:00-08:00",
+    "effective": "2026-12-30T13:23:00-08:00",
+    "ends": "2026-12-30T19:00:00-08:00",
+    "expires": "2026-12-31T05:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.CON.KPQR.GL.W.0032.000000T0000Z-261231T0300Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.fdc41f75972fdcc005081b6256feb6e095376e4b.002.4",
+    "event": "Gale Watch",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Future",
+    "severity": "Moderate",
+    "onset": "2027-01-01T18:00:00-08:00",
+    "effective": "2026-12-30T14:12:00-08:00",
+    "ends": "2027-01-02T15:00:00-08:00",
+    "expires": "2026-12-30T22:15:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXB.KLOX.GL.A.0027.270102T0200Z-270102T2300Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.5bd0a0607a18b31ab0f6b38960fa0328106794c8.015.1",
+    "event": "Storm Warning",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Immediate",
+    "severity": "Severe",
+    "onset": "2026-12-30T17:00:00-09:00",
+    "effective": "2026-12-30T06:35:00-09:00",
+    "ends": "2026-12-31T05:00:00-09:00",
+    "expires": "2026-12-30T18:15:00-09:00",
+    "parameters": {
+     "VTEC": [
+      "/O.NEW.PAFC.SR.W.1397.261231T0200Z-261231T1400Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.9102a93d2cfd17c344f0e3aebe93f5ea71145625.001.2",
+    "event": "Hazardous Seas Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T19:00:00-08:00",
+    "effective": "2026-12-30T13:23:00-08:00",
+    "ends": "2027-01-01T04:00:00-08:00",
+    "expires": "2026-12-31T05:30:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXT.KPQR.SE.W.0038.261231T0300Z-270101T1200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.5bd0a0607a18b31ab0f6b38960fa0328106794c8.015.2",
+    "event": "Heavy Freezing Spray Warning",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Severe",
+    "onset": "2026-12-30T06:00:00-09:00",
+    "effective": "2026-12-30T06:35:00-09:00",
+    "ends": "2026-12-31T17:00:00-09:00",
+    "expires": "2026-12-30T18:15:00-09:00",
+    "parameters": {
+     "VTEC": [
+      "/O.NEW.PAFC.UP.W.1398.261230T1500Z-270101T0200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.7a310fc85f4ea24dfd7e62ad16bb8c3c04a192a5.034.1",
+    "event": "Brisk Wind Advisory",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Minor",
+    "onset": "2026-12-30T05:00:00-09:00",
+    "effective": "2026-12-30T04:00:00-09:00",
+    "ends": "2026-12-30T17:00:00-09:00",
+    "expires": "2026-12-30T16:15:00-09:00",
+    "parameters": {
+     "VTEC": [
+      "/O.NEW.PAFC.BW.Y.3650.261230T1400Z-261231T0200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.2095feb09dd48a99e917587becb52a75de5cd48d.001.2",
+    "event": "High Surf Advisory",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Minor",
+    "onset": "2026-12-30T13:11:00-08:00",
+    "effective": "2026-12-30T13:11:00-08:00",
+    "ends": "2027-01-02T16:00:00-08:00",
+    "expires": "2026-12-30T21:15:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.EXT.KSGX.SU.Y.0011.000000T0000Z-270103T0000Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.ae129191a1ab96a614632068bf511d6f2b5ed55e.001.1",
+    "event": "High Surf Warning",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T11:52:00-08:00",
+    "effective": "2026-12-30T11:52:00-08:00",
+    "ends": "2027-01-02T14:00:00-08:00",
+    "expires": "2026-12-31T06:00:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.CON.KLOX.SU.W.0006.000000T0000Z-270102T2200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.df2c84be92e8397337e9863c52fe22cf7e6aece1.001.1",
+    "event": "Air Quality Alert",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Unknown",
+    "severity": "Unknown",
+    "onset": "2026-12-30T11:45:00-07:00",
+    "effective": "2026-12-30T11:45:00-07:00",
+    "ends": null,
+    "expires": "2027-01-01T21:00:00-07:00",
+    "parameters": {}
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.45dbfb7f1b942a46ccf94de54836e42386cff477.001.1",
+    "event": "Special Weather Statement",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T14:21:00-08:00",
+    "effective": "2026-12-30T14:21:00-08:00",
+    "ends": null,
+    "expires": "2026-12-30T14:45:00-08:00",
+    "parameters": {}
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.b4d9deb0584284015bfa097a8d5f74e57265ea07.001.1",
+    "event": "Rip Current Statement",
+    "messageType": "Update",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-30T19:00:00-05:00",
+    "effective": "2026-12-30T16:28:00-05:00",
+    "ends": "2027-01-01T07:00:00-05:00",
+    "expires": "2026-12-31T04:30:00-05:00",
+    "parameters": {
+     "VTEC": [
+      "/O.CON.KMFL.RP.S.0041.261231T0000Z-270101T1200Z/"
+     ]
+    }
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.9a74fc0c4916a1e914904c53d00efd72f7c88574.001.1",
+    "event": "Marine Weather Statement",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Minor",
+    "onset": "2026-12-30T12:11:00-08:00",
+    "effective": "2026-12-30T12:11:00-08:00",
+    "ends": null,
+    "expires": "2026-12-31T01:00:00-08:00",
+    "parameters": {}
+   }
+  },
+  {
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.e86fd9a4ffd1c0a291af25d781aa44bc5a48ee2a.002.1",
+    "event": "Beach Hazards Statement",
+    "messageType": "Alert",
+    "status": "Actual",
+    "urgency": "Expected",
+    "severity": "Moderate",
+    "onset": "2026-12-31T04:00:00-08:00",
+    "effective": "2026-12-30T14:03:00-08:00",
+    "ends": "2027-01-02T17:00:00-08:00",
+    "expires": "2026-12-31T04:00:00-08:00",
+    "parameters": {
+     "VTEC": [
+      "/O.NEW.KPQR.BH.S.0011.261231T1200Z-270103T0100Z/"
+     ]
+    }
+   }
+  }
+ ]
+}

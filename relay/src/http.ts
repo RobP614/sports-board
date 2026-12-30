@@ -7,15 +7,20 @@ export const UPSTREAM_HEADERS = {
 /** A source failure. The message is a fixed phrase, safe to log: never a URL (it can carry a ZIP or coordinates). */
 export class SourceError extends Error {}
 
-/** For /v2/place and /v2/local: the board gives up after 4 s. Covers the body read. */
+/** For /v2/place, /v2/local and /v2/alerts: the board gives up after 4 s. Covers the body read. */
 export const SOURCE_TIMEOUT_MS = 2500;
 
-export async function fetchSourceJson(url: string): Promise<unknown> {
+/** `on400` may turn a 400 body into an answer (NWS says "out of bounds" that way); undefined = a failure. */
+export async function fetchSourceJson(url: string, on400?: (body: string) => unknown): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), SOURCE_TIMEOUT_MS);
   try {
     const res = await fetch(url, { signal: ctrl.signal, headers: UPSTREAM_HEADERS });
-    if (!res.ok) throw new SourceError(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const answer = res.status === 400 ? on400?.(await res.text()) : undefined;
+      if (answer !== undefined) return answer;
+      throw new SourceError(`HTTP ${res.status}`);
+    }
     return JSON.parse(await res.text()) as unknown;
   } catch (err) {
     if (err instanceof SourceError) throw err;
