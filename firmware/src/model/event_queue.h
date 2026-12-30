@@ -10,7 +10,8 @@
 //    its event id and never plays (a hockey goal id stays in the feed all game).
 //  - A stale block (the relay could not build one, or sent an old copy) says nothing about now: no priming, no event, and
 //    TakenBack does not see it. The merge keeps one only until the team's first real block.
-//  - Goals taken back (7.2, TakenBack below): the feed falls back to the previous goal, which must not be celebrated.
+//  - Goals taken back (7.2, TakenBack below): the feed falls back to the previous goal, which must not be celebrated. One
+//    that was still waiting leaves the queue and plays if it comes back (an out-of-date reply looks the same).
 //  - Two picked teams in one game (same_game.h): the lower one in the list records its events without playing.
 //  - The board's list is the queue's list: a team that is no longer on a real board is forgotten, its waiting event dropped
 //    and its running animation stopped (keepOnly). Reordering changes nothing here.
@@ -70,8 +71,9 @@ constexpr uint32_t SCORE_ID_LOST_MS = 60000;
 // After a change of source with a lower score, how long the new source may be behind the old one.
 constexpr uint32_t SOURCE_LAG_MS = 120000;
 
-// Decides, block by block, whether a hockey goal with a new id is really new. Upstream, the score and the goal id come
-// from one document, so they normally change together; the rules also hold when either lags the other.
+// Decides, block by block, whether a hockey goal with a new id is really new. The score and the goal id do not always
+// change together: the AHL's come from two documents (clock and summary), and the NHL's one document has shown the score a
+// minute before the goal (2026-12-29). So the rules hold when either lags the other. Ids have no order: never compare them.
 //
 //   A goal is taken back: our score falls and the feed returns to the goal before it. That id is normally remembered
 //   (EVENT_MEMORY) and ignored. If it is not (the board restarted during the game), the score gives it away: a new id that
@@ -85,8 +87,11 @@ constexpr uint32_t SOURCE_LAG_MS = 120000;
 //   The source changes and our score falls with it: more likely the new source is behind than a goal was taken back at that
 //   very moment. For SOURCE_LAG_MS a goal that only brings the score back to where it was is not celebrated again.
 //
+//   A goal that still waits in the queue when our score falls below it is not forgotten: see Known::owes.
+//
 // With one source, a goal the queue does not know is held back only if our score did not rise since the last block and is
 // lower than it was with the goal before: a real one is lost only when goals are taken back and scored within one poll.
+// Where the rules cannot tell, a real goal is not lost rather than an old one not repeated (SPEC 8.4 lists the cases).
 struct TakenBack {
   bool inGame = false;       // the rest is about a game in progress
   char src[6] = "";
@@ -96,12 +101,14 @@ struct TakenBack {
   int score = 0;             // ours, at the last block
   char id[EVENT_ID_LEN] = "";   // the event of the last block ("" = none) ...
   int idScore = 0;           // ... and our score when it first came
+  bool idBack = false;       // it is an earlier goal that came back (or none is left): a later one was taken back
   int lagScore = 0;          // our score before a source change that lowered it (0 = no such change pending)
   uint32_t lagSinceMs = 0;
 
   // Notes one valid block. Returns true when its event, if it is a goal the queue does not know, must not play.
-  // `dropped` = our score fell in the same game.
-  bool step(const TeamBlock &b, uint32_t nowMs, bool &dropped);
+  // `known` = the queue remembers the event. `sameGame` = the game of the last block goes on; `dropped` = and our score
+  // fell in it.
+  bool step(const TeamBlock &b, bool known, uint32_t nowMs, bool &sameGame, bool &dropped);
 };
 
 class EventQueue {
@@ -168,12 +175,20 @@ class EventQueue {
     bool primed = false;
     char src[6] = "";                               // src of the last valid block (hockey)
     TakenBack takenBack;
+    // A goal that left the queue uncelebrated because our score fell below it: taken back, or an out-of-date reply.
+    // It is still owed (owes()) until another goal of the team plays or the game is over.
+    char owedId[EVENT_ID_LEN] = "";
+    int owedScore = 0;                              // our score with it
+    uint32_t owedMs = 0;                            // when it left the queue
 
     bool has(const char *id) const;
     void remember(const char *id);
     void loseScoreIdsAbove(int score, uint32_t nowMs);   // `<game>-g<n>` with n > score
     // `id` is in the feed with our score at `score`: not lost after all. The others are forgotten when their time is up.
     void settleLost(const char *id, int score, uint32_t nowMs);
+    // The goal in the feed is the owed one, or stands for it: our score is back (after a change of source under another id,
+    // or a new goal), or the owed id is still the newest a minute after the fall (an earlier goal was taken back, not this one).
+    bool owes(const TeamEvent &e, uint32_t nowMs) const;
   };
   struct MockId {
     char id[EVENT_ID_LEN] = "";
@@ -186,6 +201,7 @@ class EventQueue {
   bool handled(Team t, const char *id, bool mock) const;
   void record(Team t, const char *id, bool mock);
   void dropQueued(Team t);
+  void oweWaiting(Known &k, Team t, int score, uint32_t nowMs);   // the team's waiting goal, if it is above `score`
   void startNext(uint64_t featuredMask, uint32_t nowMs);
   void startPending(const Pending &p, uint64_t featuredMask, uint32_t nowMs);
   void startAnim(AnimId id, Team t, bool featured, uint32_t nowMs, uint16_t tailMs);

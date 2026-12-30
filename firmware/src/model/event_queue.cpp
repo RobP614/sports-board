@@ -59,8 +59,8 @@ static int scoreId(const char *id) {
   return *end ? -1 : (int)n;
 }
 
-bool TakenBack::step(const TeamBlock &b, uint32_t nowMs, bool &dropped) {
-  dropped = false;
+bool TakenBack::step(const TeamBlock &b, bool known, uint32_t nowMs, bool &sameGame, bool &dropped) {
+  sameGame = dropped = false;
   if (b.isNfl() || b.state() != GameState::In) {
     inGame = false;
     return false;
@@ -70,10 +70,10 @@ bool TakenBack::step(const TeamBlock &b, uint32_t nowMs, bool &dropped) {
   // The same game as at the last block: by id within a source (ids differ between sources), else by the opponent.
   const bool byId = !flipped && gid[0] && b.gid[0];
   const int64_t apart = start && b.start ? llabs(start - b.start) : 0;
-  const bool same = inGame && (byId ? eq(gid, b.gid) : eq(opp, h.oppAbbr) && apart < SAME_GAME_S);
+  sameGame = inGame && (byId ? eq(gid, b.gid) : eq(opp, h.oppAbbr) && apart < SAME_GAME_S);
   bool hold = false;
   const bool newId = !eq(id, h.eventId);
-  if (!same) {
+  if (!sameGame) {
     lagScore = 0;
     idScore = h.usScore;
   } else {
@@ -87,6 +87,8 @@ bool TakenBack::step(const TeamBlock &b, uint32_t nowMs, bool &dropped) {
       const bool fellBack = h.usScore < idScore && h.usScore <= score;
       hold = fellBack || lagScore;
       idScore = h.usScore;
+    } else if (idBack && h.usScore < idScore) {
+      idScore = h.usScore;   // it came back a poll before our score did
     }
   }
   inGame = true;
@@ -95,7 +97,10 @@ bool TakenBack::step(const TeamBlock &b, uint32_t nowMs, bool &dropped) {
   copyId(opp, sizeof opp, h.oppAbbr);
   start = b.start;
   score = h.usScore;
-  if (newId) copyId(id, sizeof id, h.eventId);
+  if (newId) {
+    copyId(id, sizeof id, h.eventId);
+    idBack = sameGame && (known || !h.eventId[0]);
+  }
   return hold;
 }
 
@@ -125,6 +130,23 @@ void EventQueue::Known::settleLost(const char *id, int score, uint32_t nowMs) {
     if (!x.lost) continue;
     if (elapsedMs(nowMs, x.lostMs) >= SCORE_ID_LOST_MS) x = Id();
     else if (eq(x.id, id) && scoreId(id) <= score) x.lost = false;
+  }
+}
+
+bool EventQueue::Known::owes(const TeamEvent &e, uint32_t nowMs) const {
+  if (!owedId[0] || e.anim != AnimId::HockeyGoal) return false;
+  return e.score >= owedScore || (eq(e.id, owedId) && elapsedMs(nowMs, owedMs) >= SCORE_ID_LOST_MS);
+}
+
+void EventQueue::oweWaiting(Known &k, Team t, int score, uint32_t nowMs) {
+  for (int i = 0; i < qLen_; i++) {
+    const Pending &p = q_[i];
+    if (p.team != t || p.mock || p.anim != AnimId::HockeyGoal || p.score <= score) continue;
+    copyId(k.owedId, sizeof k.owedId, p.id);
+    k.owedScore = p.score;
+    k.owedMs = nowMs;
+    dropQueued(t);
+    return;
   }
 }
 
@@ -161,16 +183,11 @@ bool EventQueue::noteRealBlock(Known &k, const TeamBlock &b, const TeamEvent &e,
     if (k.src[0] && !eq(e.src, k.src)) recordOnly = true;
     copyId(k.src, sizeof k.src, e.src);
   }
-  bool dropped;
-  takenBack = k.takenBack.step(b, nowMs, dropped) && e.anim == AnimId::HockeyGoal;
+  bool sameGame, dropped;
+  takenBack = k.takenBack.step(b, k.has(e.id), nowMs, sameGame, dropped) && e.anim == AnimId::HockeyGoal;
+  if (!sameGame) k.owedId[0] = 0;
   if (dropped) {
-    for (int i = 0; i < qLen_; i++) {   // the goal that was taken back may still be waiting for its turn
-      const Pending p = q_[i];
-      if (p.team == b.team && !p.mock && p.anim == AnimId::HockeyGoal && p.score > e.score) {
-        record(b.team, p.id, false);   // also drops it; recorded, in case its id outlasts the score by a poll
-        break;
-      }
-    }
+    oweWaiting(k, b.team, e.score, nowMs);
     k.loseScoreIdsAbove(e.score, nowMs);
   }
   k.settleLost(e.id, e.score, nowMs);
@@ -262,6 +279,15 @@ EventDecision EventQueue::feedTeam(const TeamBlock &b, const TeamEvent &e, bool 
   if (!mock && noteRealBlock(known(t), b, e, nowMs, takenBack)) recordOnly = true;   // R7: mocks never prime
   if (!hasEvent(e)) return EventDecision::Ignored;
   const char *id = e.id;
+  if (!mock) {
+    Known &k = known(t);
+    if (k.owes(e, nowMs)) {   // not celebrated yet, so neither a source change nor TakenBack stops it
+      recordOnly = e.noPlay || shared;
+      takenBack = false;
+    } else if (eq(id, k.owedId)) {
+      return EventDecision::Ignored;   // the id outlasts the score by a poll
+    }
+  }
   if (recordOnly && !mock) {
     if (eq(id, lastPlayedId(t))) {
       known(t).remember(id);   // may have been forgotten (settleLost)
@@ -289,6 +315,11 @@ EventDecision EventQueue::feedTeam(const TeamBlock &b, const TeamEvent &e, bool 
   p.tdFirst = tdFirst;   // a waiting TD replaced by its own PAT: still played first
   p.score = e.score;
   copyId(p.id, sizeof p.id, id);
+  if (!mock) {   // it pays what the team was owed; the owed goal itself is no goal any more when it shows up later
+    Known &k = known(t);
+    if (!eq(id, k.owedId)) k.remember(k.owedId);
+    k.owedId[0] = 0;
+  }
   if (slot) {
     *slot = p;
     return EventDecision::Queued;

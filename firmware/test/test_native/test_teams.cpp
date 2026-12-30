@@ -521,6 +521,18 @@ void test_taken_back_falls_back_to_the_previous_goal() {
   ASSERT_DECISION(Started, f.poll(3, "g-11"));
 }
 
+// The id goes back a poll before the score does, and the next goal's id also comes first: a goal.
+void test_taken_back_id_first() {
+  Feed f;
+  f.poll(0, "");
+  f.poll(1, "g-1");
+  ASSERT_DECISION(Started, f.poll(2, "g-2"));
+  ASSERT_DECISION(Ignored, f.poll(2, "g-1"));
+  ASSERT_DECISION(Ignored, f.poll(1, "g-1"));
+  ASSERT_DECISION(Started, f.poll(1, "g-3"));
+  ASSERT_DECISION(Ignored, f.poll(2, "g-3"));
+}
+
 // After a restart only the newest goal is known: the one before it shows itself by the lower score.
 void test_taken_back_after_a_restart() {
   Feed f;
@@ -654,6 +666,187 @@ void test_taken_back_while_waiting() {
   ASSERT_DECISION(Ignored, poll(1, "c-1", 1, "t-1", 3500));
   TEST_ASSERT_TRUE(q.currentTeam() == CHI);
   ASSERT_DECISION(Queued, poll(1, "c-1", 2, "t-3", 4000));
+}
+
+// Two teams: Tampa's goal plays (4.9 s) while Vegas's waits. Vegas's blocks go through the merge, so they can be stale.
+struct Waiting {
+  Store st;
+  EventQueue q{&st};
+  TeamList l{TBL, VGK};
+  uint32_t ms = 1000;
+  int tampa = 0;
+  int played = 0;             // Vegas's celebrations that started
+  char last[EVENT_ID_LEN] = "";
+  static KeptBoard &k() {
+    static KeptBoard b;
+    return b;
+  }
+  Waiting() {
+    k() = KeptBoard();
+    q.begin(l);
+  }
+  EventDecision poll(int us, const char *id, const char *src = "nhl", bool stale = false, uint32_t after = 100) {
+    static BoardState r;
+    r = BoardState();
+    TeamBlock &a = *r.add(TBL), &b = *r.add(VGK);
+    char tid[16] = "";
+    if (tampa) snprintf(tid, sizeof tid, "t-%d", tampa);
+    a.hk = hk(GameState::In, tampa, 0, "BOS", tid);
+    put(a.gid, "nhl:1");
+    b.hk = hk(GameState::In, us, 1, "CHI", id, src);
+    b.hk.stale = stale;
+    put(b.gid, !strcmp(src, "nhl") ? "nhl:2026020631" : "espn:401");
+    a.start = b.start = NOW;
+    ms += after;
+    mergeBoard(k(), r, l.t, l.n, ms, NOW);
+    const EventDecision d = q.onBoard(k(), 0, ms, false);
+    note();
+    return d;
+  }
+  void tampaScores() {   // with Vegas as it is
+    const HockeyState h = k().b.blocks[1].hk;
+    tampa++;
+    poll(h.usScore, h.eventId, h.src);
+    TEST_ASSERT_TRUE(q.active() && q.currentTeam() == TBL);
+  }
+  void playOut() {
+    for (int i = 0; i < 400; i++) {
+      q.onBoard(k(), 0, ms += 50, false);
+      note();
+    }
+    TEST_ASSERT_FALSE(q.active());
+  }
+  void note() {
+    if (!q.active() || q.currentTeam() != VGK) return;
+    if (!strcmp(last, q.lastPlayedId(VGK))) return;
+    put(last, q.lastPlayedId(VGK));
+    played++;
+  }
+};
+
+#define ASSERT_PLAYED(n, id, w) \
+  w.playOut();                  \
+  TEST_ASSERT_EQUAL(n, w.played); \
+  TEST_ASSERT_EQUAL_STRING(id, w.last)
+
+// An out-of-date reply while a goal waits for its turn: the goal is held back, and celebrated when it is back.
+void test_waiting_goal_survives_an_old_copy() {
+  {
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    ASSERT_DECISION(Queued, w.poll(2, "g-2"));
+    ASSERT_DECISION(Ignored, w.poll(1, "g-1"));
+    TEST_ASSERT_EQUAL_STRING("", w.q.queuedId(VGK));   // held back: it may have been taken back
+    ASSERT_DECISION(Queued, w.poll(2, "g-2"));
+    ASSERT_PLAYED(1, "g-2", w);
+    ASSERT_DECISION(Ignored, w.poll(2, "g-2"));
+  }
+  {   // back after the other celebration, and much later than a minute
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    w.poll(2, "g-2");
+    w.poll(1, "g-1");
+    w.playOut();
+    TEST_ASSERT_EQUAL(0, w.played);
+    ASSERT_DECISION(Started, w.poll(2, "g-2", "nhl", false, 300000));
+    ASSERT_PLAYED(1, "g-2", w);
+  }
+  {   // only the score was old
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    w.poll(2, "g-2");
+    ASSERT_DECISION(Ignored, w.poll(1, "g-2"));
+    ASSERT_DECISION(Queued, w.poll(2, "g-2"));
+    ASSERT_PLAYED(1, "g-2", w);
+  }
+  for (uint32_t gap : {100u, SCORE_ID_LOST_MS + 1}) {   // ESPN: never celebrated, so its minute does not matter
+    Waiting w;
+    w.poll(1, "401-g1", "espn");
+    w.tampaScores();
+    w.poll(2, "401-g2", "espn");
+    ASSERT_DECISION(Ignored, w.poll(1, "401-g1", "espn"));
+    TEST_ASSERT_TRUE(w.poll(2, "401-g2", "espn", false, gap) >= EventDecision::Started);
+    ASSERT_PLAYED(1, "401-g2", w);
+    ASSERT_DECISION(Ignored, w.poll(1, "401-g1", "espn"));   // celebrated now: the old copy rule
+    ASSERT_DECISION(Ignored, w.poll(2, "401-g2", "espn"));
+  }
+}
+
+// The old reply came from the other source: the goal is still owed, whichever source brings the score back.
+void test_waiting_goal_survives_a_source_change() {
+  for (int end = 0; end < 3; end++) {
+    Waiting w;
+    w.poll(1, "g-1");
+    w.tampaScores();
+    w.poll(2, "g-2");
+    if (end < 2) ASSERT_DECISION(Recorded, w.poll(1, "401-g1", "espn"));
+    else ASSERT_DECISION(Ignored, w.poll(1, "g-1"));
+    ASSERT_DECISION(Queued, end ? w.poll(2, "401-g2", "espn") : w.poll(2, "g-2"));
+    ASSERT_PLAYED(1, end ? "401-g2" : "g-2", w);
+    w.poll(2, "401-g2", "espn");   // and only once
+    w.poll(2, "g-2");
+    ASSERT_PLAYED(1, end ? "401-g2" : "g-2", w);
+  }
+}
+
+// Really taken back while it waited: never celebrated, and the next goal is.
+void test_waiting_goal_taken_back() {
+  Waiting w;
+  w.poll(1, "g-1");
+  w.tampaScores();
+  w.poll(2, "g-2");
+  w.poll(1, "g-2");   // the id a poll longer than the score
+  w.poll(1, "g-1");
+  w.playOut();
+  TEST_ASSERT_EQUAL(0, w.played);
+  ASSERT_DECISION(Started, w.poll(2, "g-3"));
+  w.playOut();
+  ASSERT_DECISION(Ignored, w.poll(2, "g-2"));   // superseded: an old copy of it is no goal any more
+  ASSERT_PLAYED(1, "g-3", w);
+
+  // The goal before it was the one that did not count: the waiting one is still the newest a minute later, so it is real.
+  Waiting v;
+  v.poll(1, "g-1");
+  v.tampaScores();
+  v.poll(2, "g-2");
+  v.poll(1, "g-2");
+  v.playOut();
+  TEST_ASSERT_EQUAL(0, v.played);
+  v.ms += SCORE_ID_LOST_MS;
+  ASSERT_PLAYED(1, "g-2", v);
+}
+
+// Vegas's last goal of 2026-12-29: the score first, then an id (259) lower than the one before (1005). While it waits, with
+// a stale block or an old copy in between, and when the fourth goal still waits too.
+void test_recorded_goal_waits() {
+  for (int kind = 0; kind < 6; kind++) {
+    Waiting w;
+    w.poll(3, "2026020631-995");
+    if (kind < 5) {
+      w.poll(4, "2026020631-1005");
+      w.playOut();
+      TEST_ASSERT_EQUAL(1, w.played);
+      w.tampaScores();
+    } else {
+      w.tampaScores();
+      ASSERT_DECISION(Queued, w.poll(4, "2026020631-1005"));
+      w.played++;   // it is replaced by the next one before its turn
+    }
+    ASSERT_DECISION(Ignored, w.poll(5, "2026020631-1005"));
+    if (kind == 1) w.poll(4, "2026020631-1005", "nhl", true);
+    if (kind == 2) w.poll(0, "", "nhl", true);
+    ASSERT_DECISION(Queued, w.poll(5, "2026020631-259"));
+    if (kind == 3) w.poll(0, "", "nhl", true);
+    if (kind >= 4) {
+      w.poll(4, "2026020631-1005");
+      ASSERT_DECISION(Ignored, w.poll(5, "2026020631-1005"));
+      ASSERT_DECISION(Queued, w.poll(5, "2026020631-259"));
+    }
+    ASSERT_PLAYED(2, "2026020631-259", w);
+  }
 }
 
 // The Bills: a touchdown among the remembered ids is not played again before its extra point, however long ago it was.
@@ -1062,6 +1255,7 @@ void runTeamTests() {
   RUN_TEST(test_same_game_celebrated_once);
   RUN_TEST(test_taken_back_recorded_game);
   RUN_TEST(test_taken_back_falls_back_to_the_previous_goal);
+  RUN_TEST(test_taken_back_id_first);
   RUN_TEST(test_taken_back_after_a_restart);
   RUN_TEST(test_taken_back_memory);
   RUN_TEST(test_taken_back_espn_ids);
@@ -1069,6 +1263,10 @@ void runTeamTests() {
   RUN_TEST(test_taken_back_source_changes);
   RUN_TEST(test_taken_back_only_within_a_game);
   RUN_TEST(test_taken_back_while_waiting);
+  RUN_TEST(test_waiting_goal_survives_an_old_copy);
+  RUN_TEST(test_waiting_goal_survives_a_source_change);
+  RUN_TEST(test_waiting_goal_taken_back);
+  RUN_TEST(test_recorded_goal_waits);
   RUN_TEST(test_bills_td_before_pat_uses_the_memory);
   RUN_TEST(test_stale_first_block_does_not_prime);
   RUN_TEST(test_stale_reply_during_a_game);

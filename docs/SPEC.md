@@ -573,9 +573,14 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
   before the id. (3) ESPN's ids are `<game>-g<score>`, so the next real goal repeats the lost goal's id: when our score falls, the
   remembered `-g<n>` ids above it are forgotten a minute later (`SCORE_ID_LOST_MS`), and that goal plays. An id that is back within
   the minute was missing from one out-of-date reply and does not play again. (4) When the source changes and our score falls with it, the
-  new source is probably behind: for 2 min (`SOURCE_LAG_MS`) a goal that only restores the score is recorded. (5) A goal taken back
-  while its celebration waits is dropped. Within one source a real goal is lost only if goals are taken back and scored inside one
-  poll, so that the score does not rise.
+  new source is probably behind: for 2 min (`SOURCE_LAG_MS`) a goal that only restores the score is recorded. (5) A goal whose
+  celebration still waits when our score falls below it leaves the queue, but it stays owed: it plays when our score is back,
+  also under the other source's id, or when its id is still the newest a minute later (an earlier goal was taken back, not
+  this one). Another goal that plays settles it. The score may come a poll before the goal or after it, and ids have no order
+  (2026-12-29: `-1005`, then `-259`). Where the rules cannot tell, a real goal is not lost rather than an old one not repeated:
+  after a restart between the fall of the score and the change of the id, the goal before the lost one plays; so does a goal
+  older than the 8 remembered ids. Real goals are not celebrated in three cases: taken back and scored inside one poll, so that
+  the score does not rise; on ESPN within a minute after one was taken back; and in the very poll in which the source changes.
 
 ### 8.5 Finals
 Hockey final alternates status A / B (4 s / 3 s). Bills final = existing still (`W 10-3`). Several finals each get a card, newest
