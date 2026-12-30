@@ -48,6 +48,7 @@ struct BoardState {
   const TeamBlock *find(Team t) const { return const_cast<BoardState *>(this)->find(t); }
   // The team's block, added at the end (empty) when it has none; nullptr when the board is full.
   TeamBlock *add(Team t);
+  void clear();   // like a new one, without a temporary (about 2.5 KB) on the stack
   TeamList list() const;
   bool anyValid() const;
 };

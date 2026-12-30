@@ -15,6 +15,11 @@ struct KeptBoard {
   BoardState b;
   uint32_t freshMs[MAX_TEAMS] = {};        // millis() when the block was last taken from a non-stale fresh block
   uint32_t emptySinceMs[MAX_TEAMS] = {};   // millis() of the first empty block in the current run of empties
+
+  void clear() {   // see BoardState::clear
+    b.clear();
+    for (int i = 0; i < MAX_TEAMS; i++) freshMs[i] = emptySinceMs[i] = 0;
+  }
 };
 
 // Makes the board hold exactly the teams in `list`, in that order: a team that left is dropped with its freshness, one

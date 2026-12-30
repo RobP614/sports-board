@@ -12,6 +12,7 @@
 #include "config.h"
 #include "gen/hockey_anims_gen.h"
 #include "model/director.h"
+#include "model/evening.h"
 #include "model/event_queue.h"
 #include "model/final_hold.h"
 #include "model/ota_policy.h"
@@ -874,6 +875,8 @@ void test_bills_td_before_pat_uses_the_memory() {
   TEST_ASSERT_TRUE(q.currentAnim() == AnimId::Touchdown);
 }
 
+void goals(KeptBoard &k, const TeamList &l, const TeamList &scored);   // below
+
 // ------------------------------------------------------------------ stale blocks
 // Relay replies through the merge, as the board gets them: one team, `us` : 1 with the goal `id`. `stale` marks the block,
 // `bodyStale` the whole body.
@@ -1020,6 +1023,35 @@ void test_ota_when_the_relay_has_no_block() {
   TEST_ASSERT_FALSE(otaPollProves(r, l));      // not listed, or not readable
   TEST_ASSERT_TRUE(otaPollProves(r, both));    // one is enough
   TEST_ASSERT_TRUE(otaPollProves(r, none));
+}
+
+// The evening's board is built in place: nothing of the board before shows through.
+void test_evening_board_in_place() {
+  static KeptBoard clean, used;
+  for (int i = 0; i < eveningSceneCount(); i++) {
+    clean = KeptBoard();
+    eveningBoard(i, clean);
+    goals(used, {CHI, VGK, UTA, LAK, TBL, FLA}, {CHI, TBL});
+    used.b.ts = 5;
+    used.b.poll = 3;
+    used.b.stale = true;
+    for (int j = 0; j < MAX_TEAMS; j++) used.freshMs[j] = used.emptySinceMs[j] = 77;
+    used.b.blocks[1].reset(Team::Bills);
+    put(used.b.blocks[1].nfl.eventType, "TD");
+    eveningBoard(i, used);
+    TEST_ASSERT_TRUE(used.b.list() == clean.b.list());
+    TEST_ASSERT_TRUE(used.b.ts == clean.b.ts && used.b.poll == clean.b.poll && used.b.stale == clean.b.stale);
+    for (int j = 0; j < MAX_TEAMS; j++) {
+      TEST_ASSERT_EQUAL_UINT32(clean.freshMs[j], used.freshMs[j]);
+      TEST_ASSERT_EQUAL_UINT32(clean.emptySinceMs[j], used.emptySinceMs[j]);
+    }
+    for (int j = 0; j < clean.b.n; j++) {
+      const TeamBlock &a = clean.b.blocks[j], &b = used.b.blocks[j];
+      TEST_ASSERT_TRUE(a.valid() && b.valid() && a.state() == b.state() && a.start == b.start && a.nextStart() == b.nextStart());
+      TEST_ASSERT_EQUAL_STRING(a.gid, b.gid);
+      TEST_ASSERT_EQUAL_STRING(a.isNfl() ? a.nfl.eventType : a.hk.eventId, b.isNfl() ? b.nfl.eventType : b.hk.eventId);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ the list changes while something plays
@@ -1352,6 +1384,7 @@ void runTeamTests() {
   RUN_TEST(test_stale_first_block_does_not_prime);
   RUN_TEST(test_stale_reply_during_a_game);
   RUN_TEST(test_ota_when_the_relay_has_no_block);
+  RUN_TEST(test_evening_board_in_place);
   RUN_TEST(test_list_change_during_celebrations);
   RUN_TEST(test_direct_animation_of_a_team_not_picked);
   RUN_TEST(test_list_change_replaces_the_card);
