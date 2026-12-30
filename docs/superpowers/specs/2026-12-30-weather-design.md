@@ -178,3 +178,39 @@ Alerts during a game are step 4. Until then nothing is asked for or shown while 
 Switch `Weather alerts` after `Sun and moon`, help `Shows National Weather Service warnings, watches and advisories for your
 ZIP code. This does not replace phone alerts or a weather radio.`; without a ZIP `Enter your ZIP code first.`. Second credit
 line `Alerts: NOAA National Weather Service`, linked to https://www.weather.gov/.
+
+## Step 4: alerts during games
+Board and page only; the relay does not change. "During a game" = any picked team is LIVE (`tracker.anyLive()`). It replaces the
+step 3 lines that show and ask for nothing then. Between games nothing changes.
+
+### Asking
+Also while a team is live, every `poll` seconds, but then only in the same pass as a score poll that just succeeded, so that a
+request never starts when the next score poll is about to. Time limit 3 s per stage while live (4 s otherwise). Weather is still
+not asked for during a game. The "at once when a game ends" rule goes: the alerts are fresh by then.
+
+### What shows
+| Alert | During a game |
+|---|---|
+| `fast` warning | takes over when new, then again 10 min after it was last shown to the end |
+| other warning | takes over once when new, then in turn in a break only |
+| watch, advisory | nothing; one that is new stays new and takes over once nothing is live |
+
+- **Takeover card** (`AlertNew`): lists the new warnings and the fast ones that are due again, most serious first, 8 s each. At
+  least 16 s when a new fast warning is on it. Pulsing rails. Then the live screen (list from its top).
+- **Never over a score:** an animation always wins, as before. While a team is live the screen also counts as not free for
+  30 s after any animation ends (the scorer line's time) and during its short hold. A card that is cut off comes back in full.
+- **In turn, in a break** (no live team in play): one card with every active warning, 8 s each, steady rails. One live game: it is
+  one of the "other" cards that take turns after the break screen (one per cycle). Several: after the last one. When a team is
+  in play again it leaves at once.
+- **Last shown** counts from the end of either card, on a free screen, for each id, also between games. An alert first shown before
+  the game is not new when the game starts.
+- A game going live or the last one ending takes an alert card off at once; what it had not finished showing stays new, and
+  the list is made again by the rules that now hold.
+- The featured game, whose score animations play in full, stays the same while an alert card is up.
+- **Trying it out:** `A` also works during a live game and a mock (`m ahl.roc=live_home`), not in the evening, demo or safe
+  mode. The samples are then `TEST STORM WARNING` (fast), `TEST SNOW WARNING` and `TEST STORM WATCH`; a sample is due again after
+  1 min instead of 10. With a mock on, only samples show, never real alerts. Alerts always use the real clock, not the mock's.
+
+### Page
+The help text under `Weather alerts` becomes `Shows National Weather Service warnings, watches and advisories for your ZIP code.
+During a game, only warnings show. This does not replace phone alerts or a weather radio.`
