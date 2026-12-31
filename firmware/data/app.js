@@ -344,7 +344,7 @@ function showSky() {
   setText($('weatherHelp'), none ? first : 'Shows the weather between games.');
   setText($('skyHelp'), none ? first : 'Shows sunrise, sunset and the moon between games.');
   setText($('alertsHelp'), none ? first : 'Shows National Weather Service warnings, watches and advisories for your ZIP code. ' +
-    'This does not replace phone alerts or a weather radio.');
+    'During a game, only warnings show. This does not replace phone alerts or a weather radio.');
 }
 $('zip').addEventListener('input', function () {
   lookup++;

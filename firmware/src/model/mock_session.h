@@ -22,6 +22,7 @@ class MockSession {
     }
     p = savedTracker_;
     d = savedDirector_;
+    d.dropAlertCard();
     return Edge::Left;
   }
   bool inMock() const { return inMock_; }

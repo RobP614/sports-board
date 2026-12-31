@@ -30,12 +30,13 @@ void relaySetTeams(const TeamList &list);
 void relaySetWeather(const Place &p, bool show);
 void relayGetWeather(LocalWx &out);                    // have = false: none
 void relayWeatherStatus(char *out, size_t n, int64_t now);   // the `s` line; no ZIP, town or coordinates
-// Weather alerts, the same way (the saved place and alerts.show), with their own pace: also asked at once when a game
-// ends. `now` = epoch seconds, 0 = unknown (nothing is on).
+// Weather alerts, the same way (the saved place and alerts.show), with their own pace, and asked during games too, right
+// after a good score poll. `now` = real epoch seconds, 0 = unknown (nothing is on). `live` = a game is shown live;
+// `mock` = a mock board is shown (only samples then).
 void relaySetAlerts(const Place &p, bool show);
-void relayGetAlerts(AlertView &out, int64_t now);      // what is on, and which of it is new; or the samples
-void relayAlertsSeen(const AlertList &shown);          // their new-alert card was shown to its end
-SampleToggle relayToggleAlertSamples(int64_t now);     // serial `A`
+void relayGetAlerts(AlertView &out, int64_t now, bool live, bool mock);   // what is on, new and due again; or samples
+void relayAlertsSeen(const AlertList &shown);          // their card was shown to its end
+SampleToggle relayToggleAlertSamples(int64_t now, bool live, bool mock);   // serial `A`
 bool relayAlertSampling();
 void relayEndAlertSamples();
 void relayAlertStatus(char *out, size_t n, int64_t now);   // the `s` line; no ids, no event names

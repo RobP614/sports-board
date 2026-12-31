@@ -261,7 +261,7 @@ today's sunset, tomorrow's. Page 2: `MOON` in the moon color; an 18 px disc (lit
 DGRAY), the lit percentage in WHITE and `WAXING` / `WANING` in GRAY. At 100 % one word, `FULL`, and at 0 % `NEW`.
 Mockups `tools/mockups/weather.py`.
 
-**Weather alert** (`alert_*`; only while no team is `LIVE`, 8.2): 2 px rails down both edges in the level's color (warning
+**Weather alert** (`alert_*`; 8.2, 8.3): 2 px rails down both edges in the level's color (warning
 RED, watch AMBER, advisory YELLOW). Each alert has two pages of 4 s. Page 1: the event in up to three rows, centered
 between the rails (58 px), the last row (`WARNING`, `WATCH`, `ADVISORY`) in the level's color; long words are shortened
 (`T-STORM`, `TEMP`), and of more than three rows the first two and the last are kept. Page 2: `UNTIL` (GRAY), the time and
@@ -548,7 +548,7 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
 | 2 | `TODAY` cards, soonest first | 15 s each | Bills = GAME DAY screen (split `BILLS` header, 5.5); hockey = next card in game-day form |
 | 3 | `ATGAME` card | 8 s | Amerks game in progress, no live detail |
 | 4 | `NEXT` cards, soonest first | 12 s each | bottom line steps every 3 s |
-| + | Weather alerts | 8 s each alert | 5.5; one card with every alert that is on; also after the game-day cards of the pre-game focus. A **new** alert takes the screen first (below) |
+| + | Weather alerts | 8 s each alert | 5.5; one card with every alert that is on (during a game: 8.3); also after the game-day cards of the pre-game focus. A **new** alert takes the screen first (below) |
 | 5 | Weather now | 8 s | 5.5; only with a place set, `weather.show` on and weather at most 2 h old |
 | 6 | Next 3 days | 8 s | as 5, when the reply has days |
 | 7 | Sun and moon | 8 s | 5.5; only with a place set, `sky.show` on and a known clock |
@@ -560,8 +560,8 @@ Mode: any team `LIVE` -> live playlist (8.3), else idle playlist (8.2). Events (
   too old ends the card at once.
 - **Pre-game focus:** inside 30 min before any start, the playlist is only the game-day card(s) of those games (15 s each),
   followed by the alert card when there are alerts.
-- **New alert:** one this board has not yet shown to the end since it started (the last 16 ids, in RAM). While no team is
-  `LIVE`, its card takes the screen at once, over any card, a held final and the pre-game focus included, but never over an
+- **New alert:** one this board has not yet shown to the end, on either alert card, since it started (the last 16 ids, in
+  RAM). While no team is `LIVE` (for a game see 8.3), its card takes the screen at once, over any card, a held final and the pre-game focus included, but never over an
   animation, the hold after one, the address or a system screen: then it waits. It lists all new alerts, most serious first,
   8 s each and at least 16 s in all, rails pulsing. Run to the end, they are seen; cut off, they are still new and the card
   comes back from its start. Then the rotation starts from its top (a held final goes on for what is left of it), and the
@@ -584,6 +584,28 @@ among them. `F` is re-evaluated at card boundaries only (events excepted).
 - **Peeks are stills:** period + clock only (Bills peek: quarter + clock, red-zone rails on, no blinking bar, no down line); the featured screen keeps its alternation.
 - A final arriving while others are live: WIN animation if we won, then the final card takes that game's peek slot (8 s per cycle) for 3 min after its end (`FINAL_PEEK_S`), then leaves until `F` is in a break or the board goes idle; its post-game hold (8.5) applies only once nothing is live.
 - Hard cuts, no transition effects.
+
+**Weather alerts during a game** (any picked team `LIVE`). Scores and score animations are as without alerts, and with no
+alert to show the live playlist is unchanged.
+
+| Alert | During a game |
+|---|---|
+| `fast` warning (tornado, severe thunderstorm, flash flood, snow squall) | takes over when new, then again 10 min after it was last shown to the end |
+| other warning | takes over once when new, then in turn in a break only |
+| watch, advisory | nothing; one that is new stays new and takes over once nothing is live |
+
+- **Takeover card:** lists the new warnings and the fast ones that are due again, most serious first, 8 s each, at least
+  16 s when a new fast warning is on it, rails pulsing. Then the live playlist from its top; the other-card turn does not
+  move on. The featured game stays the same while an alert card is up.
+- **Never over a score:** an animation always wins. While a team is `LIVE` the screen is also not free for 30 s after any
+  animation ends (the scorer line's time), nor during its short hold. A card that is cut off comes back in full.
+- **In turn, in a break** (no live team in play): one card with every active warning, 8 s each, steady rails. One live
+  game: it is one of the other cards that take turns after the break screen, one per cycle. Several: after the last one.
+  When a team is in play again it leaves at once.
+- "Last shown" counts from the end of either card, on a free screen, also between games: an alert first shown before the
+  game is not new when it starts.
+- A game going live, or the last one ending, takes an alert card off at once; what it had not finished showing stays new,
+  and the list is made again by the rules that then hold.
 
 ### 8.4 Events
 | Event | Game featured | Game not featured |
@@ -736,20 +758,24 @@ Default settings, Eastern time.
   to midnight in the board's zone (23 or 25 h on the daylight-saving days); times are shown to the nearest minute. Tested
   against U.S. Naval Observatory tables (sunrise and sunset within 90 s, moon phases within 15 min). Serial / web `s` adds
   `sky: on moon=62%`, or why there is none. Sunrise and sunset times give the place away: they are never logged.
-- **Weather alerts** (`model/alerts.*`): the poll task asks the relay `GET /v2/alerts?lat=..&lon=..` on the same terms as
-  the weather (after a good score poll; scores first, then alerts, then weather): only with a place, `alerts.show` on, no
-  mock and no live team. Due at once for a new place, when switched on and when a game ends, else after the reply's `poll`
-  seconds (kept within 60-600, default 120); 2 min after a failure. 4 s timeout, reply at most 2 KB. Reply
+- **Weather alerts** (`model/alerts.*`): the poll task asks the relay `GET /v2/alerts?lat=..&lon=..` after the score
+  polls (scores first, then alerts, then weather): only with a place, `alerts.show` on and no mock. While a team is `LIVE`
+  only in the same pass as a score poll that just succeeded, so that a request never starts as the next one is about to.
+  Due at once for a new place and when switched on, else after the reply's `poll` seconds (kept within 60-600, default
+  120); 2 min after a failure. 4 s timeout (3 s during a game), reply at most 2 KB. Reply
   `{"v":1,"at":..,"poll":120,"alerts":[{"id","event","level","fast","from","until"}]}`: `level` `warning` / `watch` /
   `advisory`, `id` the same through an alert's updates, `until` 0 = not given, at most 3, most serious first; `[]` = none,
   `null` (with `at` 0) = the relay could not tell. A failure or `null` keeps what the board has. An alert leaves the screen
   at its `until`, all of them once `at` is 20 min old, and nothing shows without a clock. Another place or the switch going
-  off drops them at once. `fast` is kept for alerts during a game (not built yet: nothing is shown or asked for then). The
+  off drops them at once. `fast` marks a warning that interrupts a game again and again (8.3). The
   log never holds an id, an event name or the place. Serial / web `s` adds `alerts: 1 warning 0 watch 1 advisory age=40s
   next=80s`, or why there is none.
-- **Alert samples:** serial / web `A` shows three made-up alerts for 3 min (`TEST STORM WARNING`, `TEST STORM WATCH`,
-  `TEST WIND ADVISORY`), first as new, then in turn; `A` again ends it. Not during a mock, the scripted evening, demo or a
-  live game; no place needed. Real alerts are kept aside and none is marked seen; a real new one ends the samples.
+- **Alert samples:** serial / web `A` shows three made-up alerts for 3 min, first as new, then in turn; `A` again ends it.
+  Between games `TEST STORM WARNING`, `TEST STORM WATCH`, `TEST WIND ADVISORY`; started during a game (a mock's counts),
+  `TEST STORM WARNING` (fast), `TEST SNOW WARNING`, `TEST STORM WATCH`, and a sample is due again after 1 min instead of
+  10. Also during a live game and a mock (`m ahl.roc=live_home`), not in the scripted evening, demo or safe mode; no place
+  needed. With a mock on only samples show, never real alerts. Alerts always go by the real clock, not the mock's. Real
+  alerts are kept aside and none is marked seen; a real new one that would show ends the samples.
 - **Amerks unlock:** NVS `bb`/`ahl`, outside the settings, so Reset keeps it. Set by the upgrade below or by the USB-only
   serial command `Y` (which also locks again; a saved Amerks entry stays and is still followed). The AHL feed is for the
   owner's household only (§4): a board to be given away is fully erased before its last flash.
@@ -775,7 +801,7 @@ Default settings, Eastern time.
   board name, version / address / signal / uptime, page colors, check for update, reset to defaults (which also removes the teams
   and the ZIP code). **Weather and sky** (between Brightness and Clock): `ZIP code` box with `Save`, the town found,
   `Remove`, the switches `Weather`, `Sun and moon` and `Weather alerts` (off limits without a ZIP: `Enter your ZIP code first.`;
-  the last says it does not replace phone alerts or a weather radio) and the linked credits `Weather data by Open-Meteo.com`
+  the last says only warnings show during a game, and that it does not replace phone alerts or a weather radio) and the linked credits `Weather data by Open-Meteo.com`
   and `Alerts: NOAA National Weather Service`. The page looks the ZIP up at the relay (`GET <relay>/v2/place?zip=`) and saves the whole
   place in one change; an answer that arrives after the box was edited is dropped. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).

@@ -98,7 +98,7 @@ static void logPoll(const char *what, int code, const BoardState *s, int backoff
 // Epoch seconds for the merge's "over" test; 0 (unknown) until the clock is plausible.
 static int64_t nowEpoch() { return netClockPlausible() ? (int64_t)time(nullptr) : 0; }
 
-static void doPollInner() {
+static bool doPollInner() {   // true = a good poll
   String body;
   char url[BOARD_URL_MAX];
   {
@@ -126,7 +126,7 @@ static void doPollInner() {
     else if (otaPendingVerify() && wait > PENDING_VERIFY_BACKOFF_MAX_S) wait = PENDING_VERIFY_BACKOFF_MAX_S;
     nextPoll.after(now, wait * 1000UL);
     logPoll("poll", code, &s, 0);
-    return;
+    return true;
   }
 
   int fails;
@@ -153,14 +153,16 @@ static void doPollInner() {
       Con.println("poll: clock bootstrapped from relay ts (insecure fetch, body discarded)");
     }
   }
+  return false;
 }
 
-static void doPoll() {
+static bool doPoll() {
   const uint32_t t0 = millis();
-  doPollInner();
+  const bool ok = doPollInner();
   const uint32_t dur = millis() - t0;
   Lock l;
   if (dur > status.longestPollMs) status.longestPollMs = dur;
+  return ok;
 }
 
 // A picked team's game is being shown live. Call with the mutex held.
@@ -171,14 +173,16 @@ static bool anyLiveLocked() {
 }
 
 // The weather alerts for the saved place, when they are due: after the score poll and before the weather, with their own
-// short timeout; a failure only means asking again in 2 minutes. Call on every pass, whatever the last poll did: the
-// keeper has to see a live game to ask again as soon as it ends.
-static void doAlerts() {
+// short timeout; a failure only means asking again in 2 minutes. `polled` = the score poll of this pass succeeded: during
+// a game that is the only time to ask, with a shorter timeout.
+static void doAlerts(bool polled) {
   int lat, lon;
   uint32_t generation;
+  bool live;
   {
     Lock l;
-    if (!alerts.mayFetch(status.lastOk, mockActive, anyLiveLocked(), millis())) return;
+    live = anyLiveLocked();
+    if (!alerts.mayFetch(status.lastOk, mockActive, live, polled, millis())) return;
     lat = alerts.lat();
     lon = alerts.lon();
     generation = alerts.generation();
@@ -189,7 +193,7 @@ static void doAlerts() {
     String body;
     char url[128];
     alertsUrl(url, sizeof url, RELAY_BASE, lat, lon);
-    code = fetch(url, false, body, false, ALERT_TIMEOUT_MS, ALERT_BODY_MAX);
+    code = fetch(url, false, body, false, live ? ALERT_LIVE_TIMEOUT_MS : ALERT_TIMEOUT_MS, ALERT_BODY_MAX);
     if (code == HTTP_CODE_OK && !parseAlerts(body.c_str(), body.length(), r)) code = -102;
   }
   {
@@ -343,10 +347,12 @@ static void pollTask(void *) {
       Lock l;
       if (teams != polledTeams) nextPoll.now();   // also when the list changed while a poll was under way
     }
-    if (nextPoll.due(now)) doPoll();
+    bool polled = false;
+    if (nextPoll.due(now)) polled = doPoll();
     // Right after a good poll, and also between polls when they come due: with no game coming up the score polls are
-    // hours apart, and alerts and weather that old leave the screen. Scores first, then alerts, then weather.
-    doAlerts();
+    // hours apart, and alerts and weather that old leave the screen. During a game alerts only right after one. Scores
+    // first, then alerts, then weather.
+    doAlerts(polled);
     doWeather();
   }
 }
@@ -394,19 +400,19 @@ void relaySetAlerts(const Place &p, bool show) {
   alerts.set(p, show);
 }
 
-void relayGetAlerts(AlertView &out, int64_t now) {
+void relayGetAlerts(AlertView &out, int64_t now, bool live, bool mock) {
   Lock l;
-  alerts.view(out, now, millis());
+  alerts.view(out, now, millis(), live, mock);
 }
 
 void relayAlertsSeen(const AlertList &shown) {
   Lock l;
-  for (int i = 0; i < shown.n; i++) alerts.seen(shown.a[i].id);   // by id: a poll may have changed the list
+  for (int i = 0; i < shown.n; i++) alerts.seen(shown.a[i].id, millis());   // by id: a poll may have changed the list
 }
 
-SampleToggle relayToggleAlertSamples(int64_t now) {
+SampleToggle relayToggleAlertSamples(int64_t now, bool live, bool mock) {
   Lock l;
-  return alerts.toggleSamples(now, millis());
+  return alerts.toggleSamples(now, millis(), live, mock);
 }
 
 bool relayAlertSampling() {

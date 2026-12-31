@@ -10,15 +10,16 @@ constexpr int MAX_CARDS = MAX_TEAMS + 5;
 
 enum class CardKind : uint8_t { None, Live, Peek, Final, Today, AtGame, Next, Clock, Weather, Forecast, Sky, Alert, AlertNew };
 
-// Idle cards that are not a team's: what there is to show now (fresh weather or a place for the sun and moon, and not a
-// mock).
+// Cards that are not a team's: what there is to show now (fresh weather or a place for the sun and moon, and not a
+// mock; the alerts, from AlertShow::offer in model/alerts.h).
 struct IdleExtras {
   bool weather = false;    // the weather now
   bool forecast = false;   // the next days
   bool sky = false;        // sun and moon
-  uint8_t alerts = 0;      // weather alerts that are on (the Alert card, in turn)
-  uint8_t alertsNew = 0;   // of them not yet shown, and only while the screen is free for them (the AlertNew card)
-  bool alertOver = false;  // the alert card on screen has nothing left that it lists
+  uint8_t alerts = 0;      // weather alerts for the Alert card, in turn (during a game: warnings)
+  uint8_t alertsNew = 0;   // alerts for the AlertNew card, and only while the screen is free for it
+  bool alertOver = false;  // the alert card on screen has nothing left that it lists, or the rules it was made by ended
+  uint32_t alertNewMs = 0;   // how long the AlertNew card is up
 };
 
 // Two cards are the same card when kind and team are equal (dwell does not count).
@@ -36,8 +37,7 @@ inline bool sameCard(const Card &a, const Card &b) { return a.kind == b.kind && 
 // CLOCK_ONLY_MS when it is the only card. Ties keep the list order (p.teams()). Live teams get no idle card. No teams at
 // all: the clock card with Team::None.
 // Special cases, checked in this order:
-//   0. A new alert (x.alertsNew) with nothing live: the AlertNew card alone, IDLE_ALERT_MS for each new one and at least
-//      ALERT_NEW_MIN_MS.
+//   0. A new alert (x.alertsNew) with nothing live: the AlertNew card alone, x.alertNewMs.
 //   1. A held final (8.5) with nothing live: that Final card alone, dwell = its holdLeftMs (newest postSince if several;
 //      when it ends the next held one, if any, holds for what it has left).
 //   2. Pre-game focus: any Today team whose start is ahead by at most PREGAME_FOCUS_S (needs a clock): only those
@@ -59,15 +59,18 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
 //   3 participants:            [Live F LIVE3_F_MS, second LIVE3_SECOND_MS, third LIVE3_THIRD_MS], second and third in
 //                              `order` with Final cards last; a peek-window Final card is always LIVE2_PEEK_MS (8 s).
 //   4 to 6 participants:       [Live F LIVE4_F_MS, every other one LIVE4_OTHER_MS], in the same order.
+// Alerts (x.alerts), only with F in a break (no game in play), one Alert card, IDLE_ALERT_MS for each: with one
+// participant it is the last of the "other" cards that take turns; with several it follows them.
 // The Director advances othersCursor once per cycle (at the wrap of a break list). nowMs is unused (the peek
 // window comes from the tracker); kept for the interface.
 int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t nowMs, int &othersCursor, Team &featured,
-                      Card out[MAX_CARDS]);
+                      Card out[MAX_CARDS], IdleExtras x = {});
 
 // Does the card still fit its team's phase? Live/Peek need Live, Final needs Final, Today needs Today, AtGame needs
 // AtGame, Next needs Next, Clock needs its team in the list (Team::None: an empty list), None never. Weather, Forecast
-// and Sky need `x` to offer them and no team to be LIVE: a game going live takes them off the screen at once. So do the
-// two alert cards, which also go when nothing they list is left (x.alertOver).
+// and Sky need `x` to offer them and no team to be LIVE: a game going live takes them off the screen at once. The two
+// alert cards go when x.alertOver (also set when a game starts or the last one ends), and the Alert card when a game is
+// in play.
 bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x = {});
 
 class Director {
@@ -75,7 +78,7 @@ class Director {
   // Call every loop after p.update(..., nowMs) (the held-final dwell comes from the tracker's latest update).
   // Boundary algorithm (deterministic):
   //   1. The current card ends when nowMs - cardStartMs >= dwellMs, or at once when it no longer fits (cardFits), or
-  //      when a new alert is waiting and nothing is live (9), or, for a held final, at once when a team goes LIVE or
+  //      when a new alert is waiting (9), or, for a held final, at once when a team goes LIVE or
   //      its hold window closed (8.5: live wins; the hold resumes for what is left at the first boundary with nothing
   //      live).
   //   2. At a boundary the playlist is rebuilt for the mode: live if p.anyLive(), idle otherwise.
@@ -89,10 +92,17 @@ class Director {
   //   8. Live mode: F comes from buildLivePlaylist and changes only at a boundary; clockTeam never advances. After a
   //      live hold card (LIVE_HOLD_MS) the rebuilt list starts at index 0 (not a wrap). In a break list
   //      [F, other], wrapping from the other card back to F advances the other-card cursor (one other per cycle).
-  //   9. A new alert takes over from any idle card. After the AlertNew card the list starts at index 0 without
-  //      advancing clockTeam, so a held final goes on for what is left of its hold.
+  //   9. A new alert takes over from any card. With a game live the live playlist is still built, so that F is right,
+  //      and then replaced by the AlertNew card. After that card the list starts at index 0 without advancing clockTeam
+  //      or the other-card cursor, so a held final goes on for what is left of its hold. An Alert card that the start or
+  //      end of the games takes off is followed by index 0 too.
   const Card &tick(const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs, IdleExtras x = {});
   void restartAtFeatured() { restart_ = true; }
+  // A director that is put back after a mock (mock_session.h) does not go on with an alert card: its slot would count
+  // the time it was away as shown.
+  void dropAlertCard() {
+    if (cur_.kind == CardKind::Alert || cur_.kind == CardKind::AlertNew) restart_ = true;
+  }
   bool liveMode() const { return live_; }
   // Live mode: the featured game F (buildLivePlaylist). Idle mode: the team of the card on screen (clockTeam for
   // the clock).

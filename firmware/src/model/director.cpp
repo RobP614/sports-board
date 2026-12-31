@@ -45,10 +45,16 @@ int append(Card out[MAX_CARDS], int n, const Item *it, int m, CardKind kind, uin
 }
 
 // A live break list's "other" card: a Final outside its peek window, Today or Next (a Final in its peek window is a
-// participant, never "other").
+// participant, never "other"), or the alerts.
 bool isBreakOther(const Card &c, const PhaseTracker &p) {
-  if (c.kind == CardKind::Today || c.kind == CardKind::Next) return true;
+  if (c.kind == CardKind::Today || c.kind == CardKind::Next || c.kind == CardKind::Alert) return true;
   return c.kind == CardKind::Final && !p.view(c.team).peek;
+}
+
+// A live game in play: not in a break, and fresh (stale counts as a break, 8.1).
+bool inPlay(const PhaseTracker &p, Team t) {
+  const TeamView &v = p.view(t);
+  return v.phase == Phase::Live && !v.brk && !v.stale;
 }
 
 // The team after `t` in the list; the first one when `t` is not in it, None when the list is empty.
@@ -64,8 +70,7 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
 
   // 0. A new alert and nothing live: its card alone, over everything else.
   if (x.alertsNew && !p.anyLive()) {
-    const uint32_t all_ = x.alertsNew * IDLE_ALERT_MS;
-    out[0] = {CardKind::AlertNew, Team::None, all_ > ALERT_NEW_MIN_MS ? all_ : ALERT_NEW_MIN_MS};
+    out[0] = {CardKind::AlertNew, Team::None, x.alertNewMs};
     return 1;
   }
 
@@ -109,12 +114,9 @@ int buildIdlePlaylist(const PhaseTracker &p, int64_t now, Team clockTeam, Card o
 }
 
 int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t nowMs, int &othersCursor, Team &featured,
-                      Card out[MAX_CARDS]) {
+                      Card out[MAX_CARDS], IdleExtras x) {
   (void)nowMs;   // the peek window comes from the tracker's latest update
-  auto inPlay = [&p](Team t) {
-    const TeamView &v = p.view(t);
-    return v.phase == Phase::Live && !v.brk && !v.stale;   // stale counts as a break (8.1)
-  };
+  auto playing = [&p](Team t) { return inPlay(p, t); };
   auto isLive = [&p](Team t) { return p.view(t).phase == Phase::Live; };
   auto first = [&order](auto want) {
     for (Team t : order)
@@ -122,7 +124,7 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
     return Team::None;
   };
   // F: first live in play in order, else first live in order. ATGAME is not LIVE (R5), so it never qualifies.
-  Team F = first(inPlay);
+  Team F = first(playing);
   if (F == Team::None) F = first(isLive);
   if (F == Team::None) return 0;
   featured = F;
@@ -149,13 +151,13 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
   out[0].team = F;
   if (nr == 0) {
     out[0].dwellMs = LIVE_HOLD_MS;
-    if (inPlay(F)) return 1;
+    if (playing(F)) return 1;
     // F in a break: one other card per cycle - other teams' Finals (newest first), Today, Next (soonest first).
-    // F itself is LIVE, so it is never among them; AtGame and the clock are never "other" cards.
+    // F itself is LIVE, so it is never among them; AtGame and the clock are never "other" cards. The alerts come last.
     auto all = [](const TeamView &) { return true; };
     Item it[MAX_TEAMS];
-    Item others[MAX_TEAMS];
-    CardKind kinds[MAX_TEAMS];
+    Item others[MAX_TEAMS + 1];
+    CardKind kinds[MAX_TEAMS + 1];
     int m = 0;
     auto add = [&](int cnt, CardKind kind) {
       for (int i = 0; i < cnt; i++) {
@@ -166,6 +168,10 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
     add(collect(p, Phase::Final, [](const TeamView &v) { return -v.postSince; }, all, it), CardKind::Final);
     add(collect(p, Phase::Today, [](const TeamView &v) { return v.start; }, all, it), CardKind::Today);
     add(collect(p, Phase::Next, [](const TeamView &v) { return v.start; }, all, it), CardKind::Next);
+    if (x.alerts) {
+      others[m] = {Team::None, 0};
+      kinds[m++] = CardKind::Alert;
+    }
     if (m == 0) return 1;   // nothing else to show: F holds as in play
     if (othersCursor < 0) othersCursor = 0;
     othersCursor %= m;
@@ -173,7 +179,7 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
     out[1] = Card();
     out[1].kind = kinds[othersCursor];
     out[1].team = others[othersCursor].team;
-    out[1].dwellMs = LIVE_BREAK_OTHER_MS;
+    out[1].dwellMs = kinds[othersCursor] == CardKind::Alert ? x.alerts * IDLE_ALERT_MS : LIVE_BREAK_OTHER_MS;
     return 2;
   }
 
@@ -187,7 +193,9 @@ int buildLivePlaylist(const PhaseTracker &p, const TeamList &order, uint32_t now
     else if (nr > 2) c.dwellMs = LIVE4_OTHER_MS;
     else c.dwellMs = i == 0 ? LIVE3_SECOND_MS : LIVE3_THIRD_MS;
   }
-  return 1 + nr;
+  int n = 1 + nr;
+  if (x.alerts && !playing(F)) out[n++] = {CardKind::Alert, Team::None, x.alerts * IDLE_ALERT_MS};
+  return n;
 }
 
 bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x) {
@@ -203,8 +211,13 @@ bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x) {
     case CardKind::Weather: return x.weather && !p.anyLive();
     case CardKind::Forecast: return x.forecast && !p.anyLive();
     case CardKind::Sky: return x.sky && !p.anyLive();
-    case CardKind::Alert: return x.alerts && !x.alertOver && !p.anyLive();
-    case CardKind::AlertNew: return x.alertsNew && !x.alertOver && !p.anyLive();
+    case CardKind::Alert: {
+      if (!x.alerts || x.alertOver) return false;
+      for (Team t : p.teams())
+        if (inPlay(p, t)) return false;
+      return true;
+    }
+    case CardKind::AlertNew: return x.alertsNew && !x.alertOver;
     case CardKind::None: break;
   }
   return false;
@@ -213,8 +226,13 @@ bool cardFits(const Card &c, const PhaseTracker &p, IdleExtras x) {
 int Director::buildPlaylist(bool live, const PhaseTracker &p, const TeamList &order, int64_t now, uint32_t nowMs,
                             Card out[MAX_CARDS], IdleExtras x) {
   if (live) {
-    const int n = buildLivePlaylist(p, order, nowMs, othersCursor_, featured_, out);
-    if (n > 0) return n;
+    int unmoved = othersCursor_;   // the takeover is no step of the break cycle
+    const int n = buildLivePlaylist(p, order, nowMs, x.alertsNew ? unmoved : othersCursor_, featured_, out, x);
+    if (n > 0) {
+      if (!x.alertsNew) return n;
+      out[0] = {CardKind::AlertNew, Team::None, x.alertNewMs};
+      return 1;
+    }
   }
   return buildIdlePlaylist(p, now, clockTeam_, out, x);
 }
@@ -223,12 +241,13 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
   // A hold ends early when a game goes live (live wins; the hold resumes for what is left once nothing is live) or
   // when its window closed sooner than the dwell set at its start (e.g. the clock was set meanwhile).
   const bool holdOver = holding_ && (p.anyLive() || !p.view(cur_.team).held);
-  // A new alert takes the screen from any idle card at once, a held final included.
-  const bool takeover = x.alertsNew && cur_.kind != CardKind::AlertNew && !p.anyLive();
+  // A new alert takes the screen from any card at once, a held final included.
+  const bool takeover = x.alertsNew && cur_.kind != CardKind::AlertNew;
   const bool boundary = !started_ || restart_ || holdOver || takeover || !cardFits(cur_, p, x) ||
                         (uint32_t)(nowMs - cardStartMs_) >= cur_.dwellMs;
   if (!boundary) return cur_;
 
+  const bool modeChange = live_ != p.anyLive();
   live_ = p.anyLive();
   if (!p.teams().has(clockTeam_)) clockTeam_ = nextTeam(p.teams(), Team::None);   // first card, or the list changed
   n_ = buildPlaylist(live_, p, order, now, nowMs, list_, x);
@@ -238,9 +257,11 @@ const Card &Director::tick(const PhaseTracker &p, const TeamList &order, int64_t
   // A live hold card (F alone in play) is not a step in a cycle: what follows it starts at index 0, so a break shows
   // F's break screen first and a new peek game waits for F's full slot.
   const bool afterLiveHold = cur_.kind == CardKind::Live && cur_.dwellMs == LIVE_HOLD_MS;
-  // After the new-alert card the rotation starts from its top (again not a wrap: the clock team stays).
+  // After the new-alert card the list starts from its top (again not a wrap: the clock team stays), and so it does after
+  // an alert card that the start or the end of the games took off.
   const bool afterNew = cur_.kind == CardKind::AlertNew;
-  if (started_ && !restart_ && !holding_ && !afterLiveHold && !afterNew) {
+  const bool alertModeEnd = cur_.kind == CardKind::Alert && modeChange;
+  if (started_ && !restart_ && !holding_ && !afterLiveHold && !afterNew && !alertModeEnd) {
     for (int i = 0; i < n_; i++) {
       if (sameCard(list_[i], cur_)) {
         next = i + 1;

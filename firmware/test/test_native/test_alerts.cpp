@@ -14,6 +14,7 @@
 #include "model/alerts.h"
 #include "model/director.h"
 #include "model/localtime.h"
+#include "model/mock_session.h"
 #include "model/relay_url.h"
 #include "model/settings.h"
 #include "render/cards.h"
@@ -193,52 +194,52 @@ void test_al_parse_refuses_what_is_not_a_reply() {
 void test_al_may_fetch_rules() {
   AlertKeeper k;
   const AlertsReply r = reply({STORM});
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 1000));   // no place
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 1000));   // no place
   k.set(nyc(), false);
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 1000));   // switched off
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 1000));   // switched off
   k.set(nyc(), true);
-  TEST_ASSERT_FALSE(k.mayFetch(false, false, false, 1000));  // the last score poll was not good
-  TEST_ASSERT_FALSE(k.mayFetch(true, true, false, 1000));    // a mock
-  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 1000));    // at once
+  TEST_ASSERT_FALSE(k.mayFetch(false, false, false, false, 1000));  // the last score poll was not good
+  TEST_ASSERT_FALSE(k.mayFetch(true, true, false, false, 1000));    // a mock
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, 1000));    // at once
   k.done(k.generation(), true, r, 1000);
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 1000 + 119999));
-  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 1000 + 120000));
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 1000 + 119999));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, 1000 + 120000));
   AlertList l;
   k.done(k.generation(), false, AlertsReply(), 200000);   // a failure: the alerts stay, again in 2 min
   TEST_ASSERT_TRUE(k.active(l, NOW));
   TEST_ASSERT_EQUAL_INT(1, l.n);
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 200000 + 119999));
-  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 200000 + 120000));
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 200000 + 119999));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, 200000 + 120000));
   AlertsReply unknown;
   unknown.pollS = 600;
   k.done(k.generation(), true, unknown, 400000);   // "alerts": null: they stay
   TEST_ASSERT_TRUE(k.active(l, NOW));
   TEST_ASSERT_EQUAL_INT(1, l.n);
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 400000 + 599999));
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 400000 + 599999));
   k.set(nyc(), true);   // the same settings again change nothing
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 400000 + 599999));
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 400000 + 599999));
   k.done(k.generation(), true, reply({}), 2000000);   // "[]": none
   TEST_ASSERT_TRUE(k.active(l, NOW));
   TEST_ASSERT_EQUAL_INT(0, l.n);
 }
 
-void test_al_due_at_once_when_a_game_ends() {
-  for (const bool pollGoodWhileLive : {true, false}) {
-    AlertKeeper k;
-    k.set(nyc(), true);
-    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 1000));
-    k.done(k.generation(), true, reply({}), 1000);
-    TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 2000));
-    TEST_ASSERT_FALSE(k.mayFetch(pollGoodWhileLive, false, true, 3000));   // a game goes live
-    TEST_ASSERT_FALSE(k.mayFetch(pollGoodWhileLive, false, true, 200000));  // nothing is asked, however long it runs
-    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 4000));                // it ended: at once
-  }
-  // A mock with a live game is not a game.
+// While a game is live only in the pass where the score poll has just succeeded; a game ending asks nothing extra.
+void test_al_fetch_while_live() {
   AlertKeeper k;
   k.set(nyc(), true);
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, true, false, 1000));   // due, but the next score poll may be about to start
+  TEST_ASSERT_FALSE(k.mayFetch(false, false, true, false, 1000));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, true, true, 1000));
+  TEST_ASSERT_FALSE(k.mayFetch(true, true, true, true, 1000));     // a mock never fetches
   k.done(k.generation(), true, reply({}), 1000);
-  TEST_ASSERT_FALSE(k.mayFetch(true, true, true, 2000));
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 3000));
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, true, true, 1000 + 119999));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, true, true, 1000 + 120000));
+  k.done(k.generation(), false, AlertsReply(), 200000);
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, true, true, 200000 + 119999));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, true, true, 200000 + 120000));
+  k.done(k.generation(), true, reply({}), 400000);
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, true, 401000));   // the game ended: what is kept is fresh
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 401000));
 }
 
 void test_al_new_place_or_switch_drops_and_refetches() {
@@ -251,21 +252,21 @@ void test_al_new_place_or_switch_drops_and_refetches() {
   other.lat = 3000;
   k.set(other, true);
   TEST_ASSERT_FALSE(k.have());   // at once
-  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 1001));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, 1001));
   TEST_ASSERT_EQUAL_INT(3000, k.lat());
   TEST_ASSERT_EQUAL_INT(-7401, k.lon());
   k.done(asked, true, reply({STORM}), 2000);   // the reply for the old place is dropped
   TEST_ASSERT_FALSE(k.have());
-  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 2001));
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, 2001));
   give(k, reply({STORM}), 3000);
   k.set(other, false);
   TEST_ASSERT_FALSE(k.have());
   k.set(other, true);
-  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, 3001));   // switched on: at once
+  TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, 3001));   // switched on: at once
   give(k, reply({STORM}), 4000);
   k.set(Place(), true);
   TEST_ASSERT_FALSE(k.have());
-  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, 4001));
+  TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, 4001));
 }
 
 // millis() passes 2^31 after 24.9 days and starts again at 0 after 49.7.
@@ -273,14 +274,14 @@ void test_al_timing_survives_long_uptime() {
   for (const uint32_t t : {0x7FFFFF00u, 0xFFFFFF00u}) {
     AlertKeeper k;
     k.set(nyc(), true);
-    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, t));
+    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, t));
     give(k, reply({STORM}), t);
-    TEST_ASSERT_FALSE(k.mayFetch(true, false, false, t + 1000));
-    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, t + 120000));
-    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, t + 120000 + 0x80000000u));   // stays due until someone acts
+    TEST_ASSERT_FALSE(k.mayFetch(true, false, false, false, t + 1000));
+    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, t + 120000));
+    TEST_ASSERT_TRUE(k.mayFetch(true, false, false, false, t + 120000 + 0x80000000u));   // stays due until someone acts
     AlertView v;
     TEST_ASSERT_TRUE(k.toggleSamples(NOW, t) == SampleToggle::RealAlert);   // STORM has not been shown
-    k.seen(STORM.id);
+    k.seen(STORM.id, t);
     TEST_ASSERT_TRUE(k.toggleSamples(NOW, t) == SampleToggle::Started);
     k.view(v, NOW, t + ALERT_SAMPLE_MS - 1);
     TEST_ASSERT_TRUE(k.sampling());
@@ -321,13 +322,13 @@ void test_al_new_until_seen_by_id() {
   give(k, reply({STORM, WIND}));
   k.view(v, NOW, 1000);
   TEST_ASSERT_EQUAL_INT(2, v.newCount());
-  k.seen(WIND.id);
+  k.seen(WIND.id, 1000);
   k.view(v, NOW, 1000);
   TEST_ASSERT_TRUE(v.isNew[0]);
   TEST_ASSERT_FALSE(v.isNew[1]);
   // The list moved on under the card: the id still finds its alert.
   give(k, reply({FLOOD, STORM, WIND}));
-  k.seen(STORM.id);
+  k.seen(STORM.id, 1000);
   k.view(v, NOW, 1000);
   TEST_ASSERT_TRUE(v.isNew[0]);
   TEST_ASSERT_FALSE(v.isNew[1]);
@@ -355,14 +356,14 @@ void test_al_sixteen_ids_are_remembered() {
   char id[8];
   for (int i = 0; i < ALERT_SEEN_MAX; i++) {
     snprintf(id, sizeof id, "id%d", i);
-    k.seen(id);
-    k.seen(id);   // shown twice takes one place
+    k.seen(id, 1000);
+    k.seen(id, 1000);   // shown twice takes one place
   }
   AlertView v;
   give(k, reply({mk("id0", "A WATCH", WATCH), mk("id15", "B WATCH", WATCH)}));
   k.view(v, NOW, 1000);
   TEST_ASSERT_EQUAL_INT(0, v.newCount());
-  k.seen("one more");
+  k.seen("one more", 1000);
   k.view(v, NOW, 1000);
   TEST_ASSERT_TRUE(v.isNew[0]);    // the oldest made room
   TEST_ASSERT_FALSE(v.isNew[1]);
@@ -387,7 +388,7 @@ void test_al_samples() {
   TEST_ASSERT_TRUE(v.a[0].until > NOW + 180);
   TEST_ASSERT_TRUE(v.a[1].from > NOW + 180);   // shows FROM
   TEST_ASSERT_EQUAL_INT64(0, v.a[2].until);    // shows FURTHER NOTICE
-  for (int i = 0; i < 3; i++) k.seen(v.a[i].id);
+  for (int i = 0; i < 3; i++) k.seen(v.a[i].id, 1000);
   k.view(v, NOW + 1, 2000);
   TEST_ASSERT_EQUAL_INT(3, v.n);
   TEST_ASSERT_EQUAL_INT(0, v.newCount());
@@ -406,7 +407,7 @@ void test_al_samples_keep_the_real_alerts_aside() {
   AlertKeeper k;
   k.set(nyc(), true);
   give(k, reply({STORM}));
-  k.seen(STORM.id);
+  k.seen(STORM.id, 1000);
   AlertView v;
   TEST_ASSERT_TRUE(k.toggleSamples(NOW, 1000) == SampleToggle::Started);
   k.view(v, NOW, 1000);
@@ -443,8 +444,8 @@ void test_al_status_line() {
   TEST_ASSERT_EQUAL_STRING("alerts: none (the clock is not set) next=80s", line);
   alertStatusLine(line, sizeof line, k, NOW + 1300, 41000);
   TEST_ASSERT_EQUAL_STRING("alerts: none (too old to show) age=1340s next=80s", line);
-  k.seen(STORM.id);
-  k.seen(WIND.id);
+  k.seen(STORM.id, 1000);
+  k.seen(WIND.id, 1000);
   k.toggleSamples(NOW, 1000);
   alertStatusLine(line, sizeof line, k, NOW, 41000);
   TEST_ASSERT_EQUAL_STRING("alerts: showing samples (A ends them)", line);
@@ -482,6 +483,7 @@ IdleExtras extras(int alerts, int alertsNew, bool all = false) {
   x.weather = x.forecast = x.sky = all;
   x.alerts = (uint8_t)alerts;
   x.alertsNew = (uint8_t)alertsNew;
+  x.alertNewMs = alertsNew > 2 ? alertsNew * IDLE_ALERT_MS : ALERT_NEW_MIN_MS;
   return x;
 }
 
@@ -641,22 +643,42 @@ void test_al_cards_leave_at_once() {
     IdleExtras over = on;
     over.alertOver = true;
     TEST_ASSERT_FALSE(cardFits(c, p, over));
-    static KeptBoard g;
-    g = KeptBoard();
-    addTeam(g, CHI, GameState::In);
-    PhaseTracker live;
-    live.update(g, NOW, 1000);
-    TEST_ASSERT_FALSE(cardFits(c, live, on));   // a game went live
-    Director d;
-    Card x = d.tick(live, g.b.list(), NOW, 1000, on);
-    for (uint32_t ms = 1000; ms < 60000; ms += 500) {
-      x = d.tick(live, g.b.list(), NOW, ms, on);
-      TEST_ASSERT_TRUE(x.kind == CardKind::Live);
-    }
   }
+  // The in-turn card never shows over a game in play; in a break it may. The takeover may show over either.
+  static KeptBoard g;
+  g = KeptBoard();
+  addTeam(g, CHI, GameState::In);
+  PhaseTracker live;
+  live.update(g, NOW, 1000);
+  TEST_ASSERT_FALSE(cardFits({CardKind::Alert, Team::None, 8000}, live, extras(1, 0)));
+  TEST_ASSERT_TRUE(cardFits({CardKind::AlertNew, Team::None, 8000}, live, extras(1, 1)));
+  g.b.blocks[0].hk.brk = true;
+  live.update(g, NOW, 1100);
+  TEST_ASSERT_TRUE(cardFits({CardKind::Alert, Team::None, 8000}, live, extras(1, 0)));
 }
 
 // ------------------------------------------------------------------ the loop: what is shown, and what counts as seen
+// What a pass of the loop says about each new card: "kind team dwell(s) featured;".
+const Team SIX[] = {CHI, VGK, Team::NhlUta, Team::NhlLak, Team::NhlTbl, Team::NhlFla};
+struct Trace {
+  std::string s;
+  uint32_t start = 0;
+  void note(const Card &c, uint32_t startMs, Team f) {
+    if (startMs == start) return;
+    start = startMs;
+    char b[32];
+    snprintf(b, sizeof b, "%c%d.%u.%d;", "-LPFTANCWXSaA"[(int)c.kind], c.team == Team::None ? 9 : teamAt(c.team),
+             (unsigned)(c.dwellMs / 1000), f == Team::None ? 9 : teamAt(f));
+    // A lone game in play restarts its card every second: once is enough.
+    if (s.size() < strlen(b) || s.compare(s.size() - strlen(b), std::string::npos, b)) s += b;
+  }
+  static int teamAt(Team t) {
+    for (int i = 0; i < 6; i++)
+      if (SIX[i] == t) return i;
+    return 8;
+  }
+};
+
 // The display loop's order (main.cpp): finished, view, update, offer, tick, card.
 struct Sim {
   KeptBoard k;
@@ -664,11 +686,15 @@ struct Sim {
   Director d;
   AlertKeeper keeper;
   AlertShow show;
+  AlertScreen screen;
   AlertView v;
   Card card;
+  Trace trace;
   uint32_t ms = 1000;
   int64_t now = NOW;
-  bool screenFree = true;   // main.cpp's answer from the pass before
+  bool screenFree = true;   // nothing else is on the panel (main.cpp's answer from the pass before)
+  bool animating = false;   // an animation is on
+  bool mock = false;
   int newCards = 0;         // new-alert slots started
 
   explicit Sim(uint32_t at = 1000) : ms(at) {
@@ -676,20 +702,24 @@ struct Sim {
     keeper.set(nyc(), true);
   }
   void pass() {
+    for (int i = 0; i < k.b.n; i++)
+      if (k.b.blocks[i].hk.state == GameState::In) k.freshMs[i] = ms;   // polled: never stale
     p.update(k, now, ms);
-    const bool allowed = !p.anyLive();
-    if (show.finished(ms, screenFree && allowed)) {
+    const bool live = p.anyLive();
+    const bool free = screen.free(!screenFree, animating, live, ms);
+    if (show.finished(ms, live, free)) {
       const AlertList l = show.listed();
-      for (int i = 0; i < l.n; i++) keeper.seen(l.a[i].id);
+      for (int i = 0; i < l.n; i++) keeper.seen(l.a[i].id, ms);
     }
-    keeper.view(v, now, ms);
+    keeper.view(v, now, ms, live, mock);
     show.update(v);
     IdleExtras x;
-    show.offer(x, v, allowed, screenFree);
+    show.offer(x, v, live, free);
     const Card before = card;
     const uint32_t beforeStart = d.cardStartMs();
     card = d.tick(p, k.b.list(), now, ms, x);
     show.card(card, d.cardStartMs(), v);
+    trace.note(card, d.cardStartMs(), d.featured());
     if (card.kind == CardKind::AlertNew && (before.kind != CardKind::AlertNew || beforeStart != d.cardStartMs()))
       newCards++;
   }
@@ -704,6 +734,12 @@ struct Sim {
     const Alert *a = show.at(el());
     return a ? a->id : "-";
   }
+  std::string listed() const {
+    std::string out;
+    const AlertList l = show.listed();
+    for (int i = 0; i < l.n; i++) out += std::string(l.a[i].id) + ";";
+    return out;
+  }
   bool isNew(const char *id) {
     AlertView now_;
     keeper.view(now_, now, ms);
@@ -712,7 +748,62 @@ struct Sim {
     TEST_FAIL_MESSAGE(id);
     return false;
   }
+  HockeyState &hk(Team t) { return k.b.find(t)->hk; }
+  void goLive(Team t, bool brk = false) {
+    if (!k.b.find(t)) addTeam(k, t, GameState::None);
+    hk(t).state = GameState::In;
+    hk(t).hasNext = false;
+    hk(t).brk = brk;
+  }
+  // The final, `ago` s after the end (within 20 min = held).
+  void end(Team t, int64_t ago) {
+    hk(t).state = GameState::Post;
+    hk(t).endTs = now - ago;
+  }
 };
+
+#define ASSERT_KIND(k, s) TEST_ASSERT_EQUAL_INT((int)CardKind::k, (int)(s).card.kind)
+
+// ------------------------------------------------------------------ during games: nothing changes without an alert
+// `live` games on the board (the first of SIX); a lone one has a second team with a next game.
+void liveBoard(KeptBoard &k, int live) {
+  k = KeptBoard();
+  for (int i = 0; i < live; i++) addTeam(k, SIX[i], GameState::In);
+  if (live == 1) addTeam(k, VGK, GameState::None);
+}
+
+// In play for 90 s, every game in a break for 90 s, the second one back for 50 s, then all of them.
+template <typename Pass>
+void liveScript(KeptBoard &k, int live, Pass pass) {
+  uint32_t ms = 1000;
+  auto run = [&](uint32_t forMs) {
+    for (uint32_t t = 0; t < forMs; t += 100) {
+      ms += 100;
+      for (int i = 0; i < k.b.n; i++) k.freshMs[i] = ms;
+      pass(ms);
+    }
+  };
+  liveBoard(k, live);
+  run(90000);
+  for (int i = 0; i < live; i++) k.b.blocks[i].hk.brk = true;
+  run(90000);
+  if (live > 1) k.b.blocks[1].hk.brk = false;
+  run(50000);
+  for (int i = 0; i < live; i++) k.b.blocks[i].hk.brk = false;
+  run(50000);
+}
+
+const int LIVE_COUNTS[] = {1, 2, 3, 6};
+// Taken from the director as it was before alerts could show during games.
+const char *const GOLDEN[] = {
+    "L0.1.0;L0.12.0;N1.6.0;L0.12.0;N1.6.0;L0.12.0;N1.6.0;L0.12.0;N1.6.0;L0.12.0;N1.6.0;L0.12.0;N1.6.0;L0.12.0;"
+    "N1.6.0;L0.12.0;N1.6.0;L0.1.0;",
+    "L0.20.0;P1.8.0;L0.20.0;P1.8.0;L0.20.0;P1.8.0;L0.20.0;P1.8.0;L0.20.0;P1.8.0;L0.20.0;P1.8.0;L0.20.0;L1.20.1;"
+    "P0.8.1;L1.20.1;L0.20.0;P1.8.0;L0.20.0;",
+    "L0.16.0;P1.10.0;P2.8.0;L0.16.0;P1.10.0;P2.8.0;L0.16.0;P1.10.0;P2.8.0;L0.16.0;P1.10.0;P2.8.0;L0.16.0;P1.10.0;"
+    "P2.8.0;L0.16.0;L1.16.1;P0.10.1;P2.8.1;L1.16.1;L0.16.0;P1.10.0;P2.8.0;L0.16.0;",
+    "L0.16.0;P1.8.0;P2.8.0;P3.8.0;P4.8.0;P5.8.0;L0.16.0;P1.8.0;P2.8.0;P3.8.0;P4.8.0;P5.8.0;L0.16.0;P1.8.0;P2.8.0;"
+    "P3.8.0;P4.8.0;P5.8.0;L0.16.0;L1.16.1;P0.8.1;P2.8.1;P3.8.1;P4.8.1;P5.8.0;L0.16.0;P1.8.0;P2.8.0;P3.8.0;"};
 
 void test_al_shown_to_the_end_is_seen() {
   for (const uint32_t at : {1000u, 0x7FFFF000u, 0xFFFFE000u}) {
@@ -831,14 +922,14 @@ void test_al_everything_listed_ends_under_the_card() {
 void test_al_a_game_takes_the_card_off() {
   static Sim s;
   s = Sim();
-  give(s.keeper, reply({STORM}));
+  give(s.keeper, reply({FLOOD}));
   s.pass();
   s.run(2000);
-  s.k.b.find(CHI)->hk.state = GameState::In;
+  s.goLive(CHI);
   s.run(100);
-  TEST_ASSERT_EQUAL_INT((int)CardKind::Live, (int)s.card.kind);
+  ASSERT_KIND(Live, s);
   s.run(60000);
-  TEST_ASSERT_TRUE(s.isNew(STORM.id));
+  TEST_ASSERT_TRUE(s.isNew(FLOOD.id));
 }
 
 void test_al_in_turn_card_keeps_its_list() {
@@ -898,6 +989,614 @@ void test_al_slot_clock_starts_again_with_the_director_slot() {
   TEST_ASSERT_EQUAL_UINT32(1000, c.startMs());
   c.update(a, false, 17100, 17100);   // one new-alert card right after another
   TEST_ASSERT_EQUAL_UINT32(17100, c.startMs());
+}
+
+// ------------------------------------------------------------------ during a game
+Alert fastOne(const char *id = "KOKX.TO.W.0001", const char *event = "TORNADO WARNING") {
+  Alert a = mk(id, event, WARN);
+  a.fast = true;
+  return a;
+}
+const Alert TORNADO = fastOne();
+
+// A board with one live game in play, a second team with a next game if asked.
+Sim &liveSim(Sim &s, uint32_t at = 1000, bool other = false) {
+  s = Sim(at);
+  s.goLive(CHI);
+  if (other) addTeam(s.k, VGK, GameState::None);
+  return s;
+}
+
+void test_al_live_new_fast_warning_and_again_after_ten_minutes() {
+  for (const uint32_t at : {1000u, 0x7FFFF000u, 0xFFFFE000u, 0xFFF70000u}) {
+    static Sim s;
+    liveSim(s, at);
+    s.run(3000);
+    ASSERT_KIND(Live, s);
+    give(s.keeper, reply({TORNADO}), s.ms);
+    s.run(100);   // over the live screen at once
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_EQUAL_UINT32(16000, s.card.dwellMs);
+    TEST_ASSERT_TRUE(s.d.featured() == CHI);
+    TEST_ASSERT_TRUE(s.d.isFeatured(CHI));
+    s.run(15900);
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_TRUE(s.isNew(TORNADO.id));
+    s.run(100);
+    ASSERT_KIND(Live, s);
+    TEST_ASSERT_FALSE(s.isNew(TORNADO.id));
+    s.run(ALERT_AGAIN_MS - 100);
+    TEST_ASSERT_EQUAL_INT(1, s.newCards);
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);   // due again, not new
+    s.run(8000);
+    ASSERT_KIND(Live, s);
+    s.run(ALERT_AGAIN_MS - 100);
+    TEST_ASSERT_EQUAL_INT(2, s.newCards);
+    s.run(200);
+    TEST_ASSERT_EQUAL_INT(3, s.newCards);
+  }
+}
+
+void test_al_live_other_warning_once_then_in_breaks() {
+  static Sim s;
+  liveSim(s);
+  s.run(2000);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+  s.run(8000);
+  ASSERT_KIND(Live, s);
+  TEST_ASSERT_FALSE(s.isNew(STORM.id));
+  s.run(ALERT_AGAIN_MS + 60000);
+  ASSERT_KIND(Live, s);
+  TEST_ASSERT_EQUAL_INT(1, s.newCards);
+  // A break with no other cards: the break screen and the alert card take turns.
+  s.trace = Trace();
+  s.hk(CHI).brk = true;
+  s.run(46000);
+  TEST_ASSERT_EQUAL_STRING("L0.1.0;L0.12.0;a9.8.0;L0.12.0;a9.8.0;L0.12.0;", s.trace.s.c_str());
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  TEST_ASSERT_EQUAL_STRING("KOKX.WS.W.0008;", s.listed().c_str());
+}
+
+// In a break with other cards the alert card is one of them: one per cycle.
+void test_al_live_in_turn_among_the_other_cards() {
+  static Sim s;
+  liveSim(s);
+  addTeam(s.k, VGK, GameState::None);
+  addTeam(s.k, Team::NhlUta, GameState::None, NOW + 3 * 86400);
+  s.keeper.seen(STORM.id, s.ms);
+  give(s.keeper, reply({STORM, WIND, mk("KOKX.FF.W.0002", "FLOOD WARNING", WARN)}), s.ms);
+  s.keeper.seen("KOKX.FF.W.0002", s.ms);
+  s.hk(CHI).brk = true;
+  s.pass();
+  s.run(84000);
+  TEST_ASSERT_EQUAL_STRING("L0.12.0;N1.6.0;L0.12.0;N2.6.0;L0.12.0;a9.16.0;L0.12.0;N1.6.0;L0.12.0;", s.trace.s.c_str());
+  TEST_ASSERT_TRUE(s.isNew(WIND.id));   // an advisory is not on it
+}
+
+void test_al_live_several_games_all_in_a_break() {
+  static Sim s;
+  liveSim(s);
+  s.goLive(VGK);
+  s.goLive(Team::NhlUta);
+  s.keeper.seen(STORM.id, s.ms);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.run(36000);
+  TEST_ASSERT_TRUE(s.trace.s.find('a') == std::string::npos);   // games in play
+  for (Team t : {CHI, VGK, Team::NhlUta}) s.hk(t).brk = true;
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+  s.trace = Trace();
+  s.trace.start = s.d.cardStartMs();   // from the card after this one
+  s.run(51000);
+  TEST_ASSERT_EQUAL_STRING("L0.16.0;P1.10.0;P2.8.0;a9.8.0;L0.16.0;", s.trace.s.c_str());
+
+  // All six in a break: the longest list there is, the alert card last.
+  liveSim(s);
+  for (Team t : SIX) s.goLive(t, true);
+  s.keeper.seen(STORM.id, s.ms);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.run(65000);
+  TEST_ASSERT_EQUAL_STRING("L0.16.0;P1.8.0;P2.8.0;P3.8.0;P4.8.0;P5.8.0;a9.8.0;L0.16.0;", s.trace.s.c_str());
+
+  // One live game among six teams: five others and the alert card, in turn.
+  liveSim(s);
+  for (int i = 1; i < 6; i++) addTeam(s.k, SIX[i], GameState::None, NOW + (i + 1) * 86400);
+  s.hk(CHI).brk = true;
+  s.keeper.seen(STORM.id, s.ms);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.pass();
+  s.run(111000);
+  TEST_ASSERT_EQUAL_STRING(
+      "L0.12.0;N1.6.0;L0.12.0;N2.6.0;L0.12.0;N3.6.0;L0.12.0;N4.6.0;L0.12.0;N5.6.0;L0.12.0;a9.8.0;L0.12.0;",
+      s.trace.s.c_str());
+}
+
+void test_al_live_watch_and_advisory_wait_for_the_end() {
+  for (const bool held : {true, false}) {
+    static Sim s;
+    liveSim(s, 1000, true);
+    give(s.keeper, reply({FLOOD, WIND}), s.ms);
+    s.pass();
+    s.run(30000);
+    s.hk(CHI).brk = true;
+    s.run(60000);
+    TEST_ASSERT_TRUE(s.trace.s.find('a') == std::string::npos);
+    TEST_ASSERT_TRUE(s.trace.s.find('A') == std::string::npos);
+    TEST_ASSERT_EQUAL_INT(0, s.newCards);
+    TEST_ASSERT_TRUE(s.isNew(FLOOD.id));
+    TEST_ASSERT_TRUE(s.isNew(WIND.id));
+    s.end(CHI, held ? 10 : 3600);
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_EQUAL_UINT32(16000, s.card.dwellMs);
+    TEST_ASSERT_EQUAL_STRING("KOKX.FA.A.0001;KOKX.WI.Y.0002;", s.listed().c_str());
+    s.run(16000);
+    if (held) {
+      ASSERT_KIND(Final, s);
+    } else {
+      TEST_ASSERT_TRUE(s.card.kind == CardKind::Final || s.card.kind == CardKind::Next);
+    }
+    TEST_ASSERT_FALSE(s.isNew(FLOOD.id));
+    TEST_ASSERT_FALSE(s.isNew(WIND.id));
+  }
+}
+
+void test_al_live_an_animation_cuts_the_card_off() {
+  for (const uint32_t at : {1000u, 0x7FFF8000u, 0xFFFF8000u}) {
+    static Sim s;
+    liveSim(s, at);
+    s.run(2000);
+    give(s.keeper, reply({TORNADO}), s.ms);
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+    s.run(5000);
+    s.animating = true;
+    s.run(100);
+    ASSERT_KIND(Live, s);
+    s.run(12000);
+    s.animating = false;
+    s.run(HK_SCORER_WINDOW_MS);   // the pass that sees it over, and 29.9 s after it
+    ASSERT_KIND(Live, s);
+    TEST_ASSERT_TRUE(s.isNew(TORNADO.id));
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_EQUAL_UINT32(0, s.el());
+    TEST_ASSERT_EQUAL_UINT32(16000, s.card.dwellMs);
+    s.run(16000);
+    TEST_ASSERT_FALSE(s.isNew(TORNADO.id));
+    // The repeat, cut off, stays due and comes back after the 30 s.
+    s.run(ALERT_AGAIN_MS);
+    ASSERT_KIND(AlertNew, s);
+    s.run(4000);
+    s.animating = true;
+    s.run(3000);
+    s.animating = false;
+    s.run(HK_SCORER_WINDOW_MS);
+    ASSERT_KIND(Live, s);
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+    // The short hold after one takes the screen as well.
+    s.run(2000);
+    s.screenFree = false;
+    s.run(100);
+    ASSERT_KIND(Live, s);
+    s.screenFree = true;
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+  }
+}
+
+void test_al_screen_is_taken_for_thirty_seconds_after_an_animation() {
+  TEST_ASSERT_EQUAL_UINT32(HK_SCORER_WINDOW_MS, ALERT_AFTER_ANIM_MS);
+  for (const uint32_t t : {1000u, 0x7FFFFFF0u, 0xFFFFFFF0u}) {
+    AlertScreen a;
+    TEST_ASSERT_TRUE(a.free(false, false, true, t));
+    TEST_ASSERT_FALSE(a.free(true, false, true, t + 10));
+    TEST_ASSERT_FALSE(a.free(false, true, true, t + 20));
+    TEST_ASSERT_FALSE(a.free(false, false, true, t + 1000));             // it just ended
+    TEST_ASSERT_FALSE(a.free(false, false, true, t + 1000 + 29999));
+    TEST_ASSERT_TRUE(a.free(false, false, true, t + 1000 + 30000));
+    TEST_ASSERT_TRUE(a.free(false, false, true, t + 1000 + 0x80000000u));   // and stays so
+    // Only while a game is live; a game going live inside the time still counts.
+    AlertScreen b;
+    TEST_ASSERT_FALSE(b.free(false, true, false, t));
+    TEST_ASSERT_TRUE(b.free(false, false, false, t + 100));
+    TEST_ASSERT_FALSE(b.free(false, false, true, t + 200));
+    TEST_ASSERT_TRUE(b.free(false, false, false, t + 300));
+  }
+}
+
+void test_al_a_game_goes_live_under_an_idle_card() {
+  static Sim s;
+  s = Sim();
+  give(s.keeper, reply({STORM, FLOOD}));
+  s.pass();
+  s.run(3000);
+  ASSERT_KIND(AlertNew, s);
+  s.goLive(CHI);
+  s.run(100);   // made again by the rules of a game: the warning alone, from its start
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_UINT32(0, s.el());
+  TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+  TEST_ASSERT_EQUAL_STRING("KOKX.WS.W.0008;", s.listed().c_str());
+  TEST_ASSERT_TRUE(s.d.featured() == CHI);
+  s.run(8000);
+  ASSERT_KIND(Live, s);
+  TEST_ASSERT_FALSE(s.isNew(STORM.id));
+  TEST_ASSERT_TRUE(s.isNew(FLOOD.id));
+
+  // The in-turn card, with a warning and a watch: the game takes it off at once.
+  s = Sim();
+  give(s.keeper, reply({STORM, FLOOD}));
+  s.pass();
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  s.goLive(CHI);
+  s.run(100);
+  ASSERT_KIND(Live, s);
+  // ... also straight into a break, where the card is in the list too: from the list's top.
+  s = Sim();
+  addTeam(s.k, VGK, GameState::None);
+  give(s.keeper, reply({STORM}));
+  s.pass();
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  s.goLive(CHI, true);
+  s.run(100);
+  ASSERT_KIND(Live, s);
+}
+
+void test_al_a_game_ends_under_a_card() {
+  static Sim s;
+  liveSim(s);
+  s.pass();
+  give(s.keeper, reply({STORM, FLOOD}), s.ms);
+  s.run(3000);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_STRING("KOKX.WS.W.0008;", s.listed().c_str());
+  s.end(CHI, 3600);
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_UINT32(0, s.el());
+  TEST_ASSERT_EQUAL_UINT32(16000, s.card.dwellMs);
+  TEST_ASSERT_EQUAL_STRING("KOKX.WS.W.0008;KOKX.FA.A.0001;", s.listed().c_str());
+  TEST_ASSERT_TRUE(s.isNew(STORM.id));
+
+  // Under the in-turn card of a break: the idle rotation, from its top.
+  liveSim(s, 1000, true);
+  s.keeper.seen(STORM.id, s.ms);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.hk(CHI).brk = true;
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  s.end(CHI, 3600);
+  s.run(100);
+  TEST_ASSERT_TRUE(s.card.kind == CardKind::Final);
+}
+
+void test_al_play_resumes_under_the_in_turn_card() {
+  static Sim s;
+  liveSim(s);
+  s.goLive(VGK, true);
+  s.hk(CHI).brk = true;
+  s.keeper.seen(STORM.id, s.ms);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.pass();
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  s.run(1000);
+  s.hk(VGK).brk = false;
+  s.run(100);
+  ASSERT_KIND(Live, s);
+  TEST_ASSERT_TRUE(s.card.team == VGK);
+  TEST_ASSERT_TRUE(s.d.featured() == VGK);
+}
+
+void test_al_live_a_fast_one_ends_while_up() {
+  static Sim s;
+  liveSim(s);
+  s.pass();
+  Alert soon = TORNADO;
+  soon.until = NOW + 4;
+  give(s.keeper, reply({soon}), s.ms);
+  s.run(2000);
+  ASSERT_KIND(AlertNew, s);
+  s.now = NOW + 4;
+  s.run(100);
+  ASSERT_KIND(Live, s);
+  s.run(ALERT_AGAIN_MS + 1000);
+  TEST_ASSERT_EQUAL_INT(1, s.newCards);
+  // With another on the card: that one stays.
+  liveSim(s);
+  give(s.keeper, reply({soon, STORM}), s.ms);
+  s.run(2000);
+  s.now = NOW + 4;
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_STRING("KOKX.WS.W.0008;", s.listed().c_str());
+}
+
+void test_al_live_upgraded_to_fast_under_the_same_id() {
+  static Sim s;
+  liveSim(s);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.run(9000);
+  TEST_ASSERT_FALSE(s.isNew(STORM.id));
+  Alert up = STORM;
+  up.fast = true;
+  give(s.keeper, reply({up}), s.ms);
+  s.run(ALERT_AGAIN_MS - 2000);
+  TEST_ASSERT_EQUAL_INT(1, s.newCards);   // not new: due ten minutes after it was shown
+  s.run(3000);
+  TEST_ASSERT_EQUAL_INT(2, s.newCards);
+  // Shown longer ago than that: at once.
+  liveSim(s);
+  give(s.keeper, reply({STORM}), s.ms);
+  s.run(ALERT_AGAIN_MS + 9000);
+  give(s.keeper, reply({up}), s.ms);
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+}
+
+// Shown between games, the last time two minutes before the start: not new, and due ten minutes after that.
+void test_al_live_first_seen_before_the_game() {
+  static Sim s;
+  s = Sim();
+  give(s.keeper, reply({TORNADO}), s.ms);
+  s.pass();
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  while (s.card.kind == CardKind::Alert) s.run(100);
+  const uint32_t lastShown = s.ms;   // the in-turn card ran to its end
+  s.screenFree = false;              // nothing more of it is seen until the game
+  s.run(2 * 60 * 1000);
+  s.goLive(CHI);
+  s.screenFree = true;
+  const int before = s.newCards;
+  while (s.card.kind != CardKind::Live) s.run(100);   // the idle card runs out first
+  s.run(lastShown + ALERT_AGAIN_MS - s.ms - 100);
+  TEST_ASSERT_EQUAL_INT(before, s.newCards);
+  s.run(100);
+  TEST_ASSERT_EQUAL_INT(before + 1, s.newCards);
+  TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+}
+
+void test_al_live_featured_game_stays() {
+  static Sim s;
+  // The takeover is the very first card after boot: the first team in play is featured.
+  s = Sim();
+  s.goLive(CHI, true);
+  s.goLive(VGK);
+  give(s.keeper, reply({TORNADO}), s.ms);
+  s.pass();
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_TRUE(s.d.liveMode());
+  TEST_ASSERT_TRUE(s.d.featured() == VGK);
+  TEST_ASSERT_TRUE(s.d.isFeatured(VGK));
+  TEST_ASSERT_FALSE(s.d.isFeatured(CHI));
+  s.run(5000);
+  s.hk(CHI).brk = false;   // play changes hands under the card
+  s.hk(VGK).brk = true;
+  for (int i = 0; i < 109; i++) {
+    s.run(100);
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_TRUE(s.d.featured() == VGK);
+  }
+  s.run(100);
+  ASSERT_KIND(Live, s);   // the list from its top, by the games as they now are
+  TEST_ASSERT_TRUE(s.card.team == CHI);
+}
+
+// The takeover is no step of the break cycle: the other card it interrupted or was due comes next.
+void test_al_live_takeover_does_not_move_the_cycle_on() {
+  static Sim s;
+  liveSim(s);
+  addTeam(s.k, VGK, GameState::None);
+  addTeam(s.k, Team::NhlUta, GameState::None, NOW + 3 * 86400);
+  s.hk(CHI).brk = true;
+  s.pass();
+  s.run(14000);
+  TEST_ASSERT_TRUE(s.card.team == VGK);
+  give(s.keeper, reply({TORNADO}), s.ms);
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  const Team clock = s.d.clockTeam();
+  s.run(15900);
+  give(s.keeper, reply({}), s.ms);   // gone as its card ends: nothing more to show
+  s.trace = Trace();
+  s.run(36000);
+  TEST_ASSERT_EQUAL_STRING("L0.12.0;N1.6.0;L0.12.0;N2.6.0;", s.trace.s.c_str());
+  TEST_ASSERT_TRUE(s.d.clockTeam() == clock);
+}
+
+void test_al_live_without_alerts_is_as_before() {
+  for (int i = 0; i < 4; i++) {
+    static KeptBoard k;
+    static PhaseTracker p;
+    Director d;
+    p = PhaseTracker();
+    Trace t;
+    liveScript(k, LIVE_COUNTS[i], [&](uint32_t ms) {
+      p.update(k, NOW, ms);
+      const Card c = d.tick(p, k.b.list(), NOW, ms, extras(0, 0, true));
+      t.note(c, d.cardStartMs(), d.featured());
+    });
+    TEST_ASSERT_EQUAL_STRING(GOLDEN[i], t.s.c_str());
+  }
+}
+
+// The golden sequences again, through the whole pass with an answer of "no alerts".
+void test_al_live_loop_without_alerts_is_as_before() {
+  for (int i = 0; i < 4; i++) {
+    static Sim s;
+    s = Sim();
+    give(s.keeper, reply({}), s.ms);
+    liveScript(s.k, LIVE_COUNTS[i], [&](uint32_t ms) {
+      s.ms = ms;
+      s.pass();
+    });
+    TEST_ASSERT_EQUAL_STRING(GOLDEN[i], s.trace.s.c_str());
+  }
+}
+
+// ------------------------------------------------------------------ samples during games and mocks
+void assertLiveSamples(const AlertView &v) {
+  TEST_ASSERT_EQUAL_INT(3, v.n);
+  TEST_ASSERT_EQUAL_STRING("TEST STORM WARNING", v.a[0].event);
+  TEST_ASSERT_EQUAL_STRING("TEST SNOW WARNING", v.a[1].event);
+  TEST_ASSERT_EQUAL_STRING("TEST STORM WATCH", v.a[2].event);
+  TEST_ASSERT_TRUE(v.a[0].fast);
+  TEST_ASSERT_FALSE(v.a[1].fast);
+  TEST_ASSERT_EQUAL_INT((int)WARN, (int)v.a[1].level);
+  TEST_ASSERT_EQUAL_INT((int)WATCH, (int)v.a[2].level);
+}
+
+void test_al_samples_during_a_game() {
+  static Sim s;
+  liveSim(s);
+  s.keeper.set(Place(), true);
+  s.pass();
+  TEST_ASSERT_TRUE(s.keeper.toggleSamples(s.now, s.ms, true) == SampleToggle::Started);
+  const uint32_t started = s.ms;
+  s.run(100);
+  assertLiveSamples(s.v);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_UINT32(16000, s.card.dwellMs);
+  TEST_ASSERT_EQUAL_STRING("sample.0;sample.1;", s.listed().c_str());
+  s.run(16000);
+  ASSERT_KIND(Live, s);
+  s.run(ALERT_SAMPLE_AGAIN_MS - 100);
+  TEST_ASSERT_EQUAL_INT(1, s.newCards);
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_STRING("sample.0;", s.listed().c_str());
+  TEST_ASSERT_EQUAL_UINT32(8000, s.card.dwellMs);
+  s.run(8000);
+  s.hk(CHI).brk = true;   // in turn: both warnings
+  while (s.card.kind != CardKind::Alert) s.run(100);
+  TEST_ASSERT_EQUAL_STRING("sample.0;sample.1;", s.listed().c_str());
+  while (s.card.kind == CardKind::Alert) s.run(100);
+  s.end(CHI, 3600);   // the game ends: the watch is new and takes over
+  s.run(100);
+  ASSERT_KIND(AlertNew, s);
+  TEST_ASSERT_EQUAL_STRING("sample.2;", s.listed().c_str());
+  s.run(started + ALERT_SAMPLE_MS - s.ms);
+  TEST_ASSERT_FALSE(s.keeper.sampling());
+  TEST_ASSERT_TRUE(s.card.kind != CardKind::Alert && s.card.kind != CardKind::AlertNew);
+}
+
+void test_al_samples_and_real_alerts_during_a_game() {
+  AlertKeeper k;
+  k.set(nyc(), true);
+  give(k, reply({FLOOD}));   // waits for the end of the game: nothing to hide
+  TEST_ASSERT_TRUE(k.toggleSamples(NOW, 1000, false) == SampleToggle::RealAlert);
+  TEST_ASSERT_TRUE(k.toggleSamples(NOW, 1000, true) == SampleToggle::Started);
+  AlertView v;
+  k.view(v, NOW, 1000, true);
+  assertLiveSamples(v);
+  give(k, reply({FLOOD, WIND}), 2000);
+  k.view(v, NOW, 2000, true);
+  TEST_ASSERT_TRUE(k.sampling());
+  k.view(v, NOW, 3000, false);   // the game ended: the watch is due to show, so the samples go
+  TEST_ASSERT_FALSE(k.sampling());
+  TEST_ASSERT_EQUAL_INT(2, v.newCount());
+  give(k, reply({STORM}), 4000);
+  TEST_ASSERT_TRUE(k.toggleSamples(NOW, 4000, true) == SampleToggle::RealAlert);
+  k.seen(STORM.id, 4000);
+  TEST_ASSERT_TRUE(k.toggleSamples(NOW, 4000, true) == SampleToggle::Started);
+  give(k, reply({STORM, TORNADO}), 5000);
+  k.view(v, NOW, 5000, true);
+  TEST_ASSERT_FALSE(k.sampling());
+  TEST_ASSERT_EQUAL_STRING(TORNADO.id, v.a[1].id);
+}
+
+void test_al_samples_with_a_mock() {
+  AlertKeeper k;
+  k.set(nyc(), true);
+  give(k, reply({STORM}));
+  AlertView v;
+  k.view(v, NOW, 1000, false, true);
+  TEST_ASSERT_EQUAL_INT(0, v.n);   // never real ones
+  k.view(v, NOW, 1000, true, true);
+  TEST_ASSERT_EQUAL_INT(0, v.n);
+  TEST_ASSERT_TRUE(k.toggleSamples(NOW, 1000, true, true) == SampleToggle::Started);
+  k.view(v, NOW, 2000, true, true);
+  assertLiveSamples(v);
+  give(k, reply({STORM, TORNADO}), 3000);
+  k.view(v, NOW, 3000, true, true);
+  assertLiveSamples(v);
+  k.view(v, NOW, 1000 + ALERT_SAMPLE_MS - 1, true, true);
+  TEST_ASSERT_EQUAL_INT(3, v.n);
+  k.view(v, NOW, 1000 + ALERT_SAMPLE_MS, true, true);
+  TEST_ASSERT_FALSE(k.sampling());
+  TEST_ASSERT_EQUAL_INT(0, v.n);
+  TEST_ASSERT_TRUE(k.toggleSamples(NOW, 500000, false, true) == SampleToggle::Started);   // an idle mock
+  k.view(v, NOW, 500000, false, true);
+  TEST_ASSERT_EQUAL_STRING("TEST WIND ADVISORY", v.a[2].event);
+  k.view(v, NOW, 501000, false, false);   // "m live" with an unshown real alert: it shows
+  TEST_ASSERT_FALSE(k.sampling());
+  TEST_ASSERT_EQUAL_INT(2, v.newCount());
+}
+
+// Entering or leaving a mock: the director is saved and put back (model/mock_session.h). A real alert card must not
+// count the time the mock was on screen.
+void test_al_mock_in_and_out_marks_nothing_real() {
+  for (const bool sampling : {false, true}) {
+    static Sim s;
+    static MockSession m;
+    s = Sim();
+    m = MockSession();
+    give(s.keeper, reply({STORM}));
+    s.pass();
+    s.run(5000);
+    ASSERT_KIND(AlertNew, s);
+    m.update(true, s.p, s.d);
+    s.mock = true;
+    s.run(100);
+    TEST_ASSERT_TRUE(s.card.kind != CardKind::AlertNew);
+    if (sampling) {
+      TEST_ASSERT_TRUE(s.keeper.toggleSamples(s.now, s.ms, false, true) == SampleToggle::Started);
+      s.run(100);
+      ASSERT_KIND(AlertNew, s);
+    }
+    s.run(5000);
+    TEST_ASSERT_TRUE(s.isNew(STORM.id));
+    m.update(false, s.p, s.d);
+    s.mock = false;
+    s.run(100);
+    TEST_ASSERT_FALSE(s.keeper.sampling());
+    ASSERT_KIND(AlertNew, s);
+    TEST_ASSERT_EQUAL_UINT32(0, s.el());   // a slot of its own
+    s.run(15800);
+    TEST_ASSERT_TRUE(s.isNew(STORM.id));
+    s.run(200);
+    TEST_ASSERT_FALSE(s.isNew(STORM.id));
+  }
+}
+
+void test_al_due_again_survives_long_uptime() {
+  for (const uint32_t t : {1000u, 0x7FFFFF00u, 0xFFFFFF00u}) {
+    AlertKeeper k;
+    k.set(nyc(), true);
+    give(k, reply({TORNADO}), t);
+    k.seen(TORNADO.id, t);
+    AlertView v;
+    k.view(v, NOW, t);
+    TEST_ASSERT_FALSE(v.isNew[0]);
+    TEST_ASSERT_FALSE(v.isDue[0]);
+    k.view(v, NOW, t + ALERT_AGAIN_MS - 1);
+    TEST_ASSERT_FALSE(v.isDue[0]);
+    k.view(v, NOW, t + ALERT_AGAIN_MS);
+    TEST_ASSERT_TRUE(v.isDue[0]);
+    TEST_ASSERT_FALSE(v.isNew[0]);
+    k.view(v, NOW, t + 0x80000000u);
+    TEST_ASSERT_TRUE(v.isDue[0]);
+    k.seen(TORNADO.id, t + 0x80000000u);   // shown again: the time starts over
+    k.view(v, NOW, t + 0x80000000u + ALERT_AGAIN_MS - 1);
+    TEST_ASSERT_FALSE(v.isDue[0]);
+  }
 }
 
 // ------------------------------------------------------------------ rows and pixels
@@ -1058,7 +1757,7 @@ void runAlertTests() {
   RUN_TEST(test_al_parse_odd_entries);
   RUN_TEST(test_al_parse_refuses_what_is_not_a_reply);
   RUN_TEST(test_al_may_fetch_rules);
-  RUN_TEST(test_al_due_at_once_when_a_game_ends);
+  RUN_TEST(test_al_fetch_while_live);
   RUN_TEST(test_al_new_place_or_switch_drops_and_refetches);
   RUN_TEST(test_al_timing_survives_long_uptime);
   RUN_TEST(test_al_alerts_leave_at_until_and_after_twenty_minutes);
@@ -1088,4 +1787,26 @@ void runAlertTests() {
   RUN_TEST(test_al_rails_pulse_on_the_new_card_only);
   RUN_TEST(test_al_when_page_matches_the_mockups);
   RUN_TEST(test_al_card_with_nothing_to_show_is_blank);
+  RUN_TEST(test_al_live_without_alerts_is_as_before);
+  RUN_TEST(test_al_live_loop_without_alerts_is_as_before);
+  RUN_TEST(test_al_live_new_fast_warning_and_again_after_ten_minutes);
+  RUN_TEST(test_al_live_other_warning_once_then_in_breaks);
+  RUN_TEST(test_al_live_in_turn_among_the_other_cards);
+  RUN_TEST(test_al_live_several_games_all_in_a_break);
+  RUN_TEST(test_al_live_watch_and_advisory_wait_for_the_end);
+  RUN_TEST(test_al_live_an_animation_cuts_the_card_off);
+  RUN_TEST(test_al_screen_is_taken_for_thirty_seconds_after_an_animation);
+  RUN_TEST(test_al_a_game_goes_live_under_an_idle_card);
+  RUN_TEST(test_al_a_game_ends_under_a_card);
+  RUN_TEST(test_al_play_resumes_under_the_in_turn_card);
+  RUN_TEST(test_al_live_a_fast_one_ends_while_up);
+  RUN_TEST(test_al_live_upgraded_to_fast_under_the_same_id);
+  RUN_TEST(test_al_live_first_seen_before_the_game);
+  RUN_TEST(test_al_live_featured_game_stays);
+  RUN_TEST(test_al_live_takeover_does_not_move_the_cycle_on);
+  RUN_TEST(test_al_samples_during_a_game);
+  RUN_TEST(test_al_samples_and_real_alerts_during_a_game);
+  RUN_TEST(test_al_samples_with_a_mock);
+  RUN_TEST(test_al_mock_in_and_out_marks_nothing_real);
+  RUN_TEST(test_al_due_again_survives_long_uptime);
 }

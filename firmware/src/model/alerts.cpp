@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "config.h"
 #include "parse_util.h"
 
 namespace {
@@ -12,6 +11,9 @@ namespace {
 const char SAMPLE_ID[] = "sample.";   // no relay id starts like this: VTEC ids and event names are upper case
 
 bool isAlertCard(CardKind k) { return k == CardKind::Alert || k == CardKind::AlertNew; }
+
+// The one rule for what a game holds back: watches and advisories wait until nothing is live.
+bool waits(const Alert &a, bool live) { return live && a.level != AlertLevel::Warning; }
 
 bool readLevel(const char *s, AlertLevel &out) {
   if (!s) return false;
@@ -35,24 +37,32 @@ bool readAlert(JsonVariantConst v, Alert &out) {
   return true;
 }
 
-// The three samples of serial A, around the time they were started: a warning on now, a watch still to come and an
-// advisory without an end.
-void samples(AlertList &out, int64_t at) {
-  static const struct {
-    const char *event;
-    AlertLevel level;
-    int32_t from, until;   // seconds from the start; until 0 = none
-  } S[ALERT_MAX] = {{"TEST STORM WARNING", AlertLevel::Warning, -600, 2 * 3600},
-                    {"TEST STORM WATCH", AlertLevel::Watch, 86400, 2 * 86400},
-                    {"TEST WIND ADVISORY", AlertLevel::Advisory, -600, 0}};
+// The three samples of serial A, around the time they were started. Between games: a warning on now, a watch still to
+// come and an advisory without an end. During a game: a fast warning, another warning and a watch.
+struct Sample {
+  const char *event;
+  AlertLevel level;
+  bool fast;
+  int32_t from, until;   // seconds from the start; until 0 = none
+};
+const Sample IDLE_SAMPLES[ALERT_MAX] = {{"TEST STORM WARNING", AlertLevel::Warning, false, -600, 2 * 3600},
+                                        {"TEST STORM WATCH", AlertLevel::Watch, false, 86400, 2 * 86400},
+                                        {"TEST WIND ADVISORY", AlertLevel::Advisory, false, -600, 0}};
+const Sample LIVE_SAMPLES[ALERT_MAX] = {{"TEST STORM WARNING", AlertLevel::Warning, true, -600, 2 * 3600},
+                                        {"TEST SNOW WARNING", AlertLevel::Warning, false, -600, 3 * 3600},
+                                        {"TEST STORM WATCH", AlertLevel::Watch, false, 86400, 2 * 86400}};
+
+void samples(AlertList &out, int64_t at, bool live) {
+  const Sample *set = live ? LIVE_SAMPLES : IDLE_SAMPLES;
   out = AlertList();
   for (int i = 0; i < ALERT_MAX; i++) {
     Alert &a = out.a[out.n++];
     snprintf(a.id, sizeof a.id, "%s%d", SAMPLE_ID, i);
-    copyStr(a.event, sizeof a.event, S[i].event);
-    a.level = S[i].level;
-    a.from = at + S[i].from;
-    a.until = S[i].until ? at + S[i].until : 0;
+    copyStr(a.event, sizeof a.event, set[i].event);
+    a.level = set[i].level;
+    a.fast = set[i].fast;
+    a.from = at + set[i].from;
+    a.until = set[i].until ? at + set[i].until : 0;
   }
 }
 
@@ -102,16 +112,8 @@ void AlertKeeper::set(const Place &p, bool show) {
   show_ = show;
 }
 
-bool AlertKeeper::mayFetch(bool pollGood, bool mock, bool anyLive, uint32_t nowMs) {
-  if (mock) return false;
-  if (anyLive) {
-    live_ = true;
-    return false;
-  }
-  if (live_) {   // a game just ended: what is kept is as old as the game
-    live_ = false;
-    due_.now();
-  }
+bool AlertKeeper::mayFetch(bool pollGood, bool mock, bool anyLive, bool polled, uint32_t nowMs) {
+  if (mock || (anyLive && !polled)) return false;
   return pollGood && hasPlace() && show_ && due_.due(nowMs);
 }
 
@@ -133,38 +135,59 @@ bool AlertKeeper::active(AlertList &out, int64_t now) const {
   return true;
 }
 
-bool AlertKeeper::wasSeen(const char *id) const {
-  for (const auto &s : seen_)
-    if (!strcmp(s, id)) return true;
-  return false;
+AlertKeeper::Shown *AlertKeeper::find(const char *id) {
+  for (Shown &s : seen_)
+    if (!strcmp(s.id, id)) return &s;
+  return nullptr;
 }
 
-void AlertKeeper::seen(const char *id) {
+void AlertKeeper::seen(const char *id, uint32_t nowMs) {
   if (!id || !id[0]) return;
   if (!strncmp(id, SAMPLE_ID, sizeof SAMPLE_ID - 1)) {
     const int i = id[sizeof SAMPLE_ID - 1] - '0';
-    if (i >= 0 && i < ALERT_MAX) sampleSeen_ |= (uint8_t)(1u << i);
+    if (i < 0 || i >= ALERT_MAX) return;
+    sampleSeen_ |= (uint8_t)(1u << i);
+    sampleAgain_[i].after(nowMs, ALERT_SAMPLE_AGAIN_MS);
     return;
   }
-  if (wasSeen(id)) return;
-  copyStr(seen_[seenNext_], sizeof seen_[0], id);
-  seenNext_ = (uint8_t)((seenNext_ + 1) % ALERT_SEEN_MAX);
+  Shown *s = find(id);
+  if (!s) {
+    s = &seen_[seenNext_];
+    seenNext_ = (uint8_t)((seenNext_ + 1) % ALERT_SEEN_MAX);
+    copyStr(s->id, sizeof s->id, id);
+  }
+  s->again.after(nowMs, ALERT_AGAIN_MS);
 }
 
-void AlertKeeper::view(AlertView &out, int64_t now, uint32_t nowMs) {
+bool AlertKeeper::newWaiting(const AlertList &l, bool live) {
+  for (int i = 0; i < l.n; i++)
+    if (!find(l.a[i].id) && !waits(l.a[i], live)) return true;
+  return false;
+}
+
+void AlertKeeper::view(AlertView &out, int64_t now, uint32_t nowMs, bool live, bool mock) {
   out = AlertView();
-  active(out, now);
-  for (int i = 0; i < out.n; i++) out.isNew[i] = !wasSeen(out.a[i].id);
-  if (!sampling_) return;
-  if (out.newCount() || sampleEnd_.due(nowMs)) {   // a real new alert, or the time is up
-    sampling_ = false;
-    return;
+  for (Shown &s : seen_) s.again.due(nowMs);   // looked at on every pass, so that no old time comes round again
+  if (sampling_ && sampleEnd_.due(nowMs)) sampling_ = false;
+  if (!mock) {
+    active(out, now);
+    for (int i = 0; i < out.n; i++) {
+      Shown *s = find(out.a[i].id);
+      out.isNew[i] = !s;
+      out.isDue[i] = s && s->again.due(nowMs);
+    }
+    if (sampling_ && newWaiting(out, live)) sampling_ = false;
   }
-  samples(out, sampleAt_);
-  for (int i = 0; i < out.n; i++) out.isNew[i] = !(sampleSeen_ >> i & 1);
+  if (!sampling_) return;
+  out = AlertView();
+  samples(out, sampleAt_, sampleLive_);
+  for (int i = 0; i < out.n; i++) {
+    out.isNew[i] = !(sampleSeen_ >> i & 1);
+    out.isDue[i] = !out.isNew[i] && sampleAgain_[i].due(nowMs);
+  }
 }
 
-SampleToggle AlertKeeper::toggleSamples(int64_t now, uint32_t nowMs) {
+SampleToggle AlertKeeper::toggleSamples(int64_t now, uint32_t nowMs, bool live, bool mock) {
   if (sampling_ && !sampleEnd_.due(nowMs)) {
     sampling_ = false;
     return SampleToggle::Ended;
@@ -173,9 +196,9 @@ SampleToggle AlertKeeper::toggleSamples(int64_t now, uint32_t nowMs) {
   if (now <= 0) return SampleToggle::NoClock;
   AlertList real;
   active(real, now);
-  for (int i = 0; i < real.n; i++)
-    if (!wasSeen(real.a[i].id)) return SampleToggle::RealAlert;
+  if (!mock && newWaiting(real, live)) return SampleToggle::RealAlert;
   sampling_ = true;
+  sampleLive_ = live;
   sampleSeen_ = 0;
   sampleAt_ = now;
   sampleEnd_.after(nowMs, ALERT_SAMPLE_MS);
@@ -183,8 +206,9 @@ SampleToggle AlertKeeper::toggleSamples(int64_t now, uint32_t nowMs) {
 }
 
 // ------------------------------------------------------------------ the card on screen
-bool AlertShow::finished(uint32_t nowMs, bool screenFree) {
-  if (kind_ != CardKind::AlertNew || done_ || !screenFree || (uint32_t)(nowMs - start_) < dwell_) return false;
+bool AlertShow::finished(uint32_t nowMs, bool live, bool screenFree) {
+  if (!isAlertCard(kind_) || done_ || !screenFree || live != cardLive_ || (uint32_t)(nowMs - start_) < dwell_)
+    return false;
   done_ = true;
   return true;
 }
@@ -202,10 +226,27 @@ void AlertShow::update(const AlertView &v) {
   }
 }
 
-void AlertShow::offer(IdleExtras &x, const AlertView &v, bool allowed, bool screenFree) const {
-  x.alerts = allowed ? v.n : 0;
-  x.alertsNew = allowed && screenFree ? v.newCount() : 0;
-  x.alertOver = isAlertCard(kind_) && listed().n == 0;
+bool AlertShow::lists(CardKind k, const AlertView &v, int i, bool live) {
+  if (waits(v.a[i], live)) return false;
+  return k == CardKind::Alert || v.isNew[i] || (live && v.a[i].fast && v.isDue[i]);
+}
+
+void AlertShow::offer(IdleExtras &x, const AlertView &v, bool live, bool screenFree) {
+  live_ = live;
+  int inTurn = 0, takeover = 0;
+  bool atLeast = false;   // ALERT_NEW_MIN_MS: between games always, during one for a new fast warning
+  for (int i = 0; i < v.n; i++) {
+    inTurn += lists(CardKind::Alert, v, i, live);
+    if (!lists(CardKind::AlertNew, v, i, live)) continue;
+    takeover++;
+    atLeast = atLeast || !live || (v.isNew[i] && v.a[i].fast);
+  }
+  x.alerts = (uint8_t)inTurn;
+  x.alertsNew = (uint8_t)(screenFree ? takeover : 0);
+  x.alertNewMs = takeover * IDLE_ALERT_MS;
+  if (atLeast && x.alertNewMs < ALERT_NEW_MIN_MS) x.alertNewMs = ALERT_NEW_MIN_MS;
+  // Nothing it lists is left, or it was made with a game live and there is none now, or the other way round.
+  x.alertOver = isAlertCard(kind_) && (live != cardLive_ || listed().n == 0);
 }
 
 void AlertShow::card(const Card &c, uint32_t startMs, const AlertView &v) {
@@ -218,11 +259,12 @@ void AlertShow::card(const Card &c, uint32_t startMs, const AlertView &v) {
   kind_ = c.kind;
   start_ = startMs;
   dwell_ = c.dwellMs;
+  cardLive_ = live_;
   done_ = false;
   list_ = AlertList();
   for (bool &g : gone_) g = false;
   for (int i = 0; i < v.n; i++)
-    if (c.kind == CardKind::Alert || v.isNew[i]) list_.a[list_.n++] = v.a[i];
+    if (lists(c.kind, v, i, cardLive_)) list_.a[list_.n++] = v.a[i];
 }
 
 const Alert *AlertShow::at(uint32_t el) const {
@@ -240,6 +282,13 @@ AlertList AlertShow::listed() const {
   for (int i = 0; i < list_.n; i++)
     if (!gone_[i]) out.a[out.n++] = list_.a[i];
   return out;
+}
+
+bool AlertScreen::free(bool covered, bool animating, bool live, uint32_t nowMs) {
+  if (animating_ && !animating) quiet_.after(nowMs, ALERT_AFTER_ANIM_MS);
+  animating_ = animating;
+  const bool quiet = quiet_.due(nowMs);   // looked at on every pass
+  return !covered && !animating && (quiet || !live);
 }
 
 void alertStatusLine(char *out, size_t n, const AlertKeeper &k, int64_t now, uint32_t nowMs) {

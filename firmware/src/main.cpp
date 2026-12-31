@@ -122,7 +122,9 @@ static LocalWx wx;             // and of its weather
 static SkyKeeper sky;          // sun and moon for the saved place, worked out in this task
 static AlertView alertView;    // the loop's copy of the weather alerts that are on
 static AlertShow alertShow;    // which of them the alert card on screen lists, and when a new one counts as shown
-// Of the pass before: a new-alert card would be seen (no animation or hold after one, no address, system or test screen).
+// Of the pass before: a new-alert card would be seen (no animation or hold after one, no address, system or test screen;
+// during a game also not just after an animation, model/alerts.h).
+static AlertScreen alertScreen;
 static bool alertScreenFree = false;
 static PhaseTracker tracker;
 static Director director;
@@ -233,7 +235,7 @@ static void printHelp() {
   Con.println("  a <type>   play an animation now: td | pat | 2pt | fg | safety | int | fumble | take | win");
   Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
-  Con.println("  A          sample weather alerts for 3 min: first as new, then in turn; A again ends them");
+  Con.println("  A          sample weather alerts for 3 min, also in a game or a mock (other samples); A again ends them");
   Con.println("  E          scripted overlap evening (SPEC 8.8, ten scenes, ~5 min, mock: nothing saved);");
   Con.println("             E again (or the last scene ending) = back to live data and automatic brightness");
   Con.println("  D <name>   jump the demo to a named step (D list = names; starts the demo if it is off)");
@@ -485,6 +487,7 @@ static void startEvening() {
   }
   leaveOverride();
   stopDemo();
+  relayEndAlertSamples();
   eveningSession.update(true, tracker, director);   // saved; restored by stopEvening
   savedAlt = alt;
   fader.jumpTo(currentBrightness());
@@ -500,22 +503,22 @@ static void eveningAdvance(uint32_t realMs) {
   else eveningEnter(eveningIdx + 1, realMs);   // synthetic time only moves forward: the model keeps running
 }
 
-// Serial `A`: the sample weather alerts, on or off. Not over a test screen that stands in for the games, nor a live one.
+// Serial `A`: the sample weather alerts, on or off. Not over a test screen that stands in for the games; a mock and a live
+// game are fine, and whether a game is shown live picks the samples.
 static void toggleAlertSamples() {
   if (!relayAlertSampling()) {
-    const char *why = healthSafeMode()     ? "safe mode: the alert samples are off"
-                      : eveningOn          ? "the evening is running: E stops it"
-                      : demoOn             ? "the demo is running: d stops it"
-                      : relayStatus().mock ? "a mock is showing: use \"m live\" to go back to real data"
-                      : tracker.anyLive()  ? "a game is live: no alert samples during one"
-                                           : nullptr;
+    const char *why = healthSafeMode() ? "safe mode: the alert samples are off"
+                      : eveningOn      ? "the evening is running: E stops it"
+                      : demoOn         ? "the demo is running: d stops it"
+                                       : nullptr;
     if (why) {
       Con.println(why);
       return;
     }
     leaveOverride();
   }
-  switch (relayToggleAlertSamples(netClockPlausible() ? (int64_t)time(nullptr) : 0)) {
+  switch (relayToggleAlertSamples(netClockPlausible() ? (int64_t)time(nullptr) : 0, tracker.anyLive(),
+                                  relayStatus().mock)) {
     case SampleToggle::Started:
       Con.println("alert samples on for 3 min: first as new, then in turn (A again ends them)");
       break;
@@ -996,18 +999,16 @@ static void drawNormal() {
   // Nothing is worked out for a mock or a live game, when the card cannot show.
   const SkyView *skyView = !mock && !tracker.anyLive() ? &sky.view(now) : nullptr;
   extras.sky = skyView && skyView->have;
-  // Weather alerts: none with a mock or a live game, which also ends the samples. A new-alert card that ran its whole
-  // time on a free screen is marked seen before the alerts are read again (model/alerts.h).
-  const bool alertsAllowed = !mock && !tracker.anyLive();
-  if (alertShow.finished(ms, alertsAllowed && alertScreenFree)) relayAlertsSeen(alertShow.listed());
-  if (alertsAllowed) {
-    relayGetAlerts(alertView, now);
-  } else {
-    relayEndAlertSamples();
-    alertView = AlertView();
-  }
+  // Weather alerts. An alert card that ran its whole time on a free screen is marked shown before the alerts are read
+  // again (model/alerts.h). They go by the real clock, also in a mock, where only samples show; none in the evening.
+  const bool live = tracker.anyLive();
+  const int64_t alertNow = netClockPlausible() ? (int64_t)time(nullptr) : 0;
+  // Not on the evening's synthetic ms: a card left up at E would seem to have run its time.
+  if (alertShow.finished(ms, live, alertScreenFree && !eveningOn)) relayAlertsSeen(alertShow.listed());
+  if (eveningOn) alertView = AlertView();
+  else relayGetAlerts(alertView, alertNow, live, mock);
   alertShow.update(alertView);
-  alertShow.offer(extras, alertView, alertsAllowed, alertScreenFree);
+  alertShow.offer(extras, alertView, live, alertScreenFree);
   const Card card = director.tick(tracker, kb.b.list(), now, ms, extras);
   alertShow.card(card, director.cardStartMs(), alertView);
   if (!haveLoggedCard || !sameCard(card, loggedCard) || card.dwellMs != loggedCard.dwellMs) {
@@ -1062,7 +1063,7 @@ static void drawNormal() {
   const bool alertCard = drawn.kind == CardKind::Alert || drawn.kind == CardKind::AlertNew;
   slotClock.update(drawn, drawn.kind != CardKind::None && tracker.view(drawn.team).brk, ms,
                    alertCard ? director.cardStartMs() : 0);
-  alertScreenFree = sk == ScreenKind::Splash && !pos.active && !holding && !address;
+  alertScreenFree = alertScreen.free(sk != ScreenKind::Splash || holding || address, pos.active, live, ms);
   if (address) {
     // already in `frame`
   } else if (sk != ScreenKind::Splash) {
@@ -1081,7 +1082,8 @@ static void drawNormal() {
     // R6: after an unfeatured FG / SAFETY / TAKEAWAY, that team's Peek card holds briefly.
     renderCard(frame, drawn, kb, tracker, alt, now, ms, slotClock.startMs());
   } else {
-    renderCard(frame, card, kb, tracker, alt, now, ms, slotClock.startMs(), &wx, skyView, &alertShow);
+    renderCard(frame, card, kb, tracker, alt, alertCard ? alertNow : now, ms, slotClock.startMs(), &wx, skyView,
+               &alertShow);
   }
   presentIfChanged();
 }
