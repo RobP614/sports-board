@@ -62,10 +62,12 @@ void screenUpdating(Frame &f, int pct);             // pct is clamped to 0..100
 
 // Next game (countdown option 2): "N DAYS" while >= 1 day, else B12 H:MM:SS; the bottom line is one of
 // day (white) / kickoff time (yellow) / "ON <tv>" (white).
-enum class NextLine : uint8_t { Day, Time, Tv };
+// Round = s.nextRound YELLOW (playoff games only), Day / Time = s.nextDay / s.nextTime, Tv = "ON <tv>".
+enum class NextLine : uint8_t { Round, Day, Time, Tv };
 void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins, int secs, NextLine line);
 // Game day: red title bar, B12 H:MM:SS countdown (hours not wrapped), "AT NE"/"VS NE".
 // Bottom line alternates every NEXT_LINE_MS: GameDay = "GAME DAY" YELLOW, HomeAway = "HOME"/"AWAY" WHITE.
+// On a playoff game day s.nextRound reads instead of "GAME DAY"; for the SUPER BOWL it stays up (no HOME/AWAY).
 enum class GameDayLine : uint8_t { GameDay, HomeAway };
 GameDayLine gameDayLineAt(uint32_t ms);
 void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs, GameDayLine line = GameDayLine::GameDay);
@@ -109,4 +111,5 @@ int64_t effectiveNow(const BillsState &s, const SelectInput &in);   // in.now, e
 // board first saw state "post"): the next day, or the same morning for a final first seen before 06:00. Unknown
 // clock or unknown postSince (0): shown. Shared by chooseScreen and PhaseTracker.
 bool finalShownAt(int64_t postSince, int64_t now);
-NextLine nextLineAt(const BillsState &s, uint32_t phaseMs);          // skips an empty tv step
+// The bottom-line step phaseMs after the card began: Round (if any), Day, Time, Tv; empty steps are skipped.
+NextLine nextLineAt(const BillsState &s, uint32_t phaseMs);

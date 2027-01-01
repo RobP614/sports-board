@@ -64,3 +64,15 @@ Real captures in this folder (`*-raw.json`, unmodified):
 ## Worker CPU (`wrangler tail` cpuTime, checked 2026-12-06)
 - Post-game /board requests (Bills final, Sabres live into final, Amerks): 8-40 ms CPU, average 19.5 ms, every outcome ok,
   wall time 52-350 ms. Well inside the Workers Paid limits. A full live-game sample with all three blocks live is still to take.
+
+## Playoff games (2025 postseason, captured 2027-01-01)
+
+`espn-scoreboard-20260111-wildcard.json`, `-20260117-divisional.json`, `-20260125-championship.json`,
+`-20260208-superbowl.json`, `espn-schedule-buf-2025-postseason.json` (`/schedule?seasontype=3`) and
+`espn-scoreboard-20270101-flex.json` (a regular-season note) are trimmed: only the fields read, real shape, all final.
+
+- The round is in `competitions[0].notes[].headline`: "AFC Wild Card Playoffs", "NFC Divisional Playoffs", "AFC
+  Championship", "Super Bowl LX".
+- Season type: `event.season.type` on the scoreboard, `event.seasonType.type` on `/schedule` (and `team.nextEvent`);
+  3 = postseason. `week.number`: 1 wild card, 2 divisional, 3 conference title, 5 Super Bowl.
+

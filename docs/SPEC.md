@@ -232,6 +232,7 @@ abbreviation is 3 letters; `AT MTL` is 37 px), label at (2,1), `AT SEA` / `VS SE
 then centers in what is left (`(bar end + 1 + 63) / 2`) and drops `AT `/`VS ` when wider than `63 - bar end - 2`. y11-22 countdown exactly as Bills (`2 DAYS` B12 + B8 YELLOW; under 24 h B12 `5:14:09`). y24 bottom line,
 3 s per step: Sabres `SUN 12/6` WHITE -> `8:00 PM` YELLOW; Amerks `FRI 12/11` -> `7:00 PM` -> `HOME`/`AWAY` WHITE; from 08:00 on
 game day the day step becomes `GAME DAY` YELLOW. Bills next screen: the header (`BUF` | `VS CHI`) comes from `next.abbr` / `next.bg` (the last game's opponent stays in `opp` after a final; older relay without them: `opp.abbr` / `opp.bg`), and the split header is `BUF` at x2, `AT`/`VS` centered on the bar split (x = 32 - (w+1)/2, so x26) and the team abbreviation centered in x39-63 (`CHI` at x43; every NFL abbreviation fits, the widest `WSH` is 19 px, so nothing is dropped; the Bills Board's design, its commit 7e2bebb; mockups `next_game_vs_chi.png` / `next_game_at_wsh.png` in `raw/bills/`). The same layout does not fit hockey: `BUF`/`ROC` run to x18 and `AT`/`VS` centered on x21 would start at x15; the Bills GAME DAY screen uses a split header `BILLS` | `AT NE` (opponent bar; the label is centered on x48 and drops AT/VS when wider than 30 px; `BILLS` runs to x29, so the centered-VS layout above does not fit here), the countdown, and a y24 line alternating every 3 s between `GAME DAY` YELLOW and `HOME`/`AWAY` WHITE (24 of 31 `AT XXX` labels are too wide for the header), so the card names its team (2026-12-06, Rob).
+**Playoff rounds** (2027-01-01; `next.round`, 7.1.1; mockups `next_game_round.png` / `gameday_round.png` in `raw/bills/`): the Bills next card takes the round, YELLOW, as a first y24 step (round -> day -> time -> TV, 4 x 3 s = its 12 s), and on game day the round reads instead of `GAME DAY`. For `SUPER BOWL` the game-day card has no `HOME`/`AWAY` step (neutral site): the round stays up. A name wider than 62 px is not drawn (the card is as without one). Not on live, final or the no-clock card. Both Bills cards step from the start of the card's slot, so each opens on its first step.
 
 **Amerks at the game** (`roc_at_game`, `roc_away_nofeed`): header as next card (`ROC` | `VS BEL`), `HOME GAME` (or `AWAY GAME`)
 WHITE y12-19, `UNDERWAY` YELLOW y22-29.
@@ -352,6 +353,12 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
 - **Time not set** (2027-01-01; flex week, playoffs): ESPN sends midnight Eastern with `timeValid: false`. `next.time` is then
   `"TBD"`; `day` and `kickoff` stay the placeholder's date, so the days countdown runs. `/v2/board` sends `day` and `time` for
   the NFL only in this case, and boards (since v0.4.0) show them as sent.
+- **`next.round`** (optional, 2027-01-01; playoff games only, else left out): `"WILD CARD" | "DIVISIONAL" | "AFC TITLE" |
+  "NFC TITLE" | "SUPER BOWL"`, the next game's round. From any entry of `competitions[0].notes[].headline` ("Super Bowl"
+  never with its numeral; "Wild Card"; "Divisional"; "AFC/NFC Championship"), else, in the postseason, from `week.number`:
+  1 wild card, 2 divisional, 3 AFC title, 5 Super Bowl. The season type is `season.type` on the scoreboard and
+  `seasonType.type` on `team.nextEvent` and `/schedule`; a known type other than 3 gives no round (regular-season games
+  carry notes too, "Flex Game: 1/9 or 1/10"). `/v2/board` passes it through.
 - **Events `PAT` and `2PT`** (2026-12-06, Rob; replaces the Bills SPEC rule "no animation for the PAT/2-pt" for this
   board): `event.type` is now `TD | PAT | 2PT | FG | SAFETY | TAKEAWAY | WIN`. ESPN logs no separate try: it appends it to
   the TD play's text in the summary ("... TOUCHDOWN. T.Bass extra point is GOOD, Center-..., Holder-..."; two-point
@@ -499,7 +506,8 @@ kept. Missing, empty or all unknown: 200 with `teams: []` and `poll: 900`, no up
   (the board makes its own in its own zone), plus `gid`.
 - **NFL block:** the Bills block of 7.1 / 7.1.1 without `v` and `ts`, with `buf` renamed `us`, `poss` `"US" | "OPP" | null`,
   `brk` `"to_us"` in place of `"to_buf"`, and `next` = `{ gid, start, home, abbr, bg, opp, tv }` (`start` is the old
-  `kickoff`; `opp` / `tv` are NFL only; `day` and `time` `"TBD"` are added while the time is not set, 7.1.1).
+  `kickoff`; `opp` / `tv` are NFL only; `day` and `time` `"TBD"` are added while the time is not set, and `round` in the
+  playoffs, 7.1.1).
 - **`gid`** is `<source>:<id>`: `nhl:` (NHL API), `espn:` (NFL, and the NHL fallback), `ht:` (HockeyTech). Two picked
   teams in one game carry the same `gid`. A team on the ESPN fallback while the other is on the NHL API carries a
   different one, so compare `gid` only between blocks with the same `src`. amerks.com has no ids (`gid` `""`), and no

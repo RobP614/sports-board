@@ -16,7 +16,8 @@ namespace {
 bool isAhl(Team t) { return isLeague(t, League::Ahl); }
 
 // Bills Live / Peek / Final / Today / Next. The selector is given inputs that never pick a system screen.
-void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, int64_t now, uint32_t ms) {
+void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, int64_t now, uint32_t ms,
+               uint32_t slotStartMs) {
   const BillsState &s = billsOf(k.b);
   SelectInput in;
   in.now = now;
@@ -25,6 +26,7 @@ void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, i
   in.downPhase = ms % (LIVE_CLOCK_MS + LIVE_DOWN_MS) >= LIVE_CLOCK_MS;
   int64_t remaining = s.nextKickoff - now;
   if (remaining < 0) remaining = 0;
+  const uint32_t el = ms - slotStartMs;   // the Today / Next bottom lines open on their first step
   switch (c.kind) {
     case CardKind::Live:
       renderScreen(f, chooseScreen(s, in), s, in);
@@ -35,13 +37,13 @@ void billsCard(Frame &f, const Card &c, const KeptBoard &k, const TeamView &v, i
       else screenLive(f, s, false);   // rails on, no red-zone bar, no down line
       break;
     case CardKind::Final: screenFinal(f, s); break;
-    case CardKind::Today: screenGameDay(f, s, remaining, gameDayLineAt(ms)); break;
+    case CardKind::Today: screenGameDay(f, s, remaining, gameDayLineAt(el)); break;
     case CardKind::Next:
       if (now == 0) {
         screenNextGameStatic(f, s);
       } else {
         screenNextGame(f, s, (int)(remaining / 86400), (int)(remaining % 86400 / 3600), (int)(remaining % 3600 / 60),
-                       (int)(remaining % 60), nextLineAt(s, ms));
+                       (int)(remaining % 60), nextLineAt(s, el));
       }
       break;
     default: f.clear(); break;   // the Bills have no AtGame card
@@ -476,7 +478,7 @@ void renderCard(Frame &f, const Card &c, const KeptBoard &k, const PhaseTracker 
   }
   const TeamView &v = p.view(c.team);
   if (isLeague(c.team, League::Nfl)) {
-    billsCard(f, c, k, v, now, ms);
+    billsCard(f, c, k, v, now, ms, slotStartMs);
     return;
   }
   const HockeyState &s = hockeyOf(k.b, c.team);

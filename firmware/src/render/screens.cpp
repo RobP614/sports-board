@@ -139,6 +139,11 @@ static void nextOpponent(const BillsState &s, const char *&abbr, uint32_t &bg) {
   bg = have && !same ? s.nextBg : s.oppBg;
 }
 
+// The next game's playoff round, nullptr when there is none or it is wider than the board's 62 px (never drawn then).
+static const char *nextRoundText(const BillsState &s) {
+  return s.nextRound[0] && textWidth(s.nextRound) <= 62 ? s.nextRound : nullptr;
+}
+
 void drawNextHeader(Frame &f, const char *oppAbbr, bool away, uint32_t oppBg) {
   f.rect(0, 0, 31, 9, dimColor(COLOR_BLUE, HEADER_DIM));
   f.rect(32, 0, 63, 9, oppBarColor(oppBg, HEADER_DIM));
@@ -188,6 +193,9 @@ void screenNextGame(Frame &f, const BillsState &s, int days, int hours, int mins
   drawCountdown(f, days, hours, mins, secs);
   char tv[16];
   switch (line) {
+    case NextLine::Round:
+      if (const char *round = nextRoundText(s)) drawTextCentered(f, round, 24, COLOR_YELLOW);
+      break;
     case NextLine::Time: drawTextCentered(f, s.nextTime, 24, COLOR_YELLOW); break;
     case NextLine::Tv:
       snprintf(tv, sizeof tv, "ON %s", s.nextTv);
@@ -215,8 +223,10 @@ void screenGameDay(Frame &f, const BillsState &s, int64_t remainingSecs, GameDay
   drawText(f, "BILLS", 2, 1, COLOR_WHITE);
   drawTextCentered(f, hdr, 1, COLOR_WHITE, FONT_B8, 1, 48);
   drawTextCentered(f, cd, 11, COLOR_YELLOW, FONT_B12);
-  if (line == GameDayLine::HomeAway) drawTextCentered(f, isAway(s) ? "AWAY" : "HOME", 24, COLOR_WHITE);
-  else drawTextCentered(f, "GAME DAY", 24, COLOR_YELLOW);
+  const char *round = nextRoundText(s);
+  const bool neutral = round && !strcmp(round, "SUPER BOWL");   // neutral site: no HOME/AWAY step
+  if (line == GameDayLine::HomeAway && !neutral) drawTextCentered(f, isAway(s) ? "AWAY" : "HOME", 24, COLOR_WHITE);
+  else drawTextCentered(f, round ? round : "GAME DAY", 24, COLOR_YELLOW);
 }
 
 void screenOffseason(Frame &f, int hour24, int minute) {
@@ -325,13 +335,13 @@ const char *screenName(ScreenKind k) {
 int64_t effectiveNow(const BillsState &s, const SelectInput &in) { return in.now ? in.now : s.ts; }
 
 NextLine nextLineAt(const BillsState &s, uint32_t phaseMs) {
-  NextLine steps[3];
+  NextLine steps[4];
   int n = 0;
-  if (s.nextDay[0] || (!s.nextTime[0] && !s.nextTv[0])) steps[n++] = NextLine::Day;
+  if (nextRoundText(s)) steps[n++] = NextLine::Round;
+  if (s.nextDay[0] || (!n && !s.nextTime[0] && !s.nextTv[0])) steps[n++] = NextLine::Day;
   if (s.nextTime[0]) steps[n++] = NextLine::Time;
   if (s.nextTv[0]) steps[n++] = NextLine::Tv;   // empty tv: no step
-  const uint32_t period = ROTATE_COUNTDOWN_MS + ROTATE_CLOCK_MS;
-  return steps[(phaseMs % period) / NEXT_LINE_MS % (uint32_t)n];
+  return steps[phaseMs / NEXT_LINE_MS % (uint32_t)n];
 }
 
 bool finalShownAt(int64_t postSince, int64_t now) {

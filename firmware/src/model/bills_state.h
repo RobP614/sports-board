@@ -47,6 +47,7 @@ struct BillsState {
   char nextAbbr[6] = "";     // optional next.abbr: the NEXT opponent ("CHI"); "" = older relay, cards fall back to oppAbbr
   uint32_t nextBg = 0x969696; // optional next.bg (0xRRGGBB); neutral gray when absent or bad
   int64_t nextKickoff = 0;   // epoch seconds, 0 = unknown
+  char nextRound[12] = "";   // optional next.round: playoff round ("DIVISIONAL"); "" = regular season or older relay
 
   int poll = 30;             // seconds until the next poll (clamped to 3..21600)
   int64_t ts = 0;            // relay time, epoch seconds, 0 = unknown

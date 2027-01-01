@@ -51,7 +51,9 @@ export function expectValidContract(r: BillsResponse): void {
     expect(["TD", "PAT", "2PT", "FG", "SAFETY", "TAKEAWAY", "WIN"]).toContain(r.event.type);
   }
   if (r.next !== null) {
-    expect(Object.keys(r.next).sort()).toEqual(["abbr", "bg", "day", "kickoff", "opp", "time", "tv"]);
+    // `round`: playoff games only (SPEC 7.1.1)
+    if ("round" in r.next) expect(["WILD CARD", "DIVISIONAL", "AFC TITLE", "NFC TITLE", "SUPER BOWL"]).toContain(r.next.round);
+    expect(Object.keys(r.next).filter((k) => k !== "round").sort()).toEqual(["abbr", "bg", "day", "kickoff", "opp", "time", "tv"]);
     expect(r.next.day).toMatch(/^[A-Z]{3} \d{1,2}\/\d{1,2}$/);
     expect(r.next.time).toMatch(/^([1-9]\d?:\d{2} (AM|PM)|TBD)$/);
     expect(r.next.opp).toMatch(/^(AT|VS) .+/);

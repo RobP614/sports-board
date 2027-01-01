@@ -639,6 +639,117 @@ static void test_next_line_rotation() {
   TEST_ASSERT_EQUAL(NextLine::Day, nextLineAt(s, 0));
 }
 
+// Playoff round names (next.round, SPEC 5.5 / 7.1.1).
+static const char *const ROUNDS[] = {"WILD CARD", "DIVISIONAL", "AFC TITLE", "NFC TITLE", "SUPER BOWL"};
+static const char *const TOO_WIDE_ROUND = "WWWWWWWWWWW";   // 87 px; fits the field, not the board
+
+static void test_next_round_line_steps() {
+  BillsState s = idleMock();
+  strcpy(s.nextRound, "WILD CARD");
+  const NextLine four[4] = {NextLine::Round, NextLine::Day, NextLine::Time, NextLine::Tv};
+  for (int i = 0; i < 8; i++) {   // 0 / 3 / 6 / 9 s, then again
+    TEST_ASSERT_EQUAL(four[i % 4], nextLineAt(s, i * NEXT_LINE_MS));
+    TEST_ASSERT_EQUAL(four[i % 4], nextLineAt(s, (i + 1) * NEXT_LINE_MS - 1));
+  }
+  // No 30 s restart: 30 s is step 10 of one unbroken cycle.
+  TEST_ASSERT_EQUAL(NextLine::Time, nextLineAt(s, 30000));
+  s.nextTv[0] = 0;
+  const NextLine three[4] = {NextLine::Round, NextLine::Day, NextLine::Time, NextLine::Round};
+  for (int i = 0; i < 4; i++) TEST_ASSERT_EQUAL(three[i], nextLineAt(s, i * NEXT_LINE_MS));
+  s.nextDay[0] = s.nextTime[0] = 0;   // only the round: no blank day step
+  TEST_ASSERT_EQUAL(NextLine::Round, nextLineAt(s, 0));
+  TEST_ASSERT_EQUAL(NextLine::Round, nextLineAt(s, NEXT_LINE_MS));
+}
+
+static void test_next_round_absent_or_too_wide_has_no_step() {
+  BillsState s = idleMock();
+  const char *const none[] = {"", TOO_WIDE_ROUND};
+  for (const char *r : none) {
+    strcpy(s.nextRound, r);
+    TEST_ASSERT_EQUAL(NextLine::Day, nextLineAt(s, 0));
+    TEST_ASSERT_EQUAL(NextLine::Time, nextLineAt(s, NEXT_LINE_MS));
+    TEST_ASSERT_EQUAL(NextLine::Tv, nextLineAt(s, 2 * NEXT_LINE_MS));
+    TEST_ASSERT_EQUAL(NextLine::Day, nextLineAt(s, 3 * NEXT_LINE_MS));
+    Frame f;
+    screenGameDay(f, s, 2 * 3600 + 14 * 60 + 5);
+    assertFrameEquals(EXPECTED_gameday, f, "gameday, no round");
+    screenGameDay(f, s, 2 * 3600 + 14 * 60 + 5, GameDayLine::HomeAway);
+    assertFrameEquals(EXPECTED_gameday_away, f, "gameday_away, no round");
+  }
+  for (const char *r : ROUNDS) {   // every real name fits
+    strcpy(s.nextRound, r);
+    TEST_ASSERT_TRUE_MESSAGE(textWidth(r) <= 62, r);
+    TEST_ASSERT_EQUAL_MESSAGE(NextLine::Round, nextLineAt(s, 0), r);
+  }
+}
+
+static void test_next_round_screens() {
+  BillsState s = idleMock();
+  strcpy(s.nextRound, "WILD CARD");
+  Frame f;
+  screenNextGame(f, s, 2, 14, 5, 33, NextLine::Round);
+  assertFrameEquals(EXPECTED_next_game_round, f, "next_game_round");
+  screenNextGame(f, s, 2, 14, 5, 33, NextLine::Day);   // the other steps are as without a round
+  assertFrameEquals(EXPECTED_next_game, f, "next_game with a round");
+
+  strcpy(s.nextRound, "DIVISIONAL");
+  const int64_t rem = 2 * 3600 + 14 * 60 + 5;
+  screenGameDay(f, s, rem);
+  assertFrameEquals(EXPECTED_gameday_round, f, "gameday_round");
+  screenGameDay(f, s, rem, GameDayLine::HomeAway);
+  assertFrameEquals(EXPECTED_gameday_away, f, "gameday home/away with a round");
+
+  // The Super Bowl is at a neutral site: no HOME/AWAY step, the round stays up.
+  strcpy(s.nextRound, "SUPER BOWL");
+  BillsState plain = s;
+  plain.nextRound[0] = 0;
+  Frame want, got;
+  screenGameDay(want, plain, rem);
+  want.rect(0, 24, FRAME_W - 1, FRAME_H - 1, 0);
+  drawTextCentered(want, "SUPER BOWL", 24, COLOR_YELLOW);
+  const GameDayLine lines[2] = {GameDayLine::GameDay, GameDayLine::HomeAway};
+  for (GameDayLine line : lines) {
+    screenGameDay(got, s, rem, line);
+    TEST_ASSERT_EQUAL_MEMORY(want.rgb, got.rgb, sizeof got.rgb);
+  }
+}
+
+static void test_next_round_not_on_live_final_or_static() {
+  Frame a, b;
+  BillsState s = idleMock(), r = s;
+  strcpy(r.nextRound, "DIVISIONAL");
+  screenNextGameStatic(a, s);
+  screenNextGameStatic(b, r);
+  TEST_ASSERT_EQUAL_MEMORY(a.rgb, b.rgb, sizeof a.rgb);
+  s = r = mockState();
+  strcpy(r.nextRound, "DIVISIONAL");
+  screenLive(a, s, false);
+  screenLive(b, r, false);
+  TEST_ASSERT_EQUAL_MEMORY(a.rgb, b.rgb, sizeof a.rgb);
+  screenFinal(a, s);
+  screenFinal(b, r);
+  TEST_ASSERT_EQUAL_MEMORY(a.rgb, b.rgb, sizeof a.rgb);
+}
+
+static void test_parse_next_round() {
+  BillsState s;
+  const char *with = R"({"state":"pre","next":{"opp":"AT BRONCOS","abbr":"DEN","round":"DIVISIONAL","kickoff":1}})";
+  TEST_ASSERT_TRUE(parseBills(with, strlen(with), s));
+  TEST_ASSERT_EQUAL_STRING("DIVISIONAL", s.nextRound);
+  const char *without[] = {
+      R"({"state":"pre","next":{"opp":"AT BRONCOS","abbr":"DEN","kickoff":1}})",   // absent (regular season, old relay)
+      R"({"state":"pre","next":null})",
+      R"({"state":"pre","next":{"round":null}})",
+      R"({"state":"pre","next":{"round":3}})",
+      R"({"state":"pre","next":{"round":"CONFERENCE FINAL"}})",   // longer than the field: dropped, never shown cut
+  };
+  for (const char *json : without) {
+    TEST_ASSERT_TRUE(parseBills(with, strlen(with), s));
+    TEST_ASSERT_TRUE_MESSAGE(parseBills(json, strlen(json), s), json);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", s.nextRound, json);
+  }
+}
+
 // ------------------------------------------------------------------ text / color helpers
 static void test_text_widths() {   // values from tools/mockups/render.py tw()
   TEST_ASSERT_EQUAL(69, textWidth("1ST AND GOAL"));
@@ -5271,6 +5382,7 @@ void test_board_all_equals_parse_board_for_every_fixture() {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextTime, c.nextTime, m);
     TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextOpp, c.nextOpp, m);
     TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextTv, c.nextTv, m);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.nextRound, c.nextRound, m);
     TEST_ASSERT_EQUAL_INT64_MESSAGE(a.nextKickoff, c.nextKickoff, m);
     TEST_ASSERT_EQUAL_MESSAGE(a.poll, c.poll, m);
     TEST_ASSERT_EQUAL_INT64_MESSAGE(a.ts, c.ts, m);
@@ -7451,6 +7563,59 @@ void test_card_bills_final_today_next() {
   assertSameFrame(r.want, r.got, "next, no clock");
 }
 
+// The bottom line of the Bills cards steps from the start of the card's slot, not on the global clock.
+void test_card_bills_next_steps_from_slot_start() {
+  static CardRig r;
+  BillsState s = idleMock();
+  const int64_t now = s.nextKickoff - (4 * 86400 + 5 * 3600 + 6 * 60 + 7);
+  const uint32_t starts[] = {0, 5000, 17000, 29000, 0xFFFFFFFFu - 4000u};   // the last one wraps inside the card
+  const NextLine playoff[4] = {NextLine::Round, NextLine::Day, NextLine::Time, NextLine::Tv};
+  const NextLine regular[4] = {NextLine::Day, NextLine::Time, NextLine::Tv, NextLine::Day};
+  const char *const rounds[] = {"", "DIVISIONAL"};
+  for (const char *round : rounds) {
+    strcpy(s.nextRound, round);
+    BILLS(r.k.b) = s;
+    for (uint32_t start : starts)
+      for (int i = 0; i < 4; i++) {   // 0 / 3 / 6 / 9 s into the 12 s card
+        const uint32_t ms = start + i * NEXT_LINE_MS;
+        renderCard(r.got, mkCard(CardKind::Next, Team::Bills), r.k, r.p, r.alt, now, ms, start);
+        screenNextGame(r.want, s, 4, 5, 6, 7, round[0] ? playoff[i] : regular[i]);
+        assertSameFrame(r.want, r.got, "next from slot start");
+      }
+  }
+}
+
+// The game-day card too, including the long pre-game focus: one card for 30 min, its slot never restarting.
+void test_card_bills_today_steps_from_slot_start() {
+  static CardRig r;
+  BillsState s = idleMock();
+  const int64_t rem = 20 * 60, now = s.nextKickoff - rem;
+  const Card today = mkCard(CardKind::Today, Team::Bills);
+  const char *const rounds[] = {"", "DIVISIONAL", "SUPER BOWL"};
+  const uint32_t starts[] = {0, 4000, 0xFFFFFFFFu - 4000u};
+  for (const char *round : rounds) {
+    strcpy(s.nextRound, round);
+    BILLS(r.k.b) = s;
+    for (uint32_t start : starts) {
+      SlotClock slot;
+      slot.update(today, false, start);
+      for (uint32_t el : {0u, 3000u, 6000u, 9000u, 12000u, 15000u, 1200000u, 1203000u, 1799999u}) {
+        slot.update(today, false, start + el);   // the director starts the same card again every 15 s
+        TEST_ASSERT_EQUAL_UINT32(start, slot.startMs());
+        renderCard(r.got, today, r.k, r.p, r.alt, now, start + el, slot.startMs());
+        screenGameDay(r.want, s, rem, (el / NEXT_LINE_MS) % 2 ? GameDayLine::HomeAway : GameDayLine::GameDay);
+        assertSameFrame(r.want, r.got, "today from slot start");
+      }
+      // Another card and back: the round (or GAME DAY) opens again.
+      slot.update(mkCard(CardKind::Clock, Team::Bills), false, start + 100000);
+      slot.update(today, false, start + 110000);
+      renderCard(r.got, today, r.k, r.p, r.alt, now, start + 110000, slot.startMs());
+      screenGameDay(r.want, s, rem);
+      assertSameFrame(r.want, r.got, "today opens on its first step");
+    }
+  }
+}
+
 void test_card_clock_slogans_three_teams() {
   static CardRig r;
   Frame prev[3];
@@ -8226,6 +8391,11 @@ int main() {
   RUN_TEST(test_choose_post_and_clock_sources);
   RUN_TEST(test_countdown_ticks_from_board_clock);
   RUN_TEST(test_next_line_rotation);
+  RUN_TEST(test_next_round_line_steps);
+  RUN_TEST(test_next_round_absent_or_too_wide_has_no_step);
+  RUN_TEST(test_next_round_screens);
+  RUN_TEST(test_next_round_not_on_live_final_or_static);
+  RUN_TEST(test_parse_next_round);
   RUN_TEST(test_text_widths);
   RUN_TEST(test_dim_color);
   RUN_TEST(test_parse_live);
@@ -8453,6 +8623,8 @@ int main() {
   RUN_TEST(test_card_bills_peek_no_down_line_rails_on);
   RUN_TEST(test_card_bills_live_matches_choose_screen);
   RUN_TEST(test_card_bills_final_today_next);
+  RUN_TEST(test_card_bills_next_steps_from_slot_start);
+  RUN_TEST(test_card_bills_today_steps_from_slot_start);
   RUN_TEST(test_card_clock_slogans_three_teams);
   RUN_TEST(test_alt_tracker_first_observation_never_opp_goal);
   RUN_TEST(test_scorer_line_rule_shared);

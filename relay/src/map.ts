@@ -5,7 +5,7 @@
 import { DEFAULT_OPP_COLORS, opponentColors } from "./colors";
 import { formatKickoff } from "./et";
 import { BILLS_END_FALLBACK_S, clampEnd, postPoll, winEventId } from "./final";
-import type { BillsInputs, BillsResponse, BreakKind, EventType, GameState, Json, TakeawayKind } from "./types";
+import type { BillsInputs, BillsResponse, BreakKind, EventType, GameState, Json, Round, TakeawayKind } from "./types";
 
 /** An event is only announced while its play is at most this old (seconds). */
 export const EVENT_WINDOW_S = 240;
@@ -165,6 +165,32 @@ export interface GameInfo {
   oppBg: string;
   tv: string;
   state: "pre" | "in" | "post";
+  /** Playoff round, "" when none. */
+  round: Round | "";
+}
+
+const POSTSEASON = 3;
+/** Postseason `week.number`: the fallback when no headline names the round (4 is the Pro Bowl). Week 3 is the AFC's title game for us. */
+const ROUND_BY_WEEK: Record<number, Round> = { 1: "WILD CARD", 2: "DIVISIONAL", 3: "AFC TITLE", 5: "SUPER BOWL" };
+
+/**
+ * The playoff round of an event, "" when none (SPEC 7.1.1). ESPN names it in one of `notes[].headline` (regular-season
+ * games carry other notes there); the season type is `season.type` on the scoreboard and `seasonType.type` on
+ * team.nextEvent and /schedule, and a known one that is not the postseason means no round.
+ */
+export function roundOf(ev: Json): Round | "" {
+  const type = num(ev?.seasonType?.type, num(ev?.season?.type, NaN));
+  if (Number.isFinite(type) && type !== POSTSEASON) return "";
+  const notes = competitionOf(ev).notes;
+  for (const note of Array.isArray(notes) ? notes : []) {
+    const headline = typeof note?.headline === "string" ? note.headline : "";
+    if (/super bowl/i.test(headline)) return "SUPER BOWL"; // never the numeral
+    if (/wild ?card/i.test(headline)) return "WILD CARD";
+    if (/divisional/i.test(headline)) return "DIVISIONAL";
+    const title = /(AFC|NFC)\s+championship/i.exec(headline);
+    if (title) return title[1].toUpperCase() === "NFC" ? "NFC TITLE" : "AFC TITLE";
+  }
+  return type === POSTSEASON ? (ROUND_BY_WEEK[num(ev?.week?.number)] ?? "") : "";
 }
 
 /** Max length so "ON <TV>" fits the 64 px board (B8: "ON " + 7 chars). */
@@ -236,6 +262,7 @@ export function parseGame(ev: Json): GameInfo | null {
     oppBg: opponentColors(opp?.team?.color, opp?.team?.alternateColor).bg,
     tv: tvOf(ev),
     state: stateOf(statusOf(ev)),
+    round: roundOf(ev),
   };
 }
 
@@ -267,6 +294,7 @@ function nextOut(g: GameInfo | null): BillsResponse["next"] {
     bg: g.oppBg,
     tv: g.tv,
     kickoff: Math.floor(g.kickoffMs / 1000),
+    ...(g.round ? { round: g.round } : {}),
   };
 }
 

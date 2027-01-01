@@ -36,6 +36,8 @@ export interface V2Next {
   /** NFL only, and only while the time is not set ("SUN 1/10", "TBD"): a board shows a time that is not a clock time as sent. */
   day?: string;
   time?: string;
+  /** NFL only, playoff games only ("DIVISIONAL"). */
+  round?: string;
 }
 
 interface V2Common {
@@ -119,6 +121,7 @@ export const nflTeam = (id: string, game: BillsGame): V2Team => {
           opp: next.opp,
           tv: next.tv,
           ...(next.time === TIME_TBD ? { day: next.day, time: next.time } : {}),
+          ...(next.round ? { round: next.round } : {}),
         }
       : null,
   };

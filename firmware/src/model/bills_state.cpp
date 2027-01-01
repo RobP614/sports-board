@@ -54,6 +54,8 @@ bool parseBillsObject(JsonObjectConst root, BillsState &out) {
   copyStr(s.nextAbbr, sizeof s.nextAbbr, root["next"]["abbr"] | "");
   s.nextBg = parseHex(root["next"]["bg"] | (const char *)nullptr, s.nextBg);
   s.nextKickoff = root["next"]["start"] | (root["next"]["kickoff"] | (int64_t)0);
+  const char *round = root["next"]["round"] | "";
+  if (strlen(round) < sizeof s.nextRound) copyStr(s.nextRound, sizeof s.nextRound, round);   // never shown cut short
 
   s.poll = clampPollSeconds(root["poll"] | s.poll);
   s.ts = root["ts"] | (int64_t)0;

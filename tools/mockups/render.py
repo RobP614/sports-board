@@ -273,16 +273,17 @@ def countdown_cd2(cv, days, hours, mins, secs):
 
 
 def next_game(opt=2, days=2, hours=14, mins=5, secs=33, line="day", day="SUN 12/6", time="4:25 PM",
-              tv="ON CBS", opp_abbr="NE", away=True):
+              tv="ON CBS", opp_abbr="NE", away=True, rnd="WILD CARD"):
     """In-season next game (<= 21 days, not game day): split header, live countdown (y11-22), and a
-    bottom line (y24-31) that rotates ~3 s each: day (white) / kickoff time (yellow) / TV (white)."""
+    bottom line (y24-31) that rotates ~3 s each: day (white) / kickoff time (yellow) / TV (white). A playoff game
+    adds its round (yellow) as the first step."""
     cv = Canvas()
     next_header(cv, opp_abbr, away)
     if opt == 1:
         countdown_cd1(cv, days, hours, mins)
     else:
         countdown_cd2(cv, days, hours, mins, secs)
-    txt, col = {"day": (day, WHT), "time": (time, YEL), "tv": (tv, WHT)}[line]
+    txt, col = {"round": (rnd, YEL), "day": (day, WHT), "time": (time, YEL), "tv": (tv, WHT)}[line]
     ctext(cv, txt, 24, col, B8)
     return cv
 
@@ -308,9 +309,10 @@ def offseason(alt=False, hour=7, minute=42, pm=True):
     return cv
 
 
-def gameday(countdown="2:14:05", opp_abbr="NE", away=True, line="gameday"):
+def gameday(countdown="2:14:05", opp_abbr="NE", away=True, line="gameday", rnd=None):
     """Split header BILLS | AT NE (three teams can have a game day: the card must name the team), countdown,
-    GAME DAY. The label is centered on x48 and drops its AT/VS prefix when wider than 30 px (x33-62)."""
+    GAME DAY. The label is centered on x48 and drops its AT/VS prefix when wider than 30 px (x33-62).
+    On a playoff game day the round reads instead of GAME DAY; the Super Bowl (neutral site) has no HOME/AWAY step."""
     cv = Canvas()
     cv.rect(0, 0, 31, 9, dim(BLUE, HEADER_DIM))
     cv.rect(32, 0, 63, 9, dim(OPP, HEADER_DIM))
@@ -320,10 +322,10 @@ def gameday(countdown="2:14:05", opp_abbr="NE", away=True, line="gameday"):
         label = opp_abbr
     ctext(cv, label, 1, WHT, B8, 1, 48)
     ctext(cv, countdown, 11, YEL, B12)
-    if line == "homeaway":   # alternates with GAME DAY every 3 s (most AT/VS labels do not fit the header)
+    if line == "homeaway" and rnd != "SUPER BOWL":   # alternates with GAME DAY every 3 s (most AT/VS labels do not fit the header)
         ctext(cv, "AWAY" if away else "HOME", 24, WHT, B8)
     else:
-        ctext(cv, "GAME DAY", 24, YEL, B8)
+        ctext(cv, rnd or "GAME DAY", 24, YEL, B8)
     return cv
 
 
@@ -635,9 +637,11 @@ if __name__ == "__main__":
         ("next_game_cd2_13d", next_game(opt=2, days=13, day="SUN 12/20")),
         ("next_game_vs_chi", next_game(days=4, day="SAT 12/19", opp_abbr="CHI", away=False)),
         ("next_game_at_wsh", next_game(days=4, day="SAT 12/19", opp_abbr="WSH", away=True)),
+        ("next_game_round", next_game(line="round")),
         ("offseason", offseason()),
         ("gameday", gameday()),
         ("gameday_away", gameday(line="homeaway")),
+        ("gameday_round", gameday(rnd="DIVISIONAL")),
         ("wifi_setup", wifi_setup()),
         ("no_wifi", no_wifi()),
         ("safe_mode", safe_mode()),
