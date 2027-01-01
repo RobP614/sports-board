@@ -239,6 +239,7 @@ static void printHelp() {
   Con.println("             m list = the cases per league, m live = back to real data");
   Con.println("  a <type>   play an animation now: td | pat | 2pt | fg | safety | int | fumble | take | win");
   Con.println("  N <type>   hear a sound now: td | fg | goal | win; N stop = stop it; N = the sound settings and state");
+  Con.println("  N on | off | vol <10..100>   save that sound setting");
   Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
   Con.println("  A          sample weather alerts for 3 min, also in a game or a mock (other samples); A again ends them");
@@ -632,6 +633,21 @@ static void panelSelfHeal(bool otaBusy) {
   }
 }
 
+// `N on | off | vol <n>`: the same settings as on the page, for a board that is on no network. False: not one of these.
+static bool soundSetting(const char *arg) {
+  char json[40];
+  if (!strcmp(arg, "on") || !strcmp(arg, "off")) {
+    snprintf(json, sizeof json, "{\"sound\":{\"on\":%s}}", strcmp(arg, "on") ? "false" : "true");
+  } else if (!strncmp(arg, "vol ", 4)) {
+    snprintf(json, sizeof json, "{\"sound\":{\"vol\":%d}}", atoi(arg + 4));   // 10..100 is checked by the settings
+  } else {
+    return false;
+  }
+  SettingsError err;
+  if (settingsPatch(json, strlen(json), err) == ApplyResult::Ok) soundSetVolume(settings().soundVol);
+  return true;
+}
+
 // Serial / web `N <type>`: a test, so neither the switch nor quiet hours count.
 static void soundCommand(const char *arg) {
   if (!*arg) {
@@ -642,8 +658,10 @@ static void soundCommand(const char *arg) {
     soundPrintHardware();
   } else if (!strcmp(arg, "stop")) {
     soundStop();
+  } else if (soundSetting(arg)) {
+    soundCommand("");   // shows what is saved now
   } else if (soundForCommand(arg) == Sound::None) {
-    Con.println("usage: N <td|fg|goal|win> | N stop | N");
+    Con.println("usage: N <td|fg|goal|win> | N stop | N on | N off | N vol <10..100> | N");
   } else if (healthSafeMode()) {
     Con.println("safe mode: sounds are off");
   } else {

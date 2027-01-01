@@ -88,7 +88,7 @@ static void test_web_cmd_alert_samples() {
 
 // N plays a test sound (the settings page's buttons send it).
 static void test_web_cmd_sounds() {
-  for (const char *l : {"N", "N td", "N fg", "N goal", "N win", "N stop"}) TEST_ASSERT_TRUE_MESSAGE(allowed(l), l);
+  for (const char *l : {"N", "N td", "N fg", "N goal", "N win", "N stop", "N on", "N vol 60"}) TEST_ASSERT_TRUE_MESSAGE(allowed(l), l);
   TEST_ASSERT_FALSE(allowed("Ntd"));
   TEST_ASSERT_FALSE(allowed("N td\n"));
 }

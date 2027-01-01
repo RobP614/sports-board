@@ -127,7 +127,7 @@ Single keys act immediately; `m`, `a`, `D`, `I`, `N` and `u` start a line that e
 | Key | Action |
 |---|---|
 | `h` | help |
-| `N <type>` | hear a sound now: `td`, `fg`, `goal`, `win`, at the saved volume, also when sounds are off and in quiet hours (not during an update or in safe mode); `N stop` stops it; `N` prints the sound settings, whether the codec answered, the last sound and the lowest free internal heap seen while one played |
+| `N <type>` | hear a sound now: `td`, `fg`, `goal`, `win`, at the saved volume, also when sounds are off and in quiet hours (not during an update or in safe mode); `N stop` stops it; `N on`, `N off` and `N vol <10..100>` save those settings; `N` prints the sound settings, whether the codec answered, the last sound and the lowest free internal heap seen while one played |
 | `s` | status: one line per team on the board, e.g. `nfl.buf pre next=SUN 4:25 PM phase=next`, `nhl.buf in 2ND 8:42 2-1 fresh=12s phase=live` (`(stale)` after 3 min without a fresh block), `ahl.roc (no data)`; then the card on screen (`card=live nhl.buf for 6s of 20s F=nhl.buf mode=live anim=-`), WiFi, the evening scene while `E` runs, safe mode and brightness, and the poll line (polls, last result, http, fails, last good, next poll, mock on/off, uptime, heap) |
 | `S` | soak stats (one screen): uptime, reset reason, safe mode, min free heap, max loop gap, polls / failures, longest poll; then `stack headroom: loop=<n> B relay=<n> B` (the least free stack each task has had since boot) and, in safe mode, the minutes left |
 | `P` / `H` | **dev builds only** (`BB_DEV_TOOLS`): `P` crashes (abort -> panic reset), `H` hangs the loop 40 s to trip the task watchdog. Three crashes within 10 min enter safe mode |

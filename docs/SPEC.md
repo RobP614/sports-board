@@ -744,7 +744,8 @@ board that is updated. Logic in `model/sound_policy.*`, playback in `src/sound.*
 - One at a time: only a win replaces a sound that plays. At least 20 s from one event's sound to the next, except a win.
 - Never during an update (from the start of the download); one that plays then fades out.
 - **Test:** the page's buttons and serial / web `N <td|fg|goal|win>` play at the saved volume, whatever the switch and the
-  quiet hours say, but not during an update or in safe mode. `N stop` stops, `N` prints the state.
+  quiet hours say, but not during an update or in safe mode. `N stop` stops, `N` prints the state,
+  `N on`, `N off` and `N vol <10..100>` save those settings.
 - **Format:** 24 kHz mono IMA ADPCM in the app image (291 KB, `firmware/tools/gen_sounds.py`: 150 Hz high-pass), played at 48 kHz.
 - **Playback** has its own task, so nothing waits for it. I2S, I2C and about 10 KB of internal RAM are taken when a sound
   starts and given back when it ends; with less than 32 KB free (`SOUND_MIN_FREE`) the sound is left out. The amplifier is on
