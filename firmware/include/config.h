@@ -39,9 +39,14 @@ constexpr uint8_t CAL_MIN   = 8;
 constexpr uint8_t CAL_MAX   = BRIGHTNESS_CAP;
 
 // ---- Network / relay (Phase 3) ----
+#ifndef RELAY_BASE   // -DRELAY_BASE=...: bench builds only (an address that does not answer)
 #define RELAY_BASE "https://sports-board-relay.robp614.workers.dev"
+#endif
 // OTA manifest for this build's channel: {version,url,sha256} (SPEC section 4).
 constexpr const char *OTA_MANIFEST_URL = RELAY_BASE "/firmware/" BB_CHANNEL ".json";
+// The same manifest where CI writes it, without the relay: asked when the relay has none (SPEC 7.6, "Backup").
+constexpr const char *OTA_BACKUP_MANIFEST_URL =
+    "https://github.com/RobP614/sports-board/releases/download/channels/" BB_CHANNEL ".json";
 constexpr const char *WIFI_AP_SSID = "SPORTS-BOARD";   // captive-portal AP, open (no password)
 constexpr const char *NTP_SERVER_1 = "pool.ntp.org";
 constexpr const char *NTP_SERVER_2 = "time.nist.gov";
@@ -88,6 +93,11 @@ constexpr uint32_t OTA_RETRY_MS = 10UL * 60 * 1000;   // failed check (network, 
 constexpr uint32_t OTA_VALIDATE_TIMEOUT_MS = 20UL * 60 * 1000;  // new image must validate within 20 min or roll back
 constexpr uint32_t PENDING_VERIFY_BACKOFF_MAX_S = 60;           // while pending verify, /bills retries are at most this far apart
 constexpr int OTA_MAX_ATTEMPTS = 3;               // a version that failed this many installs (rolled back) is skipped
+#ifndef BB_RELAY_GONE_S
+#define BB_RELAY_GONE_S (24UL * 3600)   // -DBB_RELAY_GONE_S=...: bench builds only
+#endif
+constexpr uint32_t OTA_RELAY_GONE_S = BB_RELAY_GONE_S;   // on WiFi this long without one good poll: update without the relay
+constexpr uint32_t OTA_BACKUP_TIMEOUT_MS = 10000;        // GitHub redirects to a CDN host: two connections
 constexpr uint32_t OTA_STALL_MS = 30000;          // download stalls longer than this: give up (keep running)
 // Owner "update now" switch (manifest `now: true`, SPEC section 7.6): checked every 5 min + 0..60 s after a good /board.
 constexpr uint32_t OTA_NOW_INTERVAL_MS = 5UL * 60 * 1000;

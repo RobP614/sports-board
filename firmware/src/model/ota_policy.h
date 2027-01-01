@@ -45,9 +45,26 @@ struct OtaContext {
   GameState state = GameState::None;
   int64_t nextKickoff = 0;       // epoch seconds, 0 = unknown
   int64_t now = 0;               // epoch seconds, 0 = unknown
+  bool relayGone = false;        // RelaySilence::gone(): only matters when lastPollGood is false
   bool force = false;            // serial "u!": skip every guard below (never the version check)
 };
 OtaVerdict otaDecide(const OtaManifest &m, const OtaContext &c);
+
+// How long the relay has not answered, counted once a second while WiFi is up. After OTA_RELAY_GONE_S it counts as gone
+// and otaDecide no longer asks for a good poll, which could never come: the update may be what brings the board a new
+// address. Long enough that an outage does not install an image that then cannot validate. Starts again at each boot.
+class RelaySilence {
+ public:
+  void second(bool wifiUp, bool lastPollGood) {
+    if (lastPollGood) s_ = 0;
+    else if (wifiUp && s_ < UINT32_MAX) s_++;
+  }
+  bool gone() const;
+  uint32_t seconds() const { return s_; }
+
+ private:
+  uint32_t s_ = 0;
+};
 
 // ---- Owner "update now" switch (checked every OTA_NOW_INTERVAL_MS, any time of day) ------------------------
 // Installs at once, ignoring the night window and the game / start-time guards (like "u!"), but only when the

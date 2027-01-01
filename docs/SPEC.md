@@ -829,6 +829,13 @@ Default settings, Eastern time.
 - **OTA:** nightly 03:00 board time + random 0-45 min; manifest from the **new** relay; newer SemVer only, 64-hex sha256, https URL; poll `/v2/board` first and
   update only if it succeeded that cycle (also when the reply has no block for any picked team: the update may be the cure); stream into the other slot while hashing; verify before bootable; progress screen. No update while any game is
   `in` or within 3 h of a start. Per-version install counter in NVS (3 unvalidated installs = skip). Serial `u`, `u!`, `v`.
+- **Backup (relay gone):** when the relay gives no valid manifest (no answer, an error, a rejected one), the nightly check and
+  serial `u` / `u!` ask GitHub for the same file, `releases/download/channels/<channel>.json`, where CI writes it. The
+  image always came from GitHub. An install still needs a good poll first, with one exception: after **24 h on WiFi without
+  one good poll** (`OTA_RELAY_GONE_S`, counted from boot, WiFi outages left out) the relay counts as gone and the nightly
+  check installs a newer version without it, whatever the board last heard about games. The three-strikes limit and the
+  rollback stay, so **the release that moves boards to a new relay must already have the new address built in**: it validates on its
+  first good poll there, else the old image is back after 20 min. The update-now switch never uses the backup.
 - **Update now (owner switch):** besides the nightly window the OTA task fetches the manifest every **5 min + 0-60 s**, only
   after a good `/v2/board` poll (not while a `?mock=` fixture is shown), never while the running image is pending verify and
   never during a download (same task, off the render loop). Without `"now": true` this only logs one line, including the

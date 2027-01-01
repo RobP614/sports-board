@@ -2437,6 +2437,53 @@ static OtaContext idleCtx() {
   return c;
 }
 
+// The relay has been silent for a day (model RelaySilence): its "good poll first" rule must not lock the board out of the
+// update that carries the relay's new address.
+static void test_ota_decide_relay_gone() {
+  const OtaManifest newer = manifestVer("0.2.0");
+  OtaContext c = idleCtx();
+  c.lastPollGood = false;
+  TEST_ASSERT_EQUAL(OtaVerdict::SkipPollFailed, otaDecide(newer, c));   // a short outage: wait
+  c.relayGone = true;
+  TEST_ASSERT_EQUAL(OtaVerdict::Update, otaDecide(newer, c));
+  TEST_ASSERT_EQUAL(OtaVerdict::UpToDate, otaDecide(manifestVer("0.1.1"), c));   // still only a newer version
+  c.failedAttempts = OTA_MAX_ATTEMPTS;
+  TEST_ASSERT_EQUAL(OtaVerdict::SkipTooManyFailures, otaDecide(newer, c));       // still three strikes
+  c.failedAttempts = 0;
+
+  // what the board last heard is a day old: a game that was on then, or no state at all (a restart), blocks nothing
+  c.state = GameState::In;
+  TEST_ASSERT_EQUAL(OtaVerdict::Update, otaDecide(newer, c));
+  c.state = GameState::Pre;
+  c.nextKickoff = c.now + 60;
+  TEST_ASSERT_EQUAL(OtaVerdict::Update, otaDecide(newer, c));
+  c.haveState = false;
+  TEST_ASSERT_EQUAL(OtaVerdict::Update, otaDecide(newer, c));
+
+  // it answered this very poll: back, so every guard counts again
+  c = idleCtx();
+  c.relayGone = true;
+  c.state = GameState::In;
+  TEST_ASSERT_EQUAL(OtaVerdict::SkipInGame, otaDecide(newer, c));
+}
+
+static void test_ota_relay_silence() {
+  RelaySilence s;
+  for (uint32_t i = 0; i + 1 < OTA_RELAY_GONE_S; i++) s.second(true, false);
+  TEST_ASSERT_FALSE(s.gone());
+  s.second(false, false);   // WiFi down: that says nothing about the relay
+  TEST_ASSERT_FALSE(s.gone());
+  s.second(true, false);
+  TEST_ASSERT_TRUE(s.gone());
+  s.second(false, false);   // and a WiFi drop does not forget it
+  TEST_ASSERT_TRUE(s.gone());
+  s.second(true, true);     // one good answer does
+  TEST_ASSERT_FALSE(s.gone());
+  TEST_ASSERT_EQUAL_UINT32(0, s.seconds());
+  s.second(true, false);
+  TEST_ASSERT_EQUAL_UINT32(1, s.seconds());
+}
+
 static void test_ota_decide() {
   const OtaManifest newer = manifestVer("0.2.0");
   OtaContext c = idleCtx();
@@ -8232,6 +8279,8 @@ int main() {
   RUN_TEST(test_semver_is_newer);
   RUN_TEST(test_manifest_validation);
   RUN_TEST(test_ota_decide);
+  RUN_TEST(test_ota_decide_relay_gone);
+  RUN_TEST(test_ota_relay_silence);
   RUN_TEST(test_ota_schedule);
   RUN_TEST(test_ota_schedule_fires_once_per_night);
   RUN_TEST(test_ota_nightly_retry_until_0430);

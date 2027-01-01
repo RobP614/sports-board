@@ -34,6 +34,7 @@ static int jitterS = 0;                 // this boot's random 0..45 min after 03
 static int lastDoneNight = 0;           // YYYYMMDD of the last night whose check completed
 static int64_t lastFailedAttempt = 0;   // epoch of the last failed check tonight (retry gate), 0 = none
 static Due nextNowCheck;                // the next update-now check (every 5 min + jitter)
+static RelaySilence relaySilence;       // this task only (a word read by "v")
 static OtaAttempts nowDlFails;          // RAM only: update-now downloads that failed this boot, per version
 static volatile bool checkRequested = false;
 static volatile bool checkForce = false;
@@ -152,19 +153,19 @@ void otaNoteScreenPresented() { gate.screenPresented(); }
 void otaNoteGoodPoll() { gate.goodPoll(); }
 
 // ---------------------------------------------------------------- manifest + download
-// One HTTPS GET of the manifest from the relay (core CA bundle). Returns the HTTP status or a negative error.
-static int fetchManifest(String &body) {
+// One HTTPS GET of a manifest (core CA bundle). Returns the HTTP status or a negative error.
+static int fetchManifest(const char *url, uint32_t timeoutMs, String &body) {
   WdtBlocking blocking(WDT_SLOT_OTA);   // TLS + HTTP: supervised by the loop task instead of the 30 s feed
   NetworkClientSecure client;
   client.useBuiltinCACertBundle();
-  client.setTimeout(HTTP_TIMEOUT_MS / 1000);
+  client.setTimeout(timeoutMs / 1000);
   HTTPClient http;
-  http.setConnectTimeout(HTTP_TIMEOUT_MS);
-  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.setConnectTimeout(timeoutMs);
+  http.setTimeout(timeoutMs);
   http.setReuse(false);
   http.setUserAgent("SportsBoard/" FW_VERSION);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(client, OTA_MANIFEST_URL)) return -100;
+  if (!http.begin(client, url)) return -100;
   int code = http.GET();
   if (code == HTTP_CODE_OK) {
     if (http.getSize() > 2048) code = -101;
@@ -172,6 +173,20 @@ static int fetchManifest(String &body) {
   }
   http.end();
   return code;
+}
+
+// Fetches and validates one manifest. `why` says what went wrong; `net` = worth asking again tonight.
+static bool readManifest(const char *url, uint32_t timeoutMs, OtaManifest &m, char *why, size_t n, bool &net) {
+  String body;
+  const int code = fetchManifest(url, timeoutMs, body);
+  net = code != HTTP_CODE_OK;
+  if (net) {
+    snprintf(why, n, "HTTP %d (%s)", code, code < 0 ? HTTPClient::errorToString(code).c_str() : "unexpected status");
+    return false;
+  }
+  const ManifestError me = parseOtaManifest(body.c_str(), body.length(), m);
+  if (me != ManifestError::None) snprintf(why, n, "rejected: %s", manifestErrorName(me));
+  return me == ManifestError::None;
 }
 
 enum class DlResult : uint8_t { Ok, NetFail, Rejected };
@@ -317,23 +332,22 @@ static CheckResult runCheck(bool force, bool manual, bool updateNow = false) {
     setResult("no WiFi: cannot check");
     return CheckResult::NetFail;
   }
-  String body;
-  const int code = fetchManifest(body);
-  if (code != HTTP_CODE_OK && updateNow) {   // log only: keep the nightly result for "v"
-    Con.printf("ota: update-now check: manifest HTTP %d (%s) (heap %u, min %u)\n", code,
-               code < 0 ? HTTPClient::errorToString(code).c_str() : "unexpected status", (unsigned)ESP.getFreeHeap(),
-               (unsigned)ESP.getMinFreeHeap());
-    return CheckResult::NetFail;
-  }
-  if (code != HTTP_CODE_OK) {
-    setResult("manifest: HTTP %d (%s)", code, code < 0 ? HTTPClient::errorToString(code).c_str() : "unexpected status");
-    return CheckResult::NetFail;
-  }
   OtaManifest m;
-  const ManifestError me = parseOtaManifest(body.c_str(), body.length(), m);
-  if (me != ManifestError::None) {
-    setResult("manifest rejected: %s", manifestErrorName(me));
-    return CheckResult::Rejected;
+  char why[64];
+  bool net = false;
+  if (!readManifest(OTA_MANIFEST_URL, HTTP_TIMEOUT_MS, m, why, sizeof why, net)) {
+    if (updateNow) {   // log only: keep the nightly result for "v". No backup: this check only follows a good poll.
+      Con.printf("ota: update-now check: manifest %s (heap %u, min %u)\n", why, (unsigned)ESP.getFreeHeap(),
+                 (unsigned)ESP.getMinFreeHeap());
+      return net ? CheckResult::NetFail : CheckResult::Rejected;
+    }
+    Con.printf("ota: relay manifest %s: asking GitHub\n", why);
+    char why2[64];
+    bool net2 = false;
+    if (!readManifest(OTA_BACKUP_MANIFEST_URL, OTA_BACKUP_TIMEOUT_MS, m, why2, sizeof why2, net2)) {
+      setResult("manifest: relay %s; GitHub %s", why, why2);
+      return net || net2 ? CheckResult::NetFail : CheckResult::Rejected;
+    }
   }
   OtaNowContext nc;
   if (updateNow) {
@@ -376,6 +390,7 @@ static CheckResult runCheck(bool force, bool manual, bool updateNow = false) {
   c.currentVersion = FW_VERSION;
   c.failedAttempts = otaAttemptCount(nvsGetAttempts(), m.version);
   relayOtaContext(c, pollGood, clock);
+  c.relayGone = relaySilence.gone();
   c.force = force;
   nc.lastPollGood = pollGood;
   const OtaVerdict v = updateNow ? otaDecideNow(m, nc) : otaDecide(m, c);
@@ -388,7 +403,8 @@ static CheckResult runCheck(bool force, bool manual, bool updateNow = false) {
     return v == OtaVerdict::SkipPollFailed ? CheckResult::NetFail : CheckResult::Skipped;   // poll failed: retry tonight
   }
 
-  setResult("updating %s -> %s%s", FW_VERSION, m.version, force ? " (forced)" : updateNow ? " (owner update-now)" : "");
+  setResult("updating %s -> %s%s", FW_VERSION, m.version,
+            force ? " (forced)" : updateNow ? " (owner update-now)" : !pollGood ? " (relay gone)" : "");
   const DlResult r = downloadAndFlash(m);
   if (r != DlResult::Ok && updateNow) otaAttemptRecord(nowDlFails, m.version);   // 3 strikes: stop until reboot
   if (r == DlResult::Ok) {
@@ -413,6 +429,10 @@ static void otaTask(void *) {
     wdtFeed();
     vTaskDelay(pdMS_TO_TICKS(1000));
     tickRollback();
+    {
+      const RelayStatus rs = relayStatus();
+      relaySilence.second(netConnected(), rs.lastOk || rs.mock);
+    }
     if (checkRequested) {
       const bool force = checkForce;
       checkRequested = false;
@@ -514,6 +534,8 @@ void otaPrintInfo() {
   Con.printf("last check: %s%s\n", res, resMs ? (String(" (") + String((millis() - resMs) / 1000) + " s ago)").c_str() : "");
   Con.printf("schedule: nightly 03:00 %s + %d min (random this boot), last completed night %d, manifest %s\n",
                 boardZone().label, jitterS / 60, lastDoneNight, OTA_MANIFEST_URL);
+  Con.printf("backup manifest %s; relay silent for %u s (gone after %u s)\n", OTA_BACKUP_MANIFEST_URL,
+             (unsigned)relaySilence.seconds(), (unsigned)OTA_RELAY_GONE_S);
   Con.printf("update-now check: next in %d s (every %u min + jitter, after a good /board)%s\n",
              (int)(nextNowCheck.leftMs(millis()) / 1000), (unsigned)(OTA_NOW_INTERVAL_MS / 60000),
              nowDlFails.count ? (String(", failed downloads: ") + nowDlFails.version + " x" + String(nowDlFails.count)).c_str() : "");

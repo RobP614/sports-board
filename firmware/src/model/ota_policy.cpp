@@ -51,10 +51,13 @@ const char *manifestErrorName(ManifestError e) {
   return "?";
 }
 
+bool RelaySilence::gone() const { return s_ >= OTA_RELAY_GONE_S; }
+
 OtaVerdict otaDecide(const OtaManifest &m, const OtaContext &c) {
   if (!semverIsNewer(m.version, c.currentVersion)) return OtaVerdict::UpToDate;
   if (c.force) return OtaVerdict::Update;
   if (c.failedAttempts >= OTA_MAX_ATTEMPTS) return OtaVerdict::SkipTooManyFailures;
+  if (c.relayGone && !c.lastPollGood) return OtaVerdict::Update;   // what it last said about games is a day old
   if (!c.haveState) return OtaVerdict::SkipNoState;
   if (!c.lastPollGood) return OtaVerdict::SkipPollFailed;
   if (c.state == GameState::In) return OtaVerdict::SkipInGame;
