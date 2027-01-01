@@ -42,7 +42,8 @@ void relayEndAlertSamples();
 void relayAlertStatus(char *out, size_t n, int64_t now);   // the `s` line; no ids, no event names
 // Copy of the kept board; false until any block was ever valid (a board without teams: until the time is known). `mock` (optional) says, atomically with the copy,
 // whether it came from a ?mock= fixture (a mock replaces the whole board as is: no merge, never persisted).
-bool relayGetBoard(KeptBoard &out, bool *mock = nullptr);
+// `oldNews` (optional, the same way): the last good poll was the first after LIVE_STALE_MS or longer without one.
+bool relayGetBoard(KeptBoard &out, bool *mock = nullptr, bool *oldNews = nullptr);
 RelayStatus relayStatus();
 // What the updater needs to know about the games (otaBoardContext), without a copy of the board.
 void relayOtaContext(OtaContext &c, bool pollGood, int64_t clock);   // `clock` = epoch seconds, 0 = unknown

@@ -215,3 +215,8 @@ constexpr uint32_t PANEL_HEALTH_MIN_GAP_MS = 60UL * 1000;
 // is done in place instead (no allocation: DMA stop/start, FM6126A init, control bits rebuilt).
 constexpr uint32_t PANEL_REBUILD_MIN_FREE = 48UL * 1024;
 constexpr uint32_t PANEL_REBUILD_MIN_BLOCK = 16UL * 1024;
+
+// ---- Speaker (SPEC 8.9) ----
+// A sound takes about 10 KB of internal RAM while it plays. With less than this free before it starts, it is left out: a
+// poll's TLS handshake needs the rest.
+constexpr uint32_t SOUND_MIN_FREE = 32UL * 1024;

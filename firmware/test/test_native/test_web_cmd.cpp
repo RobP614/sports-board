@@ -2,6 +2,8 @@
 #include <string.h>
 #include <unity.h>
 
+#include <initializer_list>
+
 #include "model/web_cmd.h"
 
 static bool allowed(const char *s) { return webCmdAllowed(s, strlen(s)); }
@@ -84,6 +86,13 @@ static void test_web_cmd_alert_samples() {
   TEST_ASSERT_FALSE(allowed("A 1"));
 }
 
+// N plays a test sound (the settings page's buttons send it).
+static void test_web_cmd_sounds() {
+  for (const char *l : {"N", "N td", "N fg", "N goal", "N win", "N stop"}) TEST_ASSERT_TRUE_MESSAGE(allowed(l), l);
+  TEST_ASSERT_FALSE(allowed("Ntd"));
+  TEST_ASSERT_FALSE(allowed("N td\n"));
+}
+
 // Y unlocks the Amerks: USB only.
 static void test_web_cmd_amerks_unlock_is_usb_only() {
   TEST_ASSERT_FALSE(allowed("Y"));
@@ -92,6 +101,7 @@ static void test_web_cmd_amerks_unlock_is_usb_only() {
 
 void runWebCmdTests() {
   RUN_TEST(test_web_cmd_amerks_unlock_is_usb_only);
+  RUN_TEST(test_web_cmd_sounds);
   RUN_TEST(test_web_cmd_print_settings);
   RUN_TEST(test_web_cmd_alert_samples);
   RUN_TEST(test_web_cmd_panel_restart);

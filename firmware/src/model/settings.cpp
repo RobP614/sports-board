@@ -26,6 +26,7 @@ struct Row {
 };
 
 const char MSG_PCT[] = "Brightness must be a whole number from 10 to 100.";
+const char MSG_VOL[] = "Volume must be a whole number from 10 to 100.";
 const char MSG_TIME[] = "Enter the time as HH:MM, from 00:00 to 23:59.";
 const char MSG_FLAG[] = "This setting can only be on or off.";
 const char MSG_ZONE[] = "Pick a time zone from the list.";
@@ -52,6 +53,10 @@ const Row ROWS[] = {
     {"weather", "show", Type::Flag, 0, 0, nullptr, nullptr, &Settings::weatherShow, nullptr, MSG_FLAG},
     {"sky", "show", Type::Flag, 0, 0, nullptr, nullptr, &Settings::skyShow, nullptr, MSG_FLAG},
     {"alerts", "show", Type::Flag, 0, 0, nullptr, nullptr, &Settings::alertsShow, nullptr, MSG_FLAG},
+    {"sound", "on", Type::Flag, 0, 0, nullptr, nullptr, &Settings::soundOn, nullptr, MSG_FLAG},
+    {"sound", "vol", Type::Percent, 10, 100, &Settings::soundVol, nullptr, nullptr, nullptr, MSG_VOL},
+    {"sound", "quietStart", Type::Minutes, 0, 0, nullptr, &Settings::quietStartMin, nullptr, nullptr, MSG_TIME},
+    {"sound", "quietEnd", Type::Minutes, 0, 0, nullptr, &Settings::quietEndMin, nullptr, nullptr, MSG_TIME},
 };
 
 // A JSON string without embedded NULs, else nullptr.

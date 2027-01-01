@@ -13,6 +13,9 @@ void otaNoteGoodPoll();
 // True while a download/flash is running; `pct` is 0..100. The main loop then shows the UPDATING screen.
 bool otaUpdating(int *pct);
 
+// True from the start of a download (connecting included) until it has failed or the board restarts: no sounds meanwhile.
+bool otaInstalling();
+
 // True while the running image is pending verify (the poller then caps its retry interval at 60 s).
 bool otaPendingVerify();
 

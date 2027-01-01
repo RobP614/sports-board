@@ -30,6 +30,7 @@
 #include "model/phase.h"
 #include "model/relay_url.h"
 #include "model/sky.h"
+#include "model/sound_policy.h"
 #include "model/unfeatured_restart.h"
 #include "model/upgrade.h"
 #include "net.h"
@@ -40,6 +41,7 @@
 #include "render/frame.h"
 #include "render/screens.h"
 #include "settings_store.h"
+#include "sound.h"
 #include "teams.h"
 #include "watchdog.h"
 #include "webctl.h"
@@ -167,6 +169,9 @@ constexpr int PANEL_STRESS_MAX = 500;   // a rebuild takes tens of ms; the task 
 static int pct(uint8_t b) { return (b * 100 + 127) / 255; }
 static unsigned dayLevel() { return pctToLevel(settings().dayPct); }
 
+// Epoch seconds by the real clock (not a mock's or the evening's), 0 = not set yet.
+static int64_t realEpoch() { return netClockPlausible() ? (int64_t)time(nullptr) : 0; }
+
 static const char *teamName(Team t) { return isTeam(t) ? catalog(t).id : "-"; }
 
 static const char *cardKindName(CardKind k) {
@@ -233,6 +238,7 @@ static void printHelp() {
   Con.println("             e.g. m ahl.roc=live_away nhl.chi=live; m <case> = the Bills alone;");
   Con.println("             m list = the cases per league, m live = back to real data");
   Con.println("  a <type>   play an animation now: td | pat | 2pt | fg | safety | int | fumble | take | win");
+  Con.println("  N <type>   hear a sound now: td | fg | goal | win; N stop = stop it; N = the sound settings and state");
   Con.println("  d          toggle demo mode: loop every screen and animation (no network needed)");
   Con.println("  n / p      in demo: next / previous step; in the evening (E): next / previous scene");
   Con.println("  A          sample weather alerts for 3 min, also in a game or a mock (other samples); A again ends them");
@@ -618,20 +624,44 @@ static void panelSelfHeal(bool otaBusy) {
       return;
     }
   }
-  if (panelReinitDue(now, lastPanelRestartMs, player.active(), otaBusy)) {
+  // A playing sound also defers the timer: its buffers would sit in the hole the panel's must go back into.
+  if (panelReinitDue(now, lastPanelRestartMs, player.active() || soundPlaying() != Sound::None, otaBusy)) {
     const PanelRestartResult r = displayRestart();
     lastPanelRestartMs = millis();
     if (!r.ok || !r.rebuilt) printRestart("timer restart", r);   // the normal case stays quiet (counted in S)
   }
 }
 
-static void handleLine(char *line) {   // "m <name>", "a <type>", "u", "u!", "D <name>" or "I <n>"
+// Serial / web `N <type>`: a test, so neither the switch nor quiet hours count.
+static void soundCommand(const char *arg) {
+  if (!*arg) {
+    const Settings &cfg = settings();
+    Con.printf("sound: %s, volume %u%%, quiet %02d:%02d-%02d:%02d%s\n", cfg.soundOn ? "on" : "off", cfg.soundVol,
+               cfg.quietStartMin / 60, cfg.quietStartMin % 60, cfg.quietEndMin / 60, cfg.quietEndMin % 60,
+               soundQuiet(cfg.quietStartMin, cfg.quietEndMin, realEpoch()) ? " (quiet now)" : "");
+    soundPrintHardware();
+  } else if (!strcmp(arg, "stop")) {
+    soundStop();
+  } else if (soundForCommand(arg) == Sound::None) {
+    Con.println("usage: N <td|fg|goal|win> | N stop | N");
+  } else if (healthSafeMode()) {
+    Con.println("safe mode: sounds are off");
+  } else {
+    soundPlay(soundForCommand(arg), "test");
+  }
+}
+
+static void handleLine(char *line) {   // "m <name>", "a <type>", "N <type>", "u", "u!", "D <name>" or "I <n>"
   char *arg = line + 1;
   while (*arg == ' ') arg++;
   char *end = arg + strlen(arg);
   while (end > arg && (end[-1] == ' ' || end[-1] == '\r')) *--end = 0;
   if (line[0] == 'I') {
     stressPanelRestart(arg);
+    return;
+  }
+  if (line[0] == 'N') {
+    soundCommand(arg);
     return;
   }
   if (line[0] == 'u') {
@@ -762,11 +792,11 @@ static void handleChar(char c) {
   }
 }
 
-// The one command entry for serial and the web page: "m …", "a …", "u", "u!", "D …" and "I …" are line commands, any other
+// The one command entry for serial and the web page: "m …", "a …", "N …", "u", "u!", "D …" and "I …" are line commands, any other
 // single character is a key command.
 void runCommand(const char *line) {
   if (!line || !*line) return;
-  if (strchr("mauDI", line[0])) {
+  if (strchr("mauDIN", line[0])) {
     char copy[256];   // handleLine trims in place
     strncpy(copy, line, sizeof copy - 1);
     copy[sizeof copy - 1] = 0;
@@ -786,7 +816,7 @@ static void pollSerial() {
   while (Serial.available()) {
     const char c = (char)Serial.read();
     if (!lineMode) {
-      if (c == 'm' || c == 'a' || c == 'u' || c == 'D' || c == 'I') {
+      if (c == 'm' || c == 'a' || c == 'u' || c == 'D' || c == 'I' || c == 'N') {
         lineMode = true;
         len = 0;
         line[len++] = c;
@@ -894,6 +924,28 @@ static void applyAutoBrightness(uint32_t nowMs, int64_t epoch, bool liveEarly) {
   if (v != currentBrightness()) setBrightnessCapped(v);
 }
 
+// The event queue started an animation: its sound, if it has one and may be heard now.
+static void onEventStart(const EventStart &e) {
+  static SoundPolicy policy;
+  const Settings &cfg = settings();
+  SoundScene s;
+  s.on = cfg.soundOn;
+  s.quietStartMin = cfg.quietStartMin;
+  s.quietEndMin = cfg.quietEndMin;
+  s.now = realEpoch();
+  s.safeMode = healthSafeMode();
+  s.updating = otaInstalling();
+  s.playing = soundPlaying();
+  s.nowMs = millis();   // not the queue's clock, which is the scene's during the evening
+  Sound sound = Sound::None;
+  const SoundSkip skip = policy.decide(e, s, sound);
+  if (skip == SoundSkip::Play) {
+    if (soundPlay(sound, teamName(e.team))) policy.started(s.nowMs);
+  } else if (skip != SoundSkip::Silent && skip != SoundSkip::Off) {
+    Con.printf("sound: %s not played: %s\n", soundName(soundFor(e.anim)), soundSkipText(skip));
+  }
+}
+
 // Event queue log (one line per non-ignored team decision).
 static void logEvent(Team t, const char *type, const char *id, EventDecision d) {
   const char *kind = isLeague(t, League::Nfl) ? billsOf(curBoard->b).eventKind : "";
@@ -947,6 +999,7 @@ static void drawNormal() {
   int64_t now = 0;
   bool mock = false;
   bool have = true;
+  bool oldNews = false;   // the board came after a long silence: its events play without a sound
   const RelayStatus st = relayStatus();
   if (eveningOn) {
     const uint32_t el = realMs - eveningStart;
@@ -956,7 +1009,7 @@ static void drawNormal() {
     mock = true;
     lastOnlineMs = realMs;
   } else {
-    have = relayGetBoard(board, &mock);   // false (board untouched) until any block was ever valid
+    have = relayGetBoard(board, &mock, &oldNews);   // false (board untouched) until any block was ever valid
     if (have) localizeBoard(board.b);      // our own copy: game days and times in the board's zone
     // Entering a mock saves the tracker and director; leaving it ("m live") restores them, so the mock's states and
     // frozen ts never leak into the real view (R7).
@@ -1031,7 +1084,7 @@ static void drawNormal() {
     player.skipAll(kb, mock, ms);
   } else {
     logMock = mock;
-    player.onBoard(kb, featuredMask, ms, mock);
+    player.onBoard(kb, featuredMask, ms, mock, oldNews);
     player.update(featuredMask, ms);
   }
   // A newly finished animation of an unfeatured team: the director goes back to the featured game (8.4), but only
@@ -1091,6 +1144,7 @@ static void drawNormal() {
 // ---------------------------------------------------------------- Arduino
 void setup() {
   Serial.begin(115200);
+  soundBegin();    // the amplifier stays off
   healthBegin();   // classify this boot's reset reason and update the crash record (RTC memory) right away
   wdtBegin();      // 30 s task watchdog; this (loop) task is subscribed, relay/OTA tasks subscribe themselves
   delay(1500);  // give the USB-CDC host a moment to attach so the banner is seen
@@ -1111,6 +1165,7 @@ void setup() {
   picked = TeamList(t, nTeams);
   player.begin(picked);   // loads the last played event id of each team from NVS
   player.setLog(logEvent);
+  player.setOnStart(onEventStart);
   for (Team x : picked) Con.printf("%s: last played event \"%s\"\n", teamName(x), player.lastPlayedId(x));
   netBegin();
   relayBegin(picked);
@@ -1132,6 +1187,7 @@ void loop() {
   netLoop();
   syncTeams();
   syncWeather();
+  soundSetVolume(settings().soundVol);
   int otaPct = 0;
   const bool otaBusy = otaUpdating(&otaPct);
   if (otaBusy) {   // download in progress (own task): show the UPDATING screen

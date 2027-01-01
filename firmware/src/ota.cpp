@@ -39,6 +39,7 @@ static OtaAttempts nowDlFails;          // RAM only: update-now downloads that f
 static volatile bool checkRequested = false;
 static volatile bool checkForce = false;
 static volatile bool updating = false;
+static volatile bool installing = false;
 static volatile int progressPct = 0;
 
 static portMUX_TYPE infoMux = portMUX_INITIALIZER_UNLOCKED;
@@ -405,7 +406,9 @@ static CheckResult runCheck(bool force, bool manual, bool updateNow = false) {
 
   setResult("updating %s -> %s%s", FW_VERSION, m.version,
             force ? " (forced)" : updateNow ? " (owner update-now)" : !pollGood ? " (relay gone)" : "");
+  installing = true;
   const DlResult r = downloadAndFlash(m);
+  if (r != DlResult::Ok) installing = false;   // Ok: the board restarts
   if (r != DlResult::Ok && updateNow) otaAttemptRecord(nowDlFails, m.version);   // 3 strikes: stop until reboot
   if (r == DlResult::Ok) {
     // Count this install BEFORE rebooting into it: if the new image never validates (rollback, crash loop) the
@@ -493,6 +496,8 @@ bool otaUpdating(int *pct) {
   if (pct) *pct = progressPct;
   return updating;
 }
+
+bool otaInstalling() { return installing; }
 
 bool otaPendingVerify() { return gate.pending(); }
 

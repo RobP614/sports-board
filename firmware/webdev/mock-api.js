@@ -1,4 +1,4 @@
-/* A mock board for trying the settings page in a browser. Loaded before app.js; it answers /api/* in memory.
+/* A mock board for trying the settings page in a browser. Loaded before app.js; it answers /api/* and /cmd in memory.
    ?mock=refuse    every settings change is refused (400)
    ?mock=savefail  every settings change and reset fails to save (500)
    ?mock=offline   the board stops answering after 6 s and comes back 20 s later
@@ -52,7 +52,8 @@ function placeOf(p) {
 function defaults() {
   return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
     clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, page: { theme: 'black-orange' },
-    weather: { show: true }, sky: { show: true }, alerts: { show: true }, place: noPlace(), teams: { list: [] } };
+    weather: { show: true }, sky: { show: true }, alerts: { show: true },
+    sound: { on: false, vol: 40, quietStart: '22:00', quietEnd: '08:00' }, place: noPlace(), teams: { list: [] } };
 }
 var settings = defaults();
 settings.teams.list = (STARTS[mode] || ['ahl.roc', 'nfl.buf', 'nhl.buf']).map(function (id) { return { id: id, on: true }; });
@@ -70,6 +71,10 @@ var RULES = {
   'weather.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'sky.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'alerts.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
+  'sound.on': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
+  'sound.vol': [pct, 'Volume must be a whole number from 10 to 100.'],
+  'sound.quietStart': [time, 'Enter the time as HH:MM, from 00:00 to 23:59.'],
+  'sound.quietEnd': [time, 'Enter the time as HH:MM, from 00:00 to 23:59.'],
   'clock.tz': [function (v) { return ZONES.some(function (z) { return z.id === v; }); }, 'Pick a time zone from the list.'],
   'system.name': [function (v) { return typeof v === 'string' && /^[a-z0-9]([a-z0-9-]{0,22}[a-z0-9])?$/.test(v.toLowerCase()); },
     'Use letters, numbers and dashes, up to 24. It cannot start or end with a dash.'],
@@ -207,6 +212,10 @@ function reply(status, body) {
 }
 function handle(method, path, opt) {
   var body = {};
+  if (path === '/cmd') {   // the sound tests; makes no sound here, see mockBoard.log
+    var ok = method === 'POST' && /^c=N%20(td|fg|goal|win)$/.test(opt.body || '');
+    return ok ? reply(204) : reply(400, { error: 'not allowed from the web' });
+  }
   if (method === 'POST') {
     if (!/^application\/json/.test((opt.headers || {})['Content-Type'] || '')) return reply(415, { error: 'Send JSON.' });
     if ((opt.body || '').length > 3000) return reply(413, { error: 'That is too much to save.' });
@@ -253,7 +262,7 @@ function lookUp(url) {
 window.fetch = function (path, opt) {
   if (String(path).indexOf(RELAY + '/v2/place?') === 0) return lookUp(String(path));
   var teams = String(path) === '/teams.json';   // the board serves it at the root; here it is in data/
-  if (!teams && String(path).indexOf('/api/') !== 0) return realFetch(path, opt);
+  if (!teams && String(path).indexOf('/api/') !== 0 && path !== '/cmd') return realFetch(path, opt);
   opt = opt || {};
   var method = opt.method || 'GET';
   return new Promise(function (resolve, reject) {

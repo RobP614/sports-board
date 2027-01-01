@@ -42,6 +42,7 @@ The `native` env compiles only `src/gen`, `src/render` and `src/model`.
 - `python3 firmware/tools/gen_fonts.py`    -> `src/gen/fonts_gen.*` (from `tools/mockups/font_big.py`, `fonts.py`)
 - `python3 tools/catalog/gen_catalog.py`   -> `src/gen/catalog_gen.*` and `data/teams.json` (from `catalog/teams.json`;
   also the relay's table). Needs no Pillow; `--check` fails when one is out of date, and the release workflow runs it
+- `python3 firmware/tools/gen_sounds.py`   -> `src/gen/sounds_gen.*`, `test/gen/sound_cases.h` (from `assets/sounds/`)
 - `python3 firmware/tools/gen_anims.py`    -> `src/gen/anims_gen.*` (from `tools/mockups/render.py`, `hockey.py`) and
   `src/gen/hockey_anims_gen.*` (goal and win of every hockey team in the catalog); rerun after editing `render.py`,
   `hockey.py` or a team's lettering or colors, then rerun `gen_expected.py` and `pio test -e native`
@@ -104,7 +105,7 @@ Good to know:
   (NTP, else the relay's `ts`), not from polls. The durations are `ROTATE_*` in `include/config.h`.
 - Settings page at `http://sports-board.local` (or the board's own name): **My teams** (up to 6 in order of priority,
   each with an on/off switch; add, move, remove with Undo; Rochester is offered only where the board says so), brightness
-  and its times, time zone, board name, update check, reset (which also removes the teams), and a live picture of the
+  and its times, weather, sounds (with buttons to hear them), time zone, board name, update check, reset (which also removes the teams), and a live picture of the
   panel. The team names come from `/teams.json`. The API, storage and the upgrade are in SPEC section 9. The source is
   `data/`, gzipped into the firmware at every build (`tools/gen_webassets.py`).
 - A short press of **BOOT** shows the board's address for 20 s (press again to close); the first join of a WiFi network
@@ -121,11 +122,12 @@ No board needed. From `firmware/`: `python3 -m http.server 8000 --bind 127.0.0.1
 live copy of the console. `W`, `Y`, `P`, `H` and `J` are USB only.
 
 ## Serial commands (115200)
-Single keys act immediately; `m`, `a`, `D` and `u` start a line that ends with Enter. Every card change prints `[<s>s] card <kind> <team> <dwell>s (<live|idle>, F=<team>)`.
+Single keys act immediately; `m`, `a`, `D`, `I`, `N` and `u` start a line that ends with Enter. Every card change prints `[<s>s] card <kind> <team> <dwell>s (<live|idle>, F=<team>)`.
 
 | Key | Action |
 |---|---|
 | `h` | help |
+| `N <type>` | hear a sound now: `td`, `fg`, `goal`, `win`, at the saved volume, also when sounds are off and in quiet hours (not during an update or in safe mode); `N stop` stops it; `N` prints the sound settings, whether the codec answered, the last sound and the lowest free internal heap seen while one played |
 | `s` | status: one line per team on the board, e.g. `nfl.buf pre next=SUN 4:25 PM phase=next`, `nhl.buf in 2ND 8:42 2-1 fresh=12s phase=live` (`(stale)` after 3 min without a fresh block), `ahl.roc (no data)`; then the card on screen (`card=live nhl.buf for 6s of 20s F=nhl.buf mode=live anim=-`), WiFi, the evening scene while `E` runs, safe mode and brightness, and the poll line (polls, last result, http, fails, last good, next poll, mock on/off, uptime, heap) |
 | `S` | soak stats (one screen): uptime, reset reason, safe mode, min free heap, max loop gap, polls / failures, longest poll; then `stack headroom: loop=<n> B relay=<n> B` (the least free stack each task has had since boot) and, in safe mode, the minutes left |
 | `P` / `H` | **dev builds only** (`BB_DEV_TOOLS`): `P` crashes (abort -> panic reset), `H` hangs the loop 40 s to trip the task watchdog. Three crashes within 10 min enter safe mode |
@@ -211,12 +213,13 @@ Do not raise it without measuring.
 4. Rebuild and flash.
 
 ## Layout
-- `include/pins.h` - HUB75 pin map and its source (Waveshare demo, with commit SHA)
+- `include/pins.h` - HUB75 and speaker pin map and its source (Waveshare demo, with commit SHA)
 - `include/colors.h` - SPEC section 6 colors
 - `data/` - the settings page (HTML, CSS, JavaScript); `webdev/` - mock board for trying it in a browser
 - `include/config.h` - brightness cap, orientation, relay URL, WiFi/NTP/poll and OTA constants (the version comes from `tools/version.py`)
 - `partitions_32mb.csv` - 32 MB flash table: nvs, otadata, two 8 MB OTA slots, coredump, ~15.9 MB `storage`
 - `tools/version.py` - PlatformIO pre-script: `-DFW_VERSION` from env `BB_VERSION` (default `LOCAL_VERSION`), `-DBB_FAIL_VALIDATION=1` from env `BB_FAIL_VALIDATION=1`
+- `tools/gen_sounds.py` - `assets/sounds/*.wav` into `src/gen/sounds_gen.*` (ADPCM) and `test/gen/sound_cases.h`; committed, run by hand
 - `tools/gen_webassets.py` - embeds `data/` into `src/gen/webassets_gen.*` (gitignored; run before every build and native test)
 - `src/gen/` - GENERATED fonts and animations (see "Generated files")
 - `src/render/` - portable renderer (no Arduino headers): `Frame`, text helpers, screens, animation decoder (`anim.*`)
@@ -227,6 +230,7 @@ Do not raise it without measuring.
 - `src/model/` - relay contract parser (`BillsState`, ArduinoJson), `board_v2.*`, `board_merge.*`, `same_game.*` (the picked teams' blocks), `relay_url.*` (`/v2/board` and mock URLs), quarter/down-line text helpers, `localtime.*` (the US time zones and pure local time / DST conversion), `settings.*` and `settings_api.*` (the settings document and `/api`), `boot_button.*`, `address_timer.h`, `event_player.*` (which event animation plays, queueing, timeline, persisted-id logic; storage is injected) and `demo.*` (demo steps + sample data)
 - `src/display.*` - HUB75 panel wrapper (double-buffered; `displayPresent(Frame)`)
 - `src/settings_store.*` - settings in NVS and brightness preview; `src/webctl.*` - web server: settings page, `/api`, `/dev`
+- `src/sound.*` - speaker: codec, amplifier, I2S and the playback task; `src/model/sound_policy.*`, `sound_stream.*` - which sound plays and when, ADPCM decoder (host-tested)
 - `src/net.*` - WiFiManager portal, BOOT button, NTP; `src/relay.*` - background poller task
 - `src/main.cpp` - screen selection loop, animation playback (millis() timeline, double-buffered present), NVS id store, demo loop, serial commands
 - `src/mockview.cpp` - Phase 0 mock viewer (the `mockview` env only)

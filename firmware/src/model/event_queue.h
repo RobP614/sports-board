@@ -71,6 +71,17 @@ constexpr uint32_t SCORE_ID_LOST_MS = 60000;
 // After a change of source with a lower score, how long the new source may be behind the old one.
 constexpr uint32_t SOURCE_LAG_MS = 120000;
 
+// An event's animation starts (EventQueue::setOnStart). A PAT / 2PT with its touchdown first is one event, with the
+// touchdown as `anim`.
+struct EventStart {
+  Team team = Team::None;
+  AnimId anim = AnimId::None;
+  const char *id = "";     // valid during the call; "" for a direct one
+  bool mock = false;
+  bool direct = false;     // playDirect: serial `a <type>` or the demo
+  bool oldNews = false;    // it came with a board given as old news (onBoard), however long it waited since
+};
+
 // Decides, block by block, whether a hockey goal with a new id is really new. The score and the goal id do not always
 // change together: the AHL's come from two documents (clock and summary), and the NHL's one document has shown the score a
 // minute before the goal (2026-12-29). So the rules hold when either lags the other. Ids have no order: never compare them.
@@ -114,6 +125,7 @@ struct TakenBack {
 class EventQueue {
  public:
   typedef void (*LogFn)(Team t, const char *type, const char *id, EventDecision d);
+  typedef void (*StartFn)(const EventStart &e);
 
   explicit EventQueue(TeamEventIdStore *store = nullptr) : store_(store) {}
 
@@ -127,7 +139,8 @@ class EventQueue {
 
   // Feeds every team's block. teamBit(team) in `featuredMask` = that team is featured (read when an event starts). `mock` = the board is a `m <name>` fixture (plays, never persisted, never primes). Returns the
   // strongest decision (Started > Queued > Recorded > Ignored); every non-Ignored team decision goes to the log.
-  EventDecision onBoard(const KeptBoard &k, uint64_t featuredMask, uint32_t nowMs, bool mock);
+  // `oldNews` only marks the events that come with this board (EventStart); it decides nothing here.
+  EventDecision onBoard(const KeptBoard &k, uint64_t featuredMask, uint32_t nowMs, bool mock, bool oldNews = false);
   // Safe mode: records every team's event without playing (persisted for real data), stops and clears the queue.
   void skipAll(const KeptBoard &k, bool mock, uint32_t nowMs = 0);
   // Serial `a <type>` / demo: start now, replacing anything playing; never persisted, no dedupe, drops the queue.
@@ -153,6 +166,7 @@ class EventQueue {
   bool holdActive(uint32_t nowMs, Team &t) const;
 
   void setLog(LogFn fn) { log_ = fn; }
+  void setOnStart(StartFn fn) { onStart_ = fn; }   // called inside onBoard / update / playDirect: must not call the queue
 
  private:
   struct Pending {
@@ -160,6 +174,7 @@ class EventQueue {
     AnimId anim;
     bool mock;
     bool tdFirst;   // PAT / 2PT whose TD was never seen: play the touchdown first
+    bool oldNews;
     int score;      // hockey: our score when the event came
     char id[EVENT_ID_LEN];
   };
@@ -196,7 +211,7 @@ class EventQueue {
   };
 
   EventDecision feedTeam(const TeamBlock &b, const TeamEvent &e, bool shared, uint64_t featuredMask, uint32_t nowMs,
-                         bool mock, bool anyLive);
+                         bool mock, bool anyLive, bool oldNews);
   Known &known(Team t);   // adds the team, with its persisted id
   bool noteRealBlock(Known &k, const TeamBlock &b, const TeamEvent &e, uint32_t nowMs, bool &takenBack);
   bool handled(Team t, const char *id, bool mock) const;
@@ -205,12 +220,14 @@ class EventQueue {
   void oweWaiting(Known &k, Team t, int score, uint32_t nowMs);   // the team's waiting goal, if it is above `score`
   void startNext(uint64_t featuredMask, uint32_t nowMs);
   void startPending(const Pending &p, uint64_t featuredMask, uint32_t nowMs);
+  void tellStart(Team t, const char *id, bool mock, bool direct, bool oldNews);
   void startAnim(AnimId id, Team t, bool featured, uint32_t nowMs, uint16_t tailMs);
   uint32_t tailOnlyMs(const Anim &a) const;
   uint32_t totalMs(const Anim &a) const;
 
   TeamEventIdStore *store_;
   LogFn log_ = nullptr;
+  StartFn onStart_ = nullptr;
   TeamMap<Known> known_;
   TeamMap<MockId> mock_;   // last mock id per team (memory only)
 

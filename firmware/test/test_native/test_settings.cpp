@@ -14,7 +14,8 @@
 static const char DEFAULT_DOC[] =
     "{\"v\":1,\"brightness\":{\"day\":90,\"night\":33,\"dayStart\":\"07:00\",\"nightStart\":\"22:00\",\"stayBright\":true},"
     "\"clock\":{\"tz\":\"America/New_York\"},\"system\":{\"name\":\"sports-board\"},\"page\":{\"theme\":\"black-orange\"},"
-    "\"weather\":{\"show\":true},\"sky\":{\"show\":true},\"alerts\":{\"show\":true},\"place\":{\"zip\":\"\",\"name\":\"\",\"lat\":0,\"lon\":0},"
+    "\"weather\":{\"show\":true},\"sky\":{\"show\":true},\"alerts\":{\"show\":true},"
+    "\"sound\":{\"on\":false,\"vol\":40,\"quietStart\":\"22:00\",\"quietEnd\":\"08:00\"},\"place\":{\"zip\":\"\",\"name\":\"\",\"lat\":0,\"lon\":0},"
     "\"teams\":{\"list\":[]}}";
 
 static bool load(SettingsDoc &d, const char *j) { return d.load(j, strlen(j)); }

@@ -130,6 +130,7 @@ static void test_upgrade_of_the_old_board() {
   assertList(b.running, "running");
   // the rest of the document is as it was
   const std::string added = ",\"page\":{\"theme\":\"black-orange\"},\"weather\":{\"show\":true},\"sky\":{\"show\":true},\"alerts\":{\"show\":true},"
+                            "\"sound\":{\"on\":false,\"vol\":40,\"quietStart\":\"22:00\",\"quietEnd\":\"08:00\"},"
                             "\"place\":{\"zip\":\"\",\"name\":\"\",\"lat\":0,\"lon\":0},";
   TEST_ASSERT_EQUAL_STRING((before.substr(0, before.size() - 1) + added + UPGRADED + "}").c_str(), n.doc.c_str());
   TEST_ASSERT_EQUAL_STRING(textOf(b.running).c_str(), n.doc.c_str());

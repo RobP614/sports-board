@@ -4,7 +4,7 @@
 #include <strings.h>
 
 static const char SINGLE_KEYS[] = "sSvrEdnptw+-cCxhikKA";   // handleChar commands the page may send
-static const char LINE_CMDS[] = "mauDI";                 // handleLine commands
+static const char LINE_CMDS[] = "mauDIN";                 // handleLine commands
 
 bool webCmdAllowed(const char *line, size_t len) {
   if (!line || len == 0 || len > WEB_CMD_MAX) return false;

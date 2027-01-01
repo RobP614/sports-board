@@ -5,6 +5,7 @@
 //   {"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},
 //    "clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},
 //    "page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"alerts":{"show":true},
+//    "sound":{"on":false,"vol":40,"quietStart":"22:00","quietEnd":"08:00"},
 //    "place":{"zip":"10001","name":"New York, NY","lat":40.71,"lon":-74.01},"teams":{"list":[{"id":"nhl.chi","on":true}]}}
 //
 // "place" (the ZIP code of the weather, sun and moon) changes only as a whole, all four keys at once; zip "" = none.
@@ -40,6 +41,9 @@ struct Settings {
   bool weatherShow = true;                             // weather.show: the weather cards between games
   bool skyShow = true;                                 // sky.show: the sun and moon card between games
   bool alertsShow = true;                              // alerts.show: National Weather Service alerts
+  bool soundOn = false;                                // off until the owner asks: it needs a speaker on the board
+  uint8_t soundVol = 40;                               // 10..100
+  uint16_t quietStartMin = 1320, quietEndMin = 480;    // no sounds in between; not the brightness schedule
   Place place;
   TeamPick teams[MAX_TEAMS];                           // the saved list's teams this version knows, in its order
   uint8_t teamCount = 0;

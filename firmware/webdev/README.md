@@ -5,7 +5,7 @@ From the `firmware` folder:
     python3 -m http.server 8000 --bind 127.0.0.1
 
 Then open <http://127.0.0.1:8000/webdev/>. It loads the real page from `data/` with a mock board (`mock-api.js`)
-answering `/api/`. Changes live in memory and are gone after a reload.
+answering `/api/` and the sound test buttons (`/cmd`, silent here; `mockBoard.log` shows them). Changes live in memory and are gone after a reload.
 
 | Address ends with | What the mock does |
 |---|---|

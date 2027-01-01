@@ -53,6 +53,8 @@ input[type=range]{flex:1;min-width:0;height:52px;accent-color:var(--fill);margin
 .btn{min-height:54px;padding:10px 18px;border-radius:12px;border:2px solid var(--btn);background:transparent;color:var(--btn);font:inherit;font-weight:700;cursor:pointer}
 .btn.wide{width:100%}
 .btn.use{margin-top:8px}
+.hear{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.hear .btn{padding:10px 8px}
 .now{margin:0 2px 8px;font-size:19px;font-weight:700}
 .btn.danger{border-color:var(--red);color:var(--red)}
 .btn.solid{background:var(--red);color:#111}

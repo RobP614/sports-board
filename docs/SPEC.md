@@ -39,6 +39,9 @@ Same as the Bills board; Rob has the parts.
   `waveshareteam/ESP32-S3-RGB-Matrix`, commit `6e92fbe4f982d078150fa901fcc48e3f19b59313`,
   `example/arduino_v3.3.7/01_SimpleTestShapes/platforms/esp32s3/esp32s3-default-pins.hpp`; FM6126A driver, E = GPIO 9,
   clkphase false). Keep that citation in the new `pins.h`.
+- Speaker (optional, plugged into the controller): ES8311 codec (I2C SDA 47, SCL 48; I2S BCLK 43, LRCK 38, DOUT 21, MCLK 12)
+  and NS4150B amplifier (enable GPIO 11, active high, pulled down), from the same repo's `09_Music_Player`. GPIO 43 is also
+  UART0 TX after a reset: the firmware disconnects UART0 from it at boot (the console is USB).
 - One unit: Rob's new controller + panel (not the Bills dev board). It runs the `beta` channel through build and soak,
   then is rebuilt for `stable` at the end of phase 6 (Rob, 2026-12-05).
 
@@ -722,6 +725,31 @@ Default settings, Eastern time.
 | 10:00 PM | dims to 30 |
 | 6:00 AM | finals drop; Bills GAME DAY from 8:00 AM |
 
+### 8.9 Sounds
+Four short crowd and horn recordings (`assets/sounds/`) on a speaker plugged into the board. **Off by default**, also on a
+board that is updated. Logic in `model/sound_policy.*`, playback in `src/sound.*`.
+
+| Setting | Default | Range |
+|---|---|---|
+| `sound.on` | off | on / off |
+| `sound.vol` | 40 | 10-100; follows perceived loudness (half = -10 dB), 100 does not clip |
+| `sound.quietStart` / `sound.quietEnd` | `22:00` / `08:00` | `HH:MM`, board time; may wrap midnight; equal = never quiet |
+
+- **What plays**, when the animation starts: touchdown, field goal, hockey goal, and one win sound for every team. Nothing for
+  an extra point, 2-point try, safety, takeaway, game start or weather alert. A touchdown that plays only because its PAT
+  was seen (8.4) gets the touchdown sound once.
+- **Silent:** mocks, demo, evening, serial `a`, safe mode, recorded events, WIN replays (`-final-r1` / `-r2`), and events that came
+  with the first good reply after 3 min (`LIVE_STALE_MS`) or longer without one: old news, also when they wait in the queue.
+- **Quiet hours** are not the brightness schedule: a board that dims at 7 PM can still be heard at 9. Unknown clock = quiet.
+- One at a time: only a win replaces a sound that plays. At least 20 s from one event's sound to the next, except a win.
+- Never during an update (from the start of the download); one that plays then fades out.
+- **Test:** the page's buttons and serial / web `N <td|fg|goal|win>` play at the saved volume, whatever the switch and the
+  quiet hours say, but not during an update or in safe mode. `N stop` stops, `N` prints the state.
+- **Format:** 24 kHz mono IMA ADPCM in the app image (291 KB, `firmware/tools/gen_sounds.py`: 150 Hz high-pass), played at 48 kHz.
+- **Playback** has its own task, so nothing waits for it. I2S, I2C and about 10 KB of internal RAM are taken when a sound
+  starts and given back when it ends; with less than 32 KB free (`SOUND_MIN_FREE`) the sound is left out. The amplifier is on
+  only between, and I2S already sends silence when it goes on. A failure is logged once and changes nothing else.
+
 ## 9. Firmware behavior (carried over from Bills SPEC §7)
 - **Library:** ESP32-HUB75-MatrixPanel-DMA, double-buffered.
 - **WiFi:** WiFiManager captive portal, SSID **`SPORTS-BOARD`**, shows `sys_wifi`. Hold BOOT 5 s = clear WiFi + reboot to portal.
@@ -735,7 +763,7 @@ Default settings, Eastern time.
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"alerts":{"show":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"alerts":{"show":true},"sound":{"on":false,"vol":40,"quietStart":"22:00","quietEnd":"08:00"},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
   defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
   change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the
@@ -815,7 +843,8 @@ Default settings, Eastern time.
   `Remove`, the switches `Weather`, `Sun and moon` and `Weather alerts` (off limits without a ZIP: `Enter your ZIP code first.`;
   the last says only warnings show during a game, and that it does not replace phone alerts or a weather radio) and the linked credits `Weather data by Open-Meteo.com`
   and `Alerts: NOAA National Weather Service`. The page looks the ZIP up at the relay (`GET <relay>/v2/place?zip=`) and saves the whole
-  place in one change; an answer that arrives after the box was edited is dropped. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
+  place in one change; an answer that arrives after the box was edited is dropped. **Sound** (after Weather and sky): the switch `Sounds`, `Volume`, buttons
+  to hear each sound now (they send `N ...` to `/cmd`), `Quiet from` / `Quiet until`. Source `firmware/data/`, gzipped into the app image at build (OTA updates it too). Dragging a brightness
   slider holds the panel at that level for 5 s after the last step (not in demo or calibration, or after `+`/`-`).
 - **Settings API** (`model/settings_api.h`):
 
@@ -867,7 +896,7 @@ Default settings, Eastern time.
 - **OTA log:** release CI live 2026-12-06 (`v0.2.0-beta.1`, beta only; dev board was on `0.1.1`). Board version is visible without USB: `/board` requests carry `User-Agent: SportsBoard/<version>` (read it in `wrangler tail`, never IPs).
   - 2026-12-06 night 1: dev board installed `0.3.0-beta.1` over WiFi at ~03:14 ET (from `0.1.2`), rebooted into app1, OTA state VALID, no failed attempts. No USB attached.
 - **Web control:** `http://<name>.local/dev` (LAN only, not linked from the settings page), same commands as serial except
-  `W`/`Y`/`P`/`H`/`J`; console output mirrored (8 KB). A command sent by a browser is taken only from the board's own page (`Origin` = `Host`, else 403), so another
+  `W`/`Y`/`P`/`H`/`J`; console output mirrored (8 KB). The settings page's sound buttons use the same `POST /cmd`. A command sent by a browser is taken only from the board's own page (`Origin` = `Host`, else 403), so another
   website cannot send one. On a Mac, `curl` to `.local` can stall 5 s on IPv6 lookup: use `curl -4` or a browser.
 - **Partitions:** as Bills `partitions_32mb.csv` (nvs/otadata offsets kept, two 8 MB OTA slots, coredump).
 - **Watchdog:** 30 s task WDT over loop, poll and OTA tasks; long blocking calls leave the WDT and are supervised (abort after 75 s).
@@ -877,7 +906,7 @@ Default settings, Eastern time.
   registers, or the LCD_CAM/GDMA output path). Every 5 minutes (`PANEL_REINIT_MS`) the display is fully restarted: the
   panel object is torn down (frame buffers, DMA descriptors and GDMA channel freed, LCD_CAM clock-gated) and rebuilt
   (FM6126A init, LCD_CAM + GDMA setup), then the current frame is redrawn; dark for well under 100 ms. It is deferred while a
-  celebration animation plays and never runs during an OTA download/flash write. A register health check every second
+  celebration animation or a sound plays and never runs during an OTA download/flash write. A register health check every second
   (LCD_CAM clocked and transmitting, every HUB75 pin still routed to its LCD signal) restarts at once after 2 failures in
   a row (at most once a minute). If internal DMA memory is low the restart is done in place, without allocating.
   Serial `i` restarts now, `I <n>` runs n back to back and prints the free heap before/after, `k` runs the health check. The same rules as the Bills Board (2026-12-24); every

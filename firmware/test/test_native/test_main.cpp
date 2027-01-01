@@ -60,6 +60,7 @@ void runLongUptimeTests();   // test_long_uptime.cpp
 void runWeatherTests();   // test_weather.cpp
 void runSkyTests();   // test_sky.cpp
 void runAlertTests();   // test_alerts.cpp
+void runSoundTests();   // test_sound.cpp
 
 void setUp() {}
 void tearDown() {}
@@ -8674,5 +8675,6 @@ int main() {
   runWeatherTests();
   runSkyTests();
   runAlertTests();
+  runSoundTests();
   return UNITY_END();
 }

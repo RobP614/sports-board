@@ -12,12 +12,18 @@ function setReach(ok, now) {
   fails = ok ? 0 : (now ? 2 : fails + 1);
   $('offline').hidden = fails < 2;
   holdButtons();
+  hearButtons();
   if (ok && was) refresh();
 }
-// Resolves {ok, status, data}; rejects when the board does not answer. Every POST sends JSON, as the board requires.
+// Resolves {ok, status, data}; rejects when the board does not answer. A POST sends JSON, as the board's /api requires;
+// a text body goes out as a form (only /cmd takes one).
 function api(method, path, body, raw) {
   var opt = { method: method, cache: 'no-store' }, timer;
-  if (method === 'POST') { opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(body || {}); }
+  if (method === 'POST') {
+    var form = typeof body === 'string';
+    opt.headers = { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' };
+    opt.body = form ? body : JSON.stringify(body || {});
+  }
   if (window.AbortController) {
     var ac = new AbortController();
     opt.signal = ac.signal;
@@ -42,7 +48,8 @@ var S = { settings: null, status: null, timeOffset: 0 };
 var FIELDS = {
   'brightness.day': 'day', 'brightness.night': 'night', 'brightness.dayStart': 'dayStart',
   'brightness.nightStart': 'nightStart', 'brightness.stayBright': 'stayBright', 'clock.tz': 'tz', 'system.name': 'name',
-  'page.theme': 'theme', 'place': 'zip', 'weather.show': 'weatherShow', 'sky.show': 'skyShow', 'alerts.show': 'alertsShow'
+  'page.theme': 'theme', 'place': 'zip', 'weather.show': 'weatherShow', 'sky.show': 'skyShow', 'alerts.show': 'alertsShow',
+  'sound.on': 'soundOn', 'sound.vol': 'vol', 'sound.quietStart': 'quietStart', 'sound.quietEnd': 'quietEnd'
 };
 var editing = {}, pending = {};   // a control being changed or saved is not overwritten by a refresh
 
@@ -74,6 +81,7 @@ function render() {
     show(key, read(S.settings, key));
   });
   $('reset').disabled = false;
+  hearButtons();
   showSky();
   showTime();
   showBrightness();
@@ -251,7 +259,7 @@ function save(key, value) {
   });
 }
 
-/* sliders: preview on the board while dragging, save on release */
+/* sliders: save on release; the brightness ones preview on the board while dragging */
 var previewAt = 0, previewTimer = null, previewBusy = false, previewPct = 0;
 function preview(pct) {
   previewPct = pct;
@@ -265,13 +273,13 @@ function sendPreview() {
   previewAt = Date.now();
   api('POST', '/api/brightness-preview', { pct: previewPct }).then(function () { previewBusy = false; }, function () { previewBusy = false; });
 }
-function slider(key) {
+function slider(key, whileDragging) {
   var el = $(FIELDS[key]);
   el.addEventListener('input', function () {
     editing[key] = true;
     say(key, '');
     showPct(el);
-    preview(Number(el.value));
+    if (whileDragging) whileDragging(Number(el.value));
   });
   el.addEventListener('change', function () { save(key, Number(el.value)); });
   // A drag that ends where it began fires no change event.
@@ -279,11 +287,12 @@ function slider(key) {
     el.addEventListener(ev, function () { setTimeout(function () { editing[key] = false; render(); }, 50); });
   });
 }
-slider('brightness.day');
-slider('brightness.night');
+slider('brightness.day', preview);
+slider('brightness.night', preview);
+slider('sound.vol');
 
 /* times: phones and keyboards report every step, so wait for a short pause */
-['brightness.dayStart', 'brightness.nightStart'].forEach(function (key) {
+['brightness.dayStart', 'brightness.nightStart', 'sound.quietStart', 'sound.quietEnd'].forEach(function (key) {
   var el = $(FIELDS[key]), timer;
   function flush() {
     clearTimeout(timer);
@@ -383,6 +392,27 @@ $('zipRemove').addEventListener('click', function () {
 $('weatherShow').addEventListener('change', function () { save('weather.show', this.checked); });
 $('skyShow').addEventListener('change', function () { save('sky.show', this.checked); });
 $('alertsShow').addEventListener('change', function () { save('alerts.show', this.checked); });
+
+/* ---------- sound ---------- */
+$('soundOn').addEventListener('change', function () { save('sound.on', this.checked); });
+var hearList = [].slice.call($('hear').querySelectorAll('button'));
+function hearButtons() {
+  var st = S.status, off = fails >= 2 || !S.settings || !st || st.updating || st.safeMode;
+  hearList.forEach(function (b) { b.disabled = !!off; });
+}
+hearList.forEach(function (b) {
+  b.addEventListener('click', function () {
+    // Behind a volume change that is still being saved, so it plays at the volume on the page.
+    queued(function () { return api('POST', '/cmd', 'c=' + encodeURIComponent('N ' + b.getAttribute('data-sound'))); }).then(function (r) {
+      setReach(true);
+      if (r.ok) note('hearMsg', 'Playing on the board. If you hear nothing, check that the speaker is plugged in and turn up the volume.', 'ok');
+      else note('hearMsg', 'The board could not play that.', 'err');
+    }, function () {
+      note('hearMsg', 'The board did not answer.', 'err');
+      setReach(false, true);
+    });
+  });
+});
 
 /* ---------- my teams ---------- */
 var MAX_TEAMS = 6;
@@ -752,6 +782,7 @@ function showStatus(st) {
   $('notice').textContent = msg;
   $('notice').hidden = !msg;
   if (!updateCooling) $('update').disabled = !!st.updating;
+  hearButtons();
   showBrightness();
 }
 // Status first (it carries the time zone list), then the settings, which another phone may have changed. Both are

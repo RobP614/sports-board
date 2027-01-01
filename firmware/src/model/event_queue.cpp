@@ -247,6 +247,10 @@ void EventQueue::startAnim(AnimId id, Team t, bool featured, uint32_t nowMs, uin
   tailMs_ = tailMs;
 }
 
+void EventQueue::tellStart(Team t, const char *id, bool mock, bool direct, bool oldNews) {
+  if (onStart_) onStart_({t, anim_, id, mock, direct, oldNews});
+}
+
 // Starts a waiting / new event. The tail is decided here, from the featured mask at start time (8.4).
 void EventQueue::startPending(const Pending &p, uint64_t featuredMask, uint32_t nowMs) {
   if (p.mock) {
@@ -266,13 +270,14 @@ void EventQueue::startPending(const Pending &p, uint64_t featuredMask, uint32_t 
     next_ = p.anim;
     nextTail_ = tail;
     startAnim(AnimId::Touchdown, p.team, featured, nowMs, 0);
-    return;
+  } else {
+    startAnim(p.anim, p.team, featured, nowMs, tail);
   }
-  startAnim(p.anim, p.team, featured, nowMs, tail);
+  tellStart(p.team, p.id, p.mock, false, p.oldNews);
 }
 
 EventDecision EventQueue::feedTeam(const TeamBlock &b, const TeamEvent &e, bool shared, uint64_t featuredMask,
-                                   uint32_t nowMs, bool mock, bool anyLive) {
+                                   uint32_t nowMs, bool mock, bool anyLive, bool oldNews) {
   const Team t = b.team;
   bool recordOnly = e.noPlay || shared;
   if (anyLive && isWinReplayId(e.id)) recordOnly = true;   // 8.4: a WIN replay never interrupts a live game
@@ -314,6 +319,7 @@ EventDecision EventQueue::feedTeam(const TeamBlock &b, const TeamEvent &e, bool 
   p.anim = e.anim;
   p.mock = mock;
   p.tdFirst = tdFirst;   // a waiting TD replaced by its own PAT: still played first
+  p.oldNews = oldNews || (slot && tdFirst && slot->oldNews && eq(slot->id, td));   // that TD is as old as it was
   p.score = e.score;
   copyId(p.id, sizeof p.id, id);
   if (!mock) {   // it pays what the team was owed; the owed goal itself is no goal any more when it shows up later
@@ -333,7 +339,8 @@ EventDecision EventQueue::feedTeam(const TeamBlock &b, const TeamEvent &e, bool 
   return EventDecision::Started;
 }
 
-EventDecision EventQueue::onBoard(const KeptBoard &k, uint64_t featuredMask, uint32_t nowMs, bool mock) {
+EventDecision EventQueue::onBoard(const KeptBoard &k, uint64_t featuredMask, uint32_t nowMs, bool mock,
+                                  bool oldNews) {
   const TeamList l = k.b.list();
   if (mock) mock_.keepOnly(l.t, l.n);
   else keepOnly(l.t, l.n);
@@ -344,7 +351,8 @@ EventDecision EventQueue::onBoard(const KeptBoard &k, uint64_t featuredMask, uin
     const TeamBlock &b = k.b.blocks[i];
     if (!hasNews(b, mock)) continue;   // does not prime either
     const TeamEvent e = teamEvent(b);
-    const EventDecision d = feedTeam(b, e, sharedGames(k.b, i).current, featuredMask, nowMs, mock, anyLive);
+    const EventDecision d = feedTeam(b, e, sharedGames(k.b, i).current, featuredMask, nowMs, mock, anyLive,
+                                     oldNews);
     if (d != EventDecision::Ignored && log_) log_(b.team, e.type, e.id, d);
     if (strength(d) > strength(best)) best = d;
   }
@@ -373,6 +381,7 @@ void EventQueue::playDirect(AnimId id, uint32_t nowMs, uint16_t tailMs, Team t) 
   next_ = AnimId::None;
   startAnim(id, t, true, nowMs, tailMs);
   direct_ = true;
+  tellStart(t, "", false, true, false);
 }
 
 void EventQueue::stop() {

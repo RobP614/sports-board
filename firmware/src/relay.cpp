@@ -13,11 +13,14 @@
 #include "model/ota_policy.h"
 #include "model/mock_query.h"
 #include "model/relay_url.h"
+#include "model/sound_policy.h"
 #include "ota.h"
 #include "watchdog.h"
 
 static SemaphoreHandle_t mtx = nullptr;
 static KeptBoard latest;            // guarded by mtx
+static NewsGap newsGap;             // guarded by mtx
+static bool oldNews = false;        // guarded by mtx: what it said of the last good poll
 static KeptBoard realLatest;        // guarded by mtx: real data kept aside while a mock is shown
 static RelayStatus status;          // guarded by mtx
 static Due nextPoll;                // task-private
@@ -115,6 +118,7 @@ static bool doPollInner() {   // true = a good poll
     {
       Lock l;
       mergeBoard(latest, s, teams.t, teams.n, now, nowEpoch());   // the list of now, not the one of the request
+      oldNews = newsGap.goodReply(now);
       status.everOk = status.lastOk = true;
       status.lastHttp = code;
       status.fails = 0;
@@ -363,9 +367,10 @@ void relayBegin(const TeamList &list) {
   xTaskCreatePinnedToCore(pollTask, "relay", 16384, nullptr, 1, &pollTaskHandle, 0);
 }
 
-bool relayGetBoard(KeptBoard &out, bool *mock) {
+bool relayGetBoard(KeptBoard &out, bool *mock, bool *old) {
   Lock l;
   if (mock) *mock = status.mock;
+  if (old) *old = oldNews;
   // Without teams there is no block to wait for: show the clock as soon as there is one to show.
   const bool have = latest.b.anyValid() || (!status.mock && teams.n == 0 && (status.everOk || netClockPlausible()));
   if (!have) return false;

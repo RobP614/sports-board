@@ -41,6 +41,7 @@ var G=[["Status","s:status|S:health|v:version|C:settings|r:poll now"],
 ["Screens","m live:real data|m ahl.roc=live_away:Amerks live away|m ahl.roc=live_home:Amerks live home|m ahl.roc=final_so:Amerks final SO|m ahl.roc=pre_away:Amerks pre away"],
 ["Shows","E:evening|d:demo|n:next|p:prev|A:sample alerts|t:test pattern"],
 ["Animations","a td:TD|a fg:FG|a take:takeaway|a win:win"],
+["Sounds","N td:touchdown|N fg:field goal|N goal:hockey goal|N win:win|N stop:stop|N:state"],
 ["Brightness","w:calibrate|-:dimmer|+:brighter|c:levels|x:exit"],
 ["Update","u:check|u!:force update"]];
 var $=function(id){return document.getElementById(id)},B=$('b'),O=$('o'),E=$('e'),I=$('i'),n=0,busy=0;
