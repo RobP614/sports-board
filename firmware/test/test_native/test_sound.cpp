@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "../../src/model/own_sound.h"
 #include "../gen/sound_cases.h"
 #include "config.h"
 #include "model/localtime.h"
@@ -441,9 +442,46 @@ void test_sound_settings_patch() {
   }
 }
 
+constexpr uint32_t CRC_12_34_05 = 0x2BA3A974;   // zlib.crc32(bytes([0x12, 0x34, 0x05]))
+
+std::vector<uint8_t> ownSoundImage(const char *team, uint32_t samples, std::vector<uint8_t> data, uint32_t crc) {
+  std::vector<uint8_t> v(OWN_SOUND_HEADER, 0);
+  memcpy(v.data(), "SBSOUND1", 8);
+  strncpy((char *)v.data() + 8, team, 16);
+  const uint32_t n[] = {samples, (uint32_t)data.size(), crc};
+  for (int i = 0; i < 12; i++) v[24 + i] = (uint8_t)(n[i / 4] >> 8 * (i % 4));
+  v.insert(v.end(), data.begin(), data.end());
+  return v;
+}
+
+void test_own_sound() {
+  const std::vector<uint8_t> data = {0x12, 0x34, 0x05};
+  OwnSoundHeader h;
+  SoundClip c = {};
+  auto v = ownSoundImage("nhl.chi", 5, data, CRC_12_34_05);
+  TEST_ASSERT_TRUE(ownSoundHeader(v.data(), v.size(), h));
+  TEST_ASSERT_TRUE(h.team == teamById("nhl.chi"));
+  TEST_ASSERT_TRUE(ownSoundClip(v.data(), h, c));
+  TEST_ASSERT_EQUAL_UINT32(5, c.samples);
+  TEST_ASSERT_TRUE(c.adpcm == v.data() + OWN_SOUND_HEADER);
+  TEST_ASSERT_FALSE(ownSoundHeader(v.data(), v.size() - 1, h));   // does not fit
+  v.back() ^= 1;                                                  // damaged
+  TEST_ASSERT_TRUE(ownSoundHeader(v.data(), v.size(), h));
+  TEST_ASSERT_FALSE(ownSoundClip(v.data(), h, c));
+  for (const char *team : {"nfl.buf", "nhl.xyz", ""}) {
+    v = ownSoundImage(team, 5, data, CRC_12_34_05);
+    TEST_ASSERT_FALSE_MESSAGE(ownSoundHeader(v.data(), v.size(), h), team);
+  }
+  v = ownSoundImage("nhl.chi", 7, data, CRC_12_34_05);            // more samples than data
+  TEST_ASSERT_FALSE(ownSoundHeader(v.data(), v.size(), h));
+  const std::vector<uint8_t> erased(OWN_SOUND_HEADER, 0xFF);
+  TEST_ASSERT_FALSE(ownSoundHeader(erased.data(), 1 << 20, h));
+}
+
 }  // namespace
 
 void runSoundTests() {
+  RUN_TEST(test_own_sound);
   RUN_TEST(test_sound_decoder_matches_generator);
   RUN_TEST(test_sound_clip_order);
   RUN_TEST(test_sound_stream_doubles_without_clipping);

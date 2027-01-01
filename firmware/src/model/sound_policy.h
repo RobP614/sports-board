@@ -6,7 +6,9 @@
 #include "due.h"
 #include "event_queue.h"
 
-enum class Sound : uint8_t { None, Touchdown, FieldGoal, HockeyGoal, Win };   // after None: the order of SOUND_CLIPS
+// After None: the order of SOUND_CLIPS. OwnGoal is no clip of the image: the board's own hockey goal (own_sound.h), which
+// src/main.cpp puts in the place of HockeyGoal for its team.
+enum class Sound : uint8_t { None, Touchdown, FieldGoal, HockeyGoal, Win, OwnGoal };
 
 Sound soundFor(AnimId anim);                  // None for everything that stays silent (PAT, safety, takeaways ...)
 Sound soundForCommand(const char *arg);       // serial / web `N <arg>`: td | fg | goal | win, else None

@@ -747,6 +747,9 @@ board that is updated. Logic in `model/sound_policy.*`, playback in `src/sound.*
   quiet hours say, but not during an update or in safe mode. `N stop` stops, `N` prints the state,
   `N on`, `N off` and `N vol <10..100>` save those settings.
 - **Format:** 24 kHz mono IMA ADPCM in the app image (291 KB, `firmware/tools/gen_sounds.py`: 150 Hz high-pass), played at 48 kHz.
+- **A goal sound of its own:** a board can carry one for one hockey team in the `storage` partition (`model/own_sound.h`),
+  written over USB with `firmware/tools/make_own_sound.py`. It replaces the hockey goal for that team, also in the test while
+  the team is picked. Updates leave it alone; a damaged or missing one means the normal sound.
 - **Playback** has its own task, so nothing waits for it. I2S, I2C and about 10 KB of internal RAM are taken when a sound
   starts and given back when it ends; with less than 32 KB free (`SOUND_MIN_FREE`) the sound is left out. The amplifier is on
   only between, and I2S already sends silence when it goes on. A failure is logged once and changes nothing else.

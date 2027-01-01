@@ -33,6 +33,7 @@ const char *soundName(Sound s) {
     case Sound::FieldGoal: return "field goal";
     case Sound::HockeyGoal: return "hockey goal";
     case Sound::Win: return "win";
+    case Sound::OwnGoal: return "own hockey goal";
     default: return "none";
   }
 }

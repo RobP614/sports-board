@@ -5,11 +5,13 @@
 #include <driver/i2c_master.h>
 #include <driver/i2s_std.h>
 #include <esp_heap_caps.h>
+#include <esp_partition.h>
 
 #include <atomic>
 
 #include "config.h"
 #include "console.h"
+#include "model/own_sound.h"
 #include "model/sound_stream.h"
 #include "ota.h"
 #include "pins.h"
@@ -42,6 +44,11 @@ static i2c_master_bus_handle_t bus = nullptr;
 static i2c_master_dev_handle_t codec = nullptr;
 static int codecPct = 0;
 static SoundStream stream;
+
+static SoundClip ownClip = {};           // set once in setup(), before the task exists
+static Team ownTeam = Team::None;
+static const char *ownProblem = nullptr;   // why there is none, except for the normal case: nothing stored
+static esp_err_t ownErr = ESP_OK;
 
 static void amp(bool on) { gpio_set_level((gpio_num_t)PIN_AMP_ENABLE, on); }
 
@@ -172,7 +179,7 @@ static Sound take() {
 
 static bool play(Sound s) {
   int16_t pcm[BLOCK];
-  stream.start(SOUND_CLIPS[(int)s - 1]);
+  stream.start(s == Sound::OwnGoal ? ownClip : SOUND_CLIPS[(int)s - 1]);
   while (const size_t n = stream.read(pcm, BLOCK)) {
     if (!send(pcm, n)) return false;
     if (interrupted()) stream.stop();
@@ -212,6 +219,41 @@ static void soundTask(void *) {
 }
 
 // ---------------------------------------------------------------- loop task
+// The board's own goal sound, if one was put into the `storage` partition. Copied to PSRAM: the partition lies
+// above 16 MB, which this chip can read but not map.
+static void loadOwnSound() {
+  const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
+  if (!part) {
+    ownProblem = "no storage partition";
+    return;
+  }
+  uint8_t head[OWN_SOUND_HEADER];
+  ownErr = esp_partition_read(part, 0, head, sizeof head);
+  if (ownErr != ESP_OK) {
+    ownProblem = "cannot be read";
+    return;
+  }
+  OwnSoundHeader h;
+  if (!ownSoundHeader(head, part->size, h)) {
+    if (head[0] != 0xFF) ownProblem = "not one this version knows";
+    return;
+  }
+  const size_t n = OWN_SOUND_HEADER + h.bytes;
+  uint8_t *p = (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+  ownErr = p ? esp_partition_read(part, 0, p, n) : ESP_ERR_NO_MEM;
+  if (ownErr != ESP_OK) {
+    ownProblem = "cannot be read";
+  } else if (!ownSoundClip(p, h, ownClip)) {
+    ownProblem = "damaged";
+  } else {
+    ownTeam = h.team;
+    return;   // kept
+  }
+  free(p);
+}
+
+Team soundOwnTeam() { return ownTeam; }
+
 void soundBegin() {
   amp(false);   // the level first, so the pin goes from pulled down to driven low
   gpio_config_t c = {};
@@ -221,6 +263,7 @@ void soundBegin() {
   // BCLK is UART0's TX after a reset. The board's console is USB, so nothing is lost; what the IDF still writes to UART0
   // no longer reaches the pin, now or while I2S drives it.
   gpio_reset_pin((gpio_num_t)PIN_I2S_BCLK);
+  loadOwnSound();
 }
 
 // Made with the first sound and kept. Its stack is in PSRAM: it never writes flash itself, and while another task does,
@@ -271,6 +314,10 @@ Sound soundPlaying() {
 }
 
 void soundPrintHardware() {
+  if (ownTeam != Team::None)
+    Con.printf("sound: own goal sound for %s, %.1f s\n", catalog(ownTeam).id, (double)ownClip.samples / SOUND_CLIP_RATE);
+  else if (ownProblem)
+    Con.printf("sound: own goal sound: %s (%s)\n", ownProblem, esp_err_to_name(ownErr));
   Con.printf("sound: codec %s, playing %s, last %s", codecState.load(), soundName(soundPlaying()), soundName(lastSound));
   if (minHeap) Con.printf(", min free internal heap while playing %u\n", (unsigned)minHeap.load());
   else Con.println();
