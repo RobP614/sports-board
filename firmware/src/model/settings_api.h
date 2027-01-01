@@ -30,6 +30,7 @@ struct ApiStatus {
   int rssi = 0;
   uint32_t uptimeS = 0;
   bool safeMode = false, updating = false;
+  bool ownSounds = false;   // the board has sounds of its own (own_sound.h): the page offers the switch
   bool ahl = false;   // the Amerks are offered (unlocked on this board)
   int64_t time = 0;   // epoch, 0 = clock not set yet
 };

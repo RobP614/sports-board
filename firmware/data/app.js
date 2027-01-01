@@ -49,7 +49,7 @@ var FIELDS = {
   'brightness.day': 'day', 'brightness.night': 'night', 'brightness.dayStart': 'dayStart',
   'brightness.nightStart': 'nightStart', 'brightness.stayBright': 'stayBright', 'clock.tz': 'tz', 'system.name': 'name',
   'page.theme': 'theme', 'place': 'zip', 'weather.show': 'weatherShow', 'sky.show': 'skyShow', 'alerts.show': 'alertsShow',
-  'sound.on': 'soundOn', 'sound.vol': 'vol', 'sound.quietStart': 'quietStart', 'sound.quietEnd': 'quietEnd'
+  'sound.on': 'soundOn', 'sound.own': 'soundOwn', 'sound.vol': 'vol', 'sound.quietStart': 'quietStart', 'sound.quietEnd': 'quietEnd'
 };
 var editing = {}, pending = {};   // a control being changed or saved is not overwritten by a refresh
 
@@ -395,10 +395,12 @@ $('alertsShow').addEventListener('change', function () { save('alerts.show', thi
 
 /* ---------- sound ---------- */
 $('soundOn').addEventListener('change', function () { save('sound.on', this.checked); });
+$('soundOwn').addEventListener('change', function () { save('sound.own', this.checked); });
 var hearList = [].slice.call($('hear').querySelectorAll('button'));
 function hearButtons() {
   var st = S.status, off = fails >= 2 || !S.settings || !st || st.updating || st.safeMode;
   hearList.forEach(function (b) { b.disabled = !!off; });
+  $('ownField').hidden = !(st && st.ownSounds);
 }
 hearList.forEach(function (b) {
   b.addEventListener('click', function () {

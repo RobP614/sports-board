@@ -7,6 +7,8 @@
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
 
+#include <string.h>
+
 #include <atomic>
 
 #include "config.h"
@@ -45,9 +47,12 @@ static i2c_master_dev_handle_t codec = nullptr;
 static int codecPct = 0;
 static SoundStream stream;
 
-static SoundClip ownClip = {};           // set once in setup(), before the task exists
-static Team ownTeam = Team::None;
-static const char *ownProblem = nullptr;   // why there is none, except for the normal case: nothing stored
+// The board's own sounds by OwnKind, set once in setup(), before the task exists.
+static struct {
+  Team team = Team::None;
+  SoundClip clip = {};
+} own[OWN_KINDS];
+static const char *ownProblem = nullptr;   // what is wrong with one of them, if anything is
 static esp_err_t ownErr = ESP_OK;
 
 static void amp(bool on) { gpio_set_level((gpio_num_t)PIN_AMP_ENABLE, on); }
@@ -179,7 +184,7 @@ static Sound take() {
 
 static bool play(Sound s) {
   int16_t pcm[BLOCK];
-  stream.start(s == Sound::OwnGoal ? ownClip : SOUND_CLIPS[(int)s - 1]);
+  stream.start(s >= Sound::OwnGoal ? own[(int)s - (int)Sound::OwnGoal].clip : SOUND_CLIPS[(int)s - 1]);
   while (const size_t n = stream.read(pcm, BLOCK)) {
     if (!send(pcm, n)) return false;
     if (interrupted()) stream.stop();
@@ -219,40 +224,46 @@ static void soundTask(void *) {
 }
 
 // ---------------------------------------------------------------- loop task
-// The board's own goal sound, if one was put into the `storage` partition. Copied to PSRAM: the partition lies
-// above 16 MB, which this chip can read but not map.
-static void loadOwnSound() {
+// The board's own sounds, if some were put into the `storage` partition. Copied to PSRAM: the partition lies above 16 MB,
+// which this chip can read but not map.
+static void loadOwnSounds() {
   const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
-  if (!part) {
-    ownProblem = "no storage partition";
-    return;
-  }
-  uint8_t head[OWN_SOUND_HEADER];
-  ownErr = esp_partition_read(part, 0, head, sizeof head);
-  if (ownErr != ESP_OK) {
-    ownProblem = "cannot be read";
-    return;
-  }
   OwnSoundHeader h;
-  if (!ownSoundHeader(head, part->size, h)) {
-    if (head[0] != 0xFF) ownProblem = "not one this version knows";
-    return;
+  for (size_t at = 0, i = 0; part && i < OWN_KINDS * 2 && at + OWN_SOUND_HEADER <= part->size; i++, at += ownSoundStep(h)) {
+    uint8_t head[OWN_SOUND_HEADER];
+    ownErr = esp_partition_read(part, at, head, sizeof head);
+    if (ownErr != ESP_OK) {
+      ownProblem = "cannot be read";
+      return;
+    }
+    if (!ownSoundHeader(head, part->size - at, h)) {
+      if (!memcmp(head, "SBSOUND", 7)) ownProblem = "not one this version knows";
+      return;
+    }
+    auto &o = own[(int)h.kind];
+    if (o.team != Team::None) continue;
+    const size_t n = OWN_SOUND_HEADER + h.bytes;
+    uint8_t *p = (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    ownErr = p ? esp_partition_read(part, at, p, n) : ESP_ERR_NO_MEM;
+    if (ownErr == ESP_OK && ownSoundClip(p, h, o.clip)) {
+      o.team = h.team;
+    } else {
+      ownProblem = ownErr == ESP_OK ? "damaged" : "cannot be read";
+      free(p);
+    }
   }
-  const size_t n = OWN_SOUND_HEADER + h.bytes;
-  uint8_t *p = (uint8_t *)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-  ownErr = p ? esp_partition_read(part, 0, p, n) : ESP_ERR_NO_MEM;
-  if (ownErr != ESP_OK) {
-    ownProblem = "cannot be read";
-  } else if (!ownSoundClip(p, h, ownClip)) {
-    ownProblem = "damaged";
-  } else {
-    ownTeam = h.team;
-    return;   // kept
-  }
-  free(p);
 }
 
-Team soundOwnTeam() { return ownTeam; }
+Sound soundOwn(Sound s, Team t) {
+  const Sound o = s == Sound::HockeyGoal ? Sound::OwnGoal : s == Sound::Touchdown ? Sound::OwnTouchdown : Sound::None;
+  return o != Sound::None && isTeam(t) && own[(int)o - (int)Sound::OwnGoal].team == t ? o : s;
+}
+
+bool soundHasOwn() {
+  for (const auto &o : own)
+    if (o.team != Team::None) return true;
+  return false;
+}
 
 void soundBegin() {
   amp(false);   // the level first, so the pin goes from pulled down to driven low
@@ -263,7 +274,7 @@ void soundBegin() {
   // BCLK is UART0's TX after a reset. The board's console is USB, so nothing is lost; what the IDF still writes to UART0
   // no longer reaches the pin, now or while I2S drives it.
   gpio_reset_pin((gpio_num_t)PIN_I2S_BCLK);
-  loadOwnSound();
+  loadOwnSounds();
 }
 
 // Made with the first sound and kept. Its stack is in PSRAM: it never writes flash itself, and while another task does,
@@ -314,10 +325,11 @@ Sound soundPlaying() {
 }
 
 void soundPrintHardware() {
-  if (ownTeam != Team::None)
-    Con.printf("sound: own goal sound for %s, %.1f s\n", catalog(ownTeam).id, (double)ownClip.samples / SOUND_CLIP_RATE);
-  else if (ownProblem)
-    Con.printf("sound: own goal sound: %s (%s)\n", ownProblem, esp_err_to_name(ownErr));
+  for (int i = 0; i < OWN_KINDS; i++)
+    if (own[i].team != Team::None)
+      Con.printf("sound: %s for %s, %.1f s\n", soundName((Sound)(i + (int)Sound::OwnGoal)), catalog(own[i].team).id,
+                 (double)own[i].clip.samples / SOUND_CLIP_RATE);
+  if (ownProblem) Con.printf("sound: own sound: %s (%s)\n", ownProblem, esp_err_to_name(ownErr));
   Con.printf("sound: codec %s, playing %s, last %s", codecState.load(), soundName(soundPlaying()), soundName(lastSound));
   if (minHeap) Con.printf(", min free internal heap while playing %u\n", (unsigned)minHeap.load());
   else Con.println();

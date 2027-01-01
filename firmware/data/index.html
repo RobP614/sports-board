@@ -113,6 +113,11 @@
       <p class="help">Plays when your teams score or win. Needs a speaker plugged into the board.</p>
       <p class="state" role="status"></p>
     </div>
+    <div id="ownField" class="field" data-key="sound.own" hidden>
+      <label class="switch" for="soundOwn"><span class="grow">Special sounds</span><input id="soundOwn" type="checkbox" disabled><span class="track" aria-hidden="true"></span></label>
+      <p class="help">This board has its own sounds for some of your teams. Turn this off to hear the standard ones.</p>
+      <p class="state" role="status"></p>
+    </div>
     <div class="field" data-key="sound.vol">
       <label for="vol">Volume</label>
       <div class="row"><input id="vol" type="range" min="10" max="100" step="1" disabled><output id="volOut" for="vol" class="pct">&ndash;</output></div>

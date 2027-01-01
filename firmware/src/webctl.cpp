@@ -18,6 +18,7 @@
 #include "net.h"
 #include "ota.h"
 #include "settings_store.h"
+#include "sound.h"
 
 static char replyBuf[API_REPLY_MAX];   // one API reply or one /log chunk (loop task only: one request at a time)
 
@@ -115,6 +116,7 @@ class BoardApi : public ApiPlatform {
     s.uptimeS = (uint32_t)(esp_timer_get_time() / 1000000);
     s.safeMode = healthSafeMode();
     s.ahl = settingsAhlUnlocked();
+    s.ownSounds = soundHasOwn();
     s.updating = otaUpdating(nullptr);
     s.time = netClockPlausible() ? (int64_t)time(nullptr) : 0;
     return s;

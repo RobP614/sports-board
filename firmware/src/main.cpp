@@ -633,7 +633,7 @@ static void panelSelfHeal(bool otaBusy) {
   }
 }
 
-static bool ownTeamPicked();   // below, with the team list
+static Sound ownSoundOfPicked(Sound s);   // below, with the team list
 
 // `N on | off | vol <n>`: the same settings as on the page, for a board that is on no network. False: not one of these.
 static bool soundSetting(const char *arg) {
@@ -668,7 +668,7 @@ static void soundCommand(const char *arg) {
     Con.println("safe mode: sounds are off");
   } else {
     Sound s = soundForCommand(arg);
-    if (s == Sound::HockeyGoal && soundOwnTeam() != Team::None && ownTeamPicked()) s = Sound::OwnGoal;
+    s = ownSoundOfPicked(s);
     soundPlay(s, "test");
   }
 }
@@ -962,7 +962,7 @@ static void onEventStart(const EventStart &e) {
   Sound sound = Sound::None;
   const SoundSkip skip = policy.decide(e, s, sound);
   if (skip == SoundSkip::Play) {
-    if (sound == Sound::HockeyGoal && e.team == soundOwnTeam()) sound = Sound::OwnGoal;
+    if (cfg.soundOwn) sound = soundOwn(sound, e.team);
     if (soundPlay(sound, teamName(e.team))) policy.started(s.nowMs);
   } else if (skip != SoundSkip::Silent && skip != SoundSkip::Off) {
     Con.printf("sound: %s not played: %s\n", soundName(soundFor(e.anim)), soundSkipText(skip));
@@ -983,7 +983,14 @@ static void logEvent(Team t, const char *type, const char *id, EventDecision d) 
 // event queue still holds of a team that left, even while no board can be shown. Everything else follows the teams of the
 // board it is given.
 static TeamList picked;
-static bool ownTeamPicked() { return picked.has(soundOwnTeam()); }
+
+// What a test of `s` plays: the board's own sound if a picked team has one, as its next score would.
+static Sound ownSoundOfPicked(Sound s) {
+  if (settings().soundOwn)
+    for (Team t : picked)
+      if (soundOwn(s, t) != s) return soundOwn(s, t);
+  return s;
+}
 // The settings of the weather, the sun and moon and the alerts, once per loop pass: the relay task drops and refetches,
 // and the sun is worked out again, by themselves when they change.
 static void syncWeather() {

@@ -53,7 +53,7 @@ function defaults() {
   return { v: 1, brightness: { day: 90, night: 33, dayStart: '07:00', nightStart: '22:00', stayBright: true },
     clock: { tz: 'America/New_York' }, system: { name: 'sports-board' }, page: { theme: 'black-orange' },
     weather: { show: true }, sky: { show: true }, alerts: { show: true },
-    sound: { on: false, vol: 40, quietStart: '22:00', quietEnd: '08:00' }, place: noPlace(), teams: { list: [] } };
+    sound: { on: false, vol: 40, quietStart: '22:00', quietEnd: '08:00', own: true }, place: noPlace(), teams: { list: [] } };
 }
 var settings = defaults();
 settings.teams.list = (STARTS[mode] || ['ahl.roc', 'nfl.buf', 'nhl.buf']).map(function (id) { return { id: id, on: true }; });
@@ -72,6 +72,7 @@ var RULES = {
   'sky.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'alerts.show': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'sound.on': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
+  'sound.own': [function (v) { return typeof v === 'boolean'; }, 'This setting can only be on or off.'],
   'sound.vol': [pct, 'Volume must be a whole number from 10 to 100.'],
   'sound.quietStart': [time, 'Enter the time as HH:MM, from 00:00 to 23:59.'],
   'sound.quietEnd': [time, 'Enter the time as HH:MM, from 00:00 to 23:59.'],
@@ -242,7 +243,7 @@ function handle(method, path, opt) {
     case 'POST /api/update-check': return reply(202, {});
     case 'GET /api/status': return reply(200, { version: '0.1.0', channel: 'beta', name: settings.system.name, ip: '192.168.100.100',
       rssi: -58, uptimeS: 93784 + Math.round((Date.now() - t0) / 1000), safeMode: false, updating: false, relay: RELAY,
-      time: board.noClock ? 0 : Math.floor(Date.now() / 1000), zones: ZONES, brightness: brightness(), ahl: board.ahl });
+      time: board.noClock ? 0 : Math.floor(Date.now() / 1000), zones: ZONES, brightness: brightness(), ahl: board.ahl, ownSounds: mode === 'own' });
     case 'GET /api/frame': return reply(200, frame());
   }
   return reply(404, { error: 'Not found.' });

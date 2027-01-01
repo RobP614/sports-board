@@ -403,7 +403,7 @@ void test_sound_settings_defaults_and_upgrade() {
   assertSoundDefaults(d.get());
   TEST_ASSERT_EQUAL_UINT8(60, d.get().dayPct);
   const std::string t = textOf(d);
-  TEST_ASSERT_TRUE(t.find("\"sound\":{\"on\":false,\"vol\":40,\"quietStart\":\"22:00\",\"quietEnd\":\"08:00\"}") != std::string::npos);
+  TEST_ASSERT_TRUE(t.find("\"sound\":{\"on\":false,\"vol\":40,\"quietStart\":\"22:00\",\"quietEnd\":\"08:00\",\"own\":true}") != std::string::npos);
   TEST_ASSERT_TRUE(t.find("\"lamp\":{\"on\":true}") != std::string::npos);
   // Damaged values get their own defaults; unknown keys in the group stay.
   TEST_ASSERT_TRUE(load(d, "{\"sound\":{\"on\":1,\"vol\":5,\"quietStart\":\"9 PM\",\"quietEnd\":\"06:30\",\"horn\":2}}"));
@@ -468,6 +468,20 @@ void test_own_sound() {
   v.back() ^= 1;                                                  // damaged
   TEST_ASSERT_TRUE(ownSoundHeader(v.data(), v.size(), h));
   TEST_ASSERT_FALSE(ownSoundClip(v.data(), h, c));
+  v = ownSoundImage("nfl.buf", 5, data, CRC_12_34_05);
+  v[36] = 1;
+  TEST_ASSERT_TRUE(ownSoundHeader(v.data(), v.size(), h));
+  TEST_ASSERT_TRUE(h.kind == OwnKind::Touchdown);
+  TEST_ASSERT_EQUAL_UINT32(4096, ownSoundStep(h));
+  h.bytes = 4096 - 64;
+  TEST_ASSERT_EQUAL_UINT32(4096, ownSoundStep(h));
+  h.bytes++;
+  TEST_ASSERT_EQUAL_UINT32(8192, ownSoundStep(h));
+  v[36] = 2;   // a kind of a later version
+  TEST_ASSERT_FALSE(ownSoundHeader(v.data(), v.size(), h));
+  v = ownSoundImage("nhl.chi", 5, data, CRC_12_34_05);
+  v[36] = 1;   // no touchdowns in hockey
+  TEST_ASSERT_FALSE(ownSoundHeader(v.data(), v.size(), h));
   for (const char *team : {"nfl.buf", "nhl.xyz", ""}) {
     v = ownSoundImage(team, 5, data, CRC_12_34_05);
     TEST_ASSERT_FALSE_MESSAGE(ownSoundHeader(v.data(), v.size(), h), team);

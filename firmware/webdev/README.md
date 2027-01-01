@@ -15,6 +15,7 @@ answering `/api/` and the sound test buttons (`/cmd`, silent here; `mockBoard.lo
 | `?mock=offline` | Stops answering after 6 seconds, comes back 20 seconds later |
 | `?mock=empty` | A new board: no teams, the Amerks not offered |
 | `?mock=full` | Six teams, the most a board follows |
+| `?mock=own` | A board with sounds of its own (the Special sounds switch) |
 | `?mock=locked` | The Amerks are not offered (the list is Bills and Sabres) |
 | `?mock=unknown` | A saved team this version does not know |
 

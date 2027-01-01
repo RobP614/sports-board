@@ -734,6 +734,7 @@ board that is updated. Logic in `model/sound_policy.*`, playback in `src/sound.*
 | `sound.on` | off | on / off |
 | `sound.vol` | 40 | 10-100; follows perceived loudness (half = -10 dB), 100 does not clip |
 | `sound.quietStart` / `sound.quietEnd` | `22:00` / `08:00` | `HH:MM`, board time; may wrap midnight; equal = never quiet |
+| `sound.own` | `true` | the board's own sounds, where it has any |
 
 - **What plays**, when the animation starts: touchdown, field goal, hockey goal, and one win sound for every team. Nothing for
   an extra point, 2-point try, safety, takeaway, game start or weather alert. A touchdown that plays only because its PAT
@@ -747,9 +748,11 @@ board that is updated. Logic in `model/sound_policy.*`, playback in `src/sound.*
   quiet hours say, but not during an update or in safe mode. `N stop` stops, `N` prints the state,
   `N on`, `N off` and `N vol <10..100>` save those settings.
 - **Format:** 24 kHz mono IMA ADPCM in the app image (291 KB, `firmware/tools/gen_sounds.py`: 150 Hz high-pass), played at 48 kHz.
-- **A goal sound of its own:** a board can carry one for one hockey team in the `storage` partition (`model/own_sound.h`),
-  written over USB with `firmware/tools/make_own_sound.py`. It replaces the hockey goal for that team, also in the test while
-  the team is picked. Updates leave it alone; a damaged or missing one means the normal sound.
+- **Sounds of its own:** a board can carry one for a hockey team's goals and one for a football team's touchdowns in the
+  `storage` partition (`model/own_sound.h`), written over USB with `firmware/tools/make_own_sound.py`. They replace the
+  standard sound for that team, also in the tests while the team is picked, unless `sound.own` is off. Updates leave them
+  alone; a damaged or missing one means the standard sound. The page shows the switch only on a board that has some
+  (`ownSounds` in `/api/status`).
 - **Playback** has its own task, so nothing waits for it. I2S, I2C and about 10 KB of internal RAM are taken when a sound
   starts and given back when it ends; with less than 32 KB free (`SOUND_MIN_FREE`) the sound is left out. The amplifier is on
   only between, and I2S already sends silence when it goes on. A failure is logged once and changes nothing else.
@@ -767,7 +770,7 @@ board that is updated. Logic in `model/sound_policy.*`, playback in `src/sound.*
 - **Brightness:** cap 90 (provisional, see §3); levels, times and the live-game rule per 8.7; ~2 s fades; never above the
   cap; unknown clock = day value. Serial `+`/`-` pauses auto dimming until `x`.
 - **Settings storage:** one JSON document in NVS (namespace `cfg`, key `doc`), at most 3000 characters:
-  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"alerts":{"show":true},"sound":{"on":false,"vol":40,"quietStart":"22:00","quietEnd":"08:00"},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
+  `{"v":1,"brightness":{"day":90,"night":33,"dayStart":"07:00","nightStart":"22:00","stayBright":true},"clock":{"tz":"America/New_York"},"system":{"name":"sports-board"},"page":{"theme":"black-orange"},"weather":{"show":true},"sky":{"show":true},"alerts":{"show":true},"sound":{"on":false,"vol":40,"quietStart":"22:00","quietEnd":"08:00","own":true},"place":{"zip":"","name":"","lat":0,"lon":0},"teams":{"list":[{"id":"nhl.chi","on":true}]}}`.
   A missing or bad value gets its own default; unknown keys are kept (rollback and update lose nothing); unreadable = all
   defaults. A change is all or nothing: validated, written, read back, then applied; on failure the old settings stay. A
   change that leaves the document as it is writes nothing. Safe mode runs on the defaults (name included), **except the

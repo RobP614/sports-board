@@ -57,6 +57,7 @@ const Row ROWS[] = {
     {"sound", "vol", Type::Percent, 10, 100, &Settings::soundVol, nullptr, nullptr, nullptr, MSG_VOL},
     {"sound", "quietStart", Type::Minutes, 0, 0, nullptr, &Settings::quietStartMin, nullptr, nullptr, MSG_TIME},
     {"sound", "quietEnd", Type::Minutes, 0, 0, nullptr, &Settings::quietEndMin, nullptr, nullptr, MSG_TIME},
+    {"sound", "own", Type::Flag, 0, 0, nullptr, nullptr, &Settings::soundOwn, nullptr, MSG_FLAG},
 };
 
 // A JSON string without embedded NULs, else nullptr.
