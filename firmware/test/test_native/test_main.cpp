@@ -719,7 +719,7 @@ static void test_parse_missing_fields() {
   TEST_ASSERT_EQUAL(0, s.bufTo);
   TEST_ASSERT_EQUAL(0, s.oppTo);
   TEST_ASSERT_EQUAL_HEX32(BillsState().oppBg, s.oppBg);
-  TEST_ASSERT_EQUAL(21600, s.poll);
+  TEST_ASSERT_EQUAL(3600, s.poll);
   TEST_ASSERT_EQUAL_INT64(0, s.ts);
   TEST_ASSERT_EQUAL_STRING("AT PATRIOTS", s.nextOpp);
 

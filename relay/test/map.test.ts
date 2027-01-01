@@ -12,6 +12,7 @@ import espnSchedule from "./fixtures/espn-schedule-buf-raw.json";
 import summaryHou from "./fixtures/espn-summary-buf-hou-401872660-raw.json";
 import summaryNeBuf from "./fixtures/espn-summary-ne-buf-401872971-raw.json";
 import summaryLive from "./fixtures/espn-summary-live-401873096-raw.json";
+import timeTbd from "./fixtures/espn-time-tbd-20270101.json";
 
 const run = (c: Case, nowMs = Date.parse(c.now)) =>
   buildBills({ scoreboard: c.scoreboard, team: c.team, summary: c.summary }, nowMs);
@@ -74,7 +75,7 @@ describe("real ESPN captures", () => {
     expect(sb.events.some((e: Json) => e.shortName === "KC @ LAR")).toBe(true);
     const out = buildBills({ scoreboard: sb, team: espnTeam }, Date.parse("2026-12-03T23:30:00Z"));
     expect(out.state).toBe("none");
-    expect(out.poll).toBe(21600);
+    expect(out.poll).toBe(3600);
     expect(out.next?.opp).toBe("AT PATRIOTS");
     expect(out.buf.rec).toBe("10-1");
   });
@@ -172,6 +173,36 @@ describe("real ESPN captures", () => {
       const out = buildBills({ scoreboard: { events: [] }, team: espnTeam }, 0);
       expect(out.next?.tv).toBe("CBS");
     });
+  });
+});
+
+/** NYJ @ BUF as ESPN listed it on 2027-01-01: 05:00Z (midnight ET) is a placeholder, flagged timeValid:false. */
+describe("a game whose time is not set", () => {
+  const now = Date.parse("2027-01-05T17:00:00Z");
+  const { schedule, scoreboard } = timeTbd as Json;
+  const tbd = { day: "SUN 1/10", time: "TBD", opp: "VS JETS", abbr: "NYJ", kickoff: 1799557200 };
+  const teamWith = (ev: Json): Json => ({ team: { ...(espnTeam as Json).team, nextEvent: [ev] } });
+
+  it("no Bills game this week (none): TBD from the team's next event and from the schedule", () => {
+    expect(buildBills({ scoreboard: { events: [] }, team: teamWith(schedule) }, now).next).toMatchObject(tbd);
+    const fromSchedule = buildBills({ scoreboard: { events: [] }, team: teamWith(null), schedule: { events: [schedule] } }, now);
+    expect(fromSchedule.next).toMatchObject(tbd);
+  });
+
+  it("the game on the scoreboard (pre): TBD, flagged on the competition only", () => {
+    expect(scoreboard.timeValid).toBeUndefined();
+    const out = buildBills({ scoreboard: { events: [scoreboard] } }, now);
+    expect(out.state).toBe("pre");
+    expect(out.next).toMatchObject(tbd);
+    expectValidContract(out);
+  });
+
+  it("the time is back once ESPN sets it", () => {
+    const ev = structuredClone(schedule);
+    ev.date = ev.competitions[0].date = "2027-01-10T18:00Z";
+    ev.timeValid = true;
+    delete ev.competitions[0].timeValid;
+    expect(buildBills({ scoreboard: { events: [] }, team: teamWith(ev) }, now).next).toMatchObject({ day: "SUN 1/10", time: "1:00 PM" });
   });
 });
 

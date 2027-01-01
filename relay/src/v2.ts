@@ -8,7 +8,7 @@ import { fetchInputs } from "./espn";
 import { fetchNhlEspn } from "./espn_nhl";
 import { keepUntil6Hawaii } from "./final";
 import { teamById, type CatalogTeam } from "./gen/catalog";
-import { buildBillsGame, emptyResponse, type BillsGame } from "./map";
+import { TIME_TBD, buildBillsGame, emptyResponse, type BillsGame } from "./map";
 import { fetchNhl, type HockeyGame, type NhlTeam, type RequestCache } from "./nhl";
 import type { BillsResponse, BreakKind } from "./types";
 
@@ -33,6 +33,9 @@ export interface V2Next {
   opp?: string;
   /** NFL only. */
   tv?: string;
+  /** NFL only, and only while the time is not set ("SUN 1/10", "TBD"): a board shows a time that is not a clock time as sent. */
+  day?: string;
+  time?: string;
 }
 
 interface V2Common {
@@ -107,7 +110,16 @@ export const nflTeam = (id: string, game: BillsGame): V2Team => {
     poss: poss === "BUF" ? "US" : poss,
     ...(brk ? { brk: brk === "to_buf" ? ("to_us" as const) : brk } : {}),
     next: next
-      ? { gid: game.nextGid, start: next.kickoff, home: game.nextHome, abbr: next.abbr, bg: next.bg, opp: next.opp, tv: next.tv }
+      ? {
+          gid: game.nextGid,
+          start: next.kickoff,
+          home: game.nextHome,
+          abbr: next.abbr,
+          bg: next.bg,
+          opp: next.opp,
+          tv: next.tv,
+          ...(next.time === TIME_TBD ? { day: next.day, time: next.time } : {}),
+        }
       : null,
   };
 };

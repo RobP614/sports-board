@@ -1,5 +1,5 @@
 {
- "description": "No BUF event on the scoreboard (bye): state none, poll 21600, next + record from team capture.",
+ "description": "No BUF event on the scoreboard (bye): state none, poll 3600, next + record from team capture.",
  "now": "2026-10-11T15:00:00Z",
  "scoreboard": {
   "week": {
@@ -309,6 +309,6 @@
    "tv": "CBS",
    "kickoff": 1796592300
   },
-  "poll": 21600
+  "poll": 3600
  }
 }

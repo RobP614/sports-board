@@ -349,6 +349,9 @@ Size ~1.0-1.1 KB; budget 2 KB, asserted in relay tests.
   `"next": { "day": "SAT 12/19", "time": "8:20 PM", "opp": "VS BEARS", "abbr": "CHI", "bg": "C83803", "tv": "CBS", "kickoff": 1797124800 }`
   (`abbr` upper-case; `bg` tuned by `opponentColors()` from the ESPN team color, gray `969696` when ESPN sends none). Boards
   that do not read them fall back to `opp.abbr` / `opp.bg`.
+- **Time not set** (2027-01-01; flex week, playoffs): ESPN sends midnight Eastern with `timeValid: false`. `next.time` is then
+  `"TBD"`; `day` and `kickoff` stay the placeholder's date, so the days countdown runs. `/v2/board` sends `day` and `time` for
+  the NFL only in this case, and boards (since v0.4.0) show them as sent.
 - **Events `PAT` and `2PT`** (2026-12-06, Rob; replaces the Bills SPEC rule "no animation for the PAT/2-pt" for this
   board): `event.type` is now `TD | PAT | 2PT | FG | SAFETY | TAKEAWAY | WIN`. ESPN logs no separate try: it appends it to
   the TD play's text in the summary ("... TOUCHDOWN. T.Bass extra point is GOOD, Center-..., Holder-..."; two-point
@@ -409,7 +412,8 @@ Each block computes its own `poll`; the top-level `poll` is the minimum (relay a
 | `pre`, start within 3 h | 60 s |
 | `post` with a `WIN` event (inside the 45 min window) | 60 s, so each replay id is seen within a minute |
 | `pre` otherwise, and `post` | 900 s |
-| `none` | 21600 s |
+| `none`, Bills | 3600 s (2027-01-01: a playoff opponent or a game time set late shows within the hour) |
+| `none`, hockey | 21600 s |
 
 Upstream cache TTL per source: ESPN NFL 1 s (the Bills block is also kept fresh 1 s; ESPN's own max-age is 3 s scoreboard, 7 s summary, so lower gains nothing); NHL `landing` 8 s live, NHL schedule 1 h (10 min on a game day); HockeyTech live away
 20 s, live away summary 5 min (60 s while it disagrees with the clock's goal count; dropped when that count falls), home window 5 min, schedule 6 h (about 1,000 calls for an away game, about 70 for a home game, under 10 on an idle day);
@@ -495,7 +499,7 @@ kept. Missing, empty or all unknown: 200 with `teams: []` and `poll: 900`, no up
   (the board makes its own in its own zone), plus `gid`.
 - **NFL block:** the Bills block of 7.1 / 7.1.1 without `v` and `ts`, with `buf` renamed `us`, `poss` `"US" | "OPP" | null`,
   `brk` `"to_us"` in place of `"to_buf"`, and `next` = `{ gid, start, home, abbr, bg, opp, tv }` (`start` is the old
-  `kickoff`; `opp` / `tv` are NFL only).
+  `kickoff`; `opp` / `tv` are NFL only; `day` and `time` `"TBD"` are added while the time is not set, 7.1.1).
 - **`gid`** is `<source>:<id>`: `nhl:` (NHL API), `espn:` (NFL, and the NHL fallback), `ht:` (HockeyTech). Two picked
   teams in one game carry the same `gid`. A team on the ESPN fallback while the other is on the NHL API carries a
   different one, so compare `gid` only between blocks with the same `src`. amerks.com has no ids (`gid` `""`), and no

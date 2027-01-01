@@ -505,13 +505,13 @@ describe("GET /board sabres block", () => {
     expect(body.sabres).toMatchObject({ state: "none", src: "nhl", stale: true, poll: 60 });
   });
 
-  it("Sabres-only failure while Bills is offseason (poll 21600) -> top-level poll 60", async () => {
+  it("Sabres-only failure while Bills is offseason (poll 3600) -> top-level poll 60", async () => {
     const sb = caseByName("pregame-week").scoreboard;
     sb.events = sb.events.filter((e: { shortName: string }) => !/BUF/.test(e.shortName));
     up.scoreboard = sb;
     up.nhl = {}; // NHL down, ESPN NHL 404 -> sabres empty fallback
     const body = (await (await get("/board")).json()) as BoardResponse;
-    expect(body.bills).toMatchObject({ state: "none", poll: 21600 });
+    expect(body.bills).toMatchObject({ state: "none", poll: 3600 });
     expect(body.sabres).toMatchObject({ state: "none", stale: true, poll: 60 });
     expect(body.poll).toBe(60);
   });

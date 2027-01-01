@@ -23,7 +23,11 @@ const FUTURE_SKEW_S = 60;
 /** Plays without a wallclock only qualify if among this many most-recent plays. */
 const NO_WALLCLOCK_TAIL = 6;
 
-const POLL = { in: 3, preSoon: 60, pre: 900, post: 900, none: 21600 } as const;
+/** none: hourly, so the next playoff opponent and a time set late (TIME_TBD) show up soon after ESPN has them. */
+const POLL = { in: 3, preSoon: 60, pre: 900, post: 900, none: 3600 } as const;
+
+/** `next.time` of a game whose time is not set: ESPN sends midnight Eastern with `timeValid: false`. Boards show it as sent. */
+export const TIME_TBD = "TBD";
 
 const TAKEAWAY_RE = /interception|fumble recovery \(opponent\)|opp fumble recovery|fumble return/i;
 
@@ -152,6 +156,8 @@ export function findBufEvent(scoreboard: Json, nowMs: number): BufEventPick | nu
 export interface GameInfo {
   id: string;
   kickoffMs: number;
+  /** The date is known, the time is not: kickoffMs is ESPN's midnight placeholder. */
+  timeTbd: boolean;
   home: boolean;
   oppAbbr: string;
   oppName: string;
@@ -223,6 +229,7 @@ export function parseGame(ev: Json): GameInfo | null {
   return {
     id: str(ev?.id) || str(comp.id),
     kickoffMs,
+    timeTbd: ev?.timeValid === false || comp.timeValid === false, // schedule: both; scoreboard: the competition only
     home,
     oppAbbr: str(opp?.team?.abbreviation).toUpperCase(),
     oppName: oppName(opp?.team),
@@ -254,7 +261,7 @@ function nextOut(g: GameInfo | null): BillsResponse["next"] {
   const { day, time } = formatKickoff(g.kickoffMs);
   return {
     day,
-    time,
+    time: g.timeTbd ? TIME_TBD : time,
     opp: `${g.home ? "VS" : "AT"} ${g.oppName}`,
     abbr: g.oppAbbr,
     bg: g.oppBg,

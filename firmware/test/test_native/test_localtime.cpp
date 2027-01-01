@@ -206,6 +206,23 @@ static void test_localize_board_keeps_placeholders() {
   assertNext(b, "SUN 12/6X", "8:00 PM");
 }
 
+// The relay's /v2 reply for a game whose time is not set (relay/test/v2.test.ts): the board must not make "12:00 AM" of it.
+static void test_v2_next_time_tbd_is_shown_as_sent() {
+  const char *json = "{\"v\":2,\"ts\":1799168400,\"poll\":900,\"teams\":[{\"id\":\"nfl.buf\",\"league\":\"nfl\",\"gid\":\"\",\"start\":0,"
+                     "\"state\":\"none\",\"us\":{\"score\":0,\"to\":0,\"rec\":\"14-2\"},\"opp\":{\"abbr\":\"NYJ\",\"score\":0,\"to\":0},"
+                     "\"next\":{\"gid\":\"espn:401873181\",\"start\":1799557200,\"home\":true,\"abbr\":\"NYJ\",\"bg\":\"969696\","
+                     "\"opp\":\"VS JETS\",\"tv\":\"\",\"day\":\"SUN 1/10\",\"time\":\"TBD\"},\"poll\":3600}]}";
+  for (const char *tz : {EASTERN, PACIFIC}) {
+    Zone z(tz);
+    BoardState b;
+    TEST_ASSERT_TRUE(parseBoardV2(json, strlen(json), b));
+    localizeBoard(b);
+    TEST_ASSERT_EQUAL_STRING("SUN 1/10", BILLS(b).nextDay);
+    TEST_ASSERT_EQUAL_STRING("TBD", BILLS(b).nextTime);
+    TEST_ASSERT_EQUAL_INT64(1799557200, BILLS(b).nextKickoff);
+  }
+}
+
 static void assertUnchanged(const BoardState &a, const BoardState &b, const char *name) {
   TEST_ASSERT_EQUAL_STRING_MESSAGE(BILLS(a).nextDay, BILLS(b).nextDay, name);
   TEST_ASSERT_EQUAL_STRING_MESSAGE(BILLS(a).nextTime, BILLS(b).nextTime, name);
@@ -343,6 +360,7 @@ void runLocaltimeTests() {
   RUN_TEST(test_zone_format_day_time);
   RUN_TEST(test_localize_board_rewrites_all_blocks);
   RUN_TEST(test_localize_board_keeps_placeholders);
+  RUN_TEST(test_v2_next_time_tbd_is_shown_as_sent);
   RUN_TEST(test_localize_board_eastern_is_identity);
   RUN_TEST(test_zone_game_day_starts_0800_local);
   RUN_TEST(test_zone_change_while_card_is_up);

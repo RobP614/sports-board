@@ -10,8 +10,9 @@ import { ESPN_NHL } from "../src/espn_nhl";
 import { CATALOG } from "../src/gen/catalog";
 import { _resetHtCache } from "../src/ht";
 import { NHL, _resetNhlMemo } from "../src/nhl";
+import { buildBillsGame } from "../src/map";
 import type { BillsResponse } from "../src/types";
-import { composeV2, pickTeams, type V2Board, type V2Team } from "../src/v2";
+import { composeV2, nflTeam, pickTeams, type V2Board, type V2Team } from "../src/v2";
 import { AMERKS_URL, _resetWebCache } from "../src/web_roc";
 import { caseByName } from "./helpers";
 
@@ -27,6 +28,7 @@ import schedUta from "./fixtures/nhl-any/schedule-UTA.json";
 import schedTbl from "./fixtures/nhl-any/schedule-TBL.json";
 import schedNsh from "./fixtures/nhl-any/schedule-NSH.json";
 import standingsAny from "./fixtures/nhl-any/standings.json";
+import timeTbd from "./fixtures/espn-time-tbd-20270101.json";
 import sixTeams from "./fixtures/v2/six-teams.json";
 import board1229 from "./fixtures/nhl-any/espn-scoreboard.json";
 import live628 from "./fixtures/nhl-any/landing-LIVE-628.json";
@@ -206,6 +208,23 @@ describe("routes and headers", () => {
   it("/ lists /v2/board", async () => {
     const body = (await (await get("/")).json()) as { endpoints: string[] };
     expect(body.endpoints).toContain("/v2/board?teams=<ids>");
+  });
+});
+
+/* ---------- a game with no time yet ---------- */
+
+describe("NFL next game whose time is not set", () => {
+  const nextOf = (ev: unknown) =>
+    nflTeam("nfl.buf", buildBillsGame({ scoreboard: { events: [] }, team: { team: { nextEvent: [ev] } } }, Date.parse("2027-01-05T17:00:00Z"))).next;
+
+  it("carries the day and TBD as text, so the board does not print the midnight placeholder", () => {
+    expect(nextOf(timeTbd.schedule)).toMatchObject({ gid: "espn:401873181", start: 1799557200, home: true, abbr: "NYJ", day: "SUN 1/10", time: "TBD" });
+  });
+
+  it("no text once the time is set: the board makes its own", () => {
+    const next = nextOf({ ...timeTbd.schedule, timeValid: true, competitions: [{ ...timeTbd.schedule.competitions[0], timeValid: true }] });
+    expect(next).not.toHaveProperty("day");
+    expect(next).not.toHaveProperty("time");
   });
 });
 
